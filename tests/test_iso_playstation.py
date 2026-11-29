@@ -1,6 +1,6 @@
 """Jogo base "Jogo de Playstation" (games.ISO_ONLY): para cadastrar ISO que não
 é de Winning Eleven e jogar no emulador. Aparece só no cadastro de ISO (Enviar
-e Editar em Minhas ISOs, administração) e na página da ISO; fica fora da criação
+e Editar em Jogos em ISO, administração) e na página da ISO; fica fora da criação
 de campeonato, dos filtros e do ranking, e as ISOs dele não entram no convite do
 amistoso nem na escolha da ISO do campeonato."""
 import io
@@ -68,7 +68,7 @@ class IsoPlaystationTest(unittest.TestCase):
         self.assertIn("ISO recebida!", self.upload(self.p0, self.ps).get_data(as_text=True))
         row = self.query("SELECT * FROM catalog_isos ORDER BY id DESC")[0]
         self.assertEqual(row["game_title_id"], self.ps)
-        mine = self.client(self.p0).get("/torneios/amistosos").get_data(as_text=True)
+        mine = self.client(self.p0).get("/torneios/isos").get_data(as_text=True)
         self.assertIn('<span class="muted">Jogo de Playstation</span>', mine)
         self.assertIn("/static/images/games/playstation.jpg", mine)
         row = self.released()

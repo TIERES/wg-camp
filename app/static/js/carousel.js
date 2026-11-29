@@ -24,24 +24,59 @@
     function slides() {
       return Array.prototype.filter.call(track.children, function (s) { return !s.hidden; });
     }
+    // Faixa em 2 linhas (.rows-2, uma grade): cada tela (as colunas que cabem) é
+    // preenchida linha a linha - a 1ª cheia, o resto na 2ª; com até uma linha de
+    // cards, fica uma linha só. Os cards vão para a coluna/linha certa da grade.
+    var rows2 = track.classList.contains('rows-2');
+    function place() {
+      if (!rows2) return;
+      var all = slides();
+      if (!all.length) return;
+      var gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+      var width = all[0].getBoundingClientRect().width || 1;
+      var per = Math.max(1, Math.round((track.clientWidth + gap) / (width + gap)));
+      all.forEach(function (s, k) {
+        var page = Math.floor(k / (2 * per)), row = Math.floor((k % (2 * per)) / per) + 1;
+        var col = page * per + (k % per) + 1;
+        if (s.style.gridColumnStart !== String(col)) s.style.gridColumnStart = col;
+        if (s.style.gridRowStart !== String(row)) s.style.gridRowStart = row;
+      });
+    }
+    // O passo é a coluna: um card de cada posição na horizontal (numa linha só, cada card).
+    function columns(all) {
+      var seen = {}, cols = [];
+      all.forEach(function (s) {
+        if (!(s.offsetLeft in seen)) { seen[s.offsetLeft] = 1; cols.push(s); }
+      });
+      return cols.sort(function (a, b) { return a.offsetLeft - b.offsetLeft; });
+    }
     // Onde está a faixa: largura de um passo (card + espaço), cards por tela e o primeiro visível.
     function state() {
-      var list = slides(), step = track.clientWidth, width = step;
+      var all = slides(), list = columns(all), step = track.clientWidth, width = step;
       if (list.length) width = list[0].offsetWidth;
       if (list.length > 1) step = list[1].offsetLeft - list[0].offsetLeft;
       else if (list.length) step = width;
       step = step || 1;
       var per = Math.max(1, Math.floor((track.clientWidth + step - width + 2) / step));
       var first = Math.min(Math.max(0, Math.round(track.scrollLeft / step)), Math.max(0, list.length - per));
-      return { list: list, step: step, per: per, first: first };
+      return { list: list, all: all, step: step, per: per, first: first };
     }
     function update() {
       frame = 0;
-      var s = state(), n = s.list.length;
+      place();
+      var s = state(), n = s.list.length, items = s.all.length;
       [prev, next, count].forEach(function (el) { if (el) el.hidden = n <= s.per; });
       if (count) {
-        var last = Math.min(n, s.first + s.per);
-        var shown = n ? (s.per > 1 ? (s.first + 1) + '–' + last : String(s.first + 1)) : '';
+        // O contador conta os cards na tela (com 2 linhas, os das colunas da vez), não as colunas.
+        var from = 0, last = 0;
+        if (n) {
+          var left = s.list[s.first].offsetLeft, right = s.list[Math.min(n, s.first + s.per) - 1].offsetLeft;
+          s.all.forEach(function (el, k) {
+            if (el.offsetLeft >= left && el.offsetLeft <= right) { if (!from) from = k + 1; last = k + 1; }
+          });
+        }
+        var shown = items ? (last > from ? from + '–' + last : String(from)) : '';
+        n = items;
         // Lista limitada (_carousel.html: per_page_select): "1–3 de [20 ▾]" - o
         // total é o seletor ao lado, e o contador fica mesmo com tudo na tela.
         if (paged) { count.textContent = n ? (n <= s.per ? '1–' + n : shown) + ' de' : ''; count.hidden = false; }

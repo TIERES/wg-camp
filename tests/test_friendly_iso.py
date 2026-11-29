@@ -205,7 +205,7 @@ class FriendlyIsoTest(unittest.TestCase):
         self.client(admin=True).post("/admin/torneios/email", data={"csrf_token": CSRF, "emails": "adm@wecamp.com"})
         self.mails()
         response = self.player_upload(p0)
-        self.assertTrue(response.headers["Location"].endswith("/torneios/amistosos#minhas-isos"))
+        self.assertTrue(response.headers["Location"].endswith("/torneios/isos#minhas"))
         row = self.query("SELECT * FROM catalog_isos")[0]
         self.assertEqual((row["requested_by"], row["approved_at"], row["is_active"], row["original_filename"]),
                          (p0, None, 0, "Copa 2026.bin"))
@@ -213,10 +213,9 @@ class FriendlyIsoTest(unittest.TestCase):
         self.assertIn("adm@wecamp.com", to)
         self.assertIn("p0 enviou uma ISO para liberar", subject)
         self.assertIn("Jogo base: Winning Eleven 2002", body)
-        # Aguardando liberação: não aparece no convite, aparece para quem enviou.
-        page = self.client(p0).get("/torneios/amistosos").get_data(as_text=True)
-        self.assertNotIn(f'data-value="c:{row["id"]}"', page)
-        self.assertIn("Aguardando liberação", page)
+        # Aguardando liberação: não aparece no convite, aparece para quem enviou (Jogos em ISO).
+        self.assertNotIn(f'data-value="c:{row["id"]}"', self.client(p0).get("/torneios/amistosos").get_data(as_text=True))
+        self.assertIn("Aguardando liberação", self.client(p0).get("/torneios/isos").get_data(as_text=True))
         self.assertEqual(self.client(p0).get(f"/torneios/isos/{row['id']}/status").get_json(),
                          {"state": "local", "configured": False})
         self.assertEqual(self.client(p1).get(f"/torneios/isos/{row['id']}/status").status_code, 404)
@@ -325,13 +324,53 @@ class PlayerIsoEditTest(unittest.TestCase):
         self.mails()
         return self.query("SELECT * FROM catalog_isos")[0]
 
+    def test_isos_page_lists_released_and_mine_with_edit_only_on_mine(self):
+        """Jogos em ISO (menu do jogador): as liberadas de todos e as minhas aguardando
+        liberação, em carrossel de 2 linhas; "Editar" só nas minhas; enviar e editar
+        voltam para cá (também os de Amistosos, que não tem mais "Minhas ISOs")."""
+        p0, p1, p2 = self.players
+        response = self.client(p0).post("/torneios/amistosos/isos/enviar", data={
+            "csrf_token": CSRF, "name": "Minha Copa", "game_title_id": self.game,
+            "iso": (io.BytesIO(ISO), "Minha Copa.bin")}, content_type="multipart/form-data")
+        self.assertTrue(response.headers["Location"].endswith("/torneios/isos#minhas"))
+        self.player_upload(p1, name="Copa do p1")  # aguardando liberação: só o p1 vê
+        self.player_upload(p2, name="Copa do p2", data=ISO + b"2")
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE catalog_isos SET approved_at = ?, is_active = 1 WHERE name = 'Copa do p2'", (now(),))
+            db.commit()
+        mine, theirs = (self.query("SELECT id FROM catalog_isos WHERE name = ?", name)[0][0]
+                        for name in ("Minha Copa", "Copa do p2"))
+        page = self.client(p0).get("/torneios/isos").get_data(as_text=True)
+        self.assertIn('href="/torneios/isos"', page)  # o item do menu
+        self.assertIn('class="carousel-track rows-2 isos-track"', page)
+        self.assertIn("Minha Copa", page)
+        self.assertIn("Copa do p2", page)
+        self.assertNotIn("Copa do p1", page)
+        self.assertLess(page.index("Minha Copa"), page.index("Copa do p2"))  # as minhas primeiro
+        self.assertIn(f'data-iso-edit="/torneios/amistosos/isos/{mine}/editar"', page)
+        self.assertNotIn(f"/torneios/amistosos/isos/{theirs}/editar", page)
+        self.assertIn('id="iso-upload"', page)
+        self.assertIn('id="iso-edit"', page)
+        self.assertIn('action="/torneios/amistosos/isos/enviar"', page)
+        response = self.client(p0).post(f"/torneios/amistosos/isos/{mine}/editar", data={
+            "csrf_token": CSRF, "name": "Minha Copa 2", "game_title_id": self.game}, content_type="multipart/form-data")
+        self.assertTrue(response.headers["Location"].endswith("/torneios/isos#minhas"))
+        self.assertEqual(self.query("SELECT name FROM catalog_isos WHERE id = ?", mine)[0][0], "Minha Copa 2")
+        # Quem não enviou nem ajuda não edita (mesmo pelo endereço).
+        self.client(p0).post(f"/torneios/amistosos/isos/{theirs}/editar", data={
+            "csrf_token": CSRF, "name": "Invadida", "game_title_id": self.game}, content_type="multipart/form-data")
+        self.assertEqual(self.query("SELECT name FROM catalog_isos WHERE id = ?", theirs)[0][0], "Copa do p2")
+        # Sem login: vai para o login.
+        self.assertEqual(self.app.test_client().get("/torneios/isos").status_code, 302)
+
     def test_pending_iso_edit_applies_directly(self):
         p0 = self.players[0]
         self.player_upload(p0)
         row = self.query("SELECT * FROM catalog_isos")[0]
         self.mails()
         response = self.edit(p0, row["id"], "Copa 2026 Oficial", self.game2)
-        self.assertTrue(response.headers["Location"].endswith("#minhas-isos"))
+        self.assertTrue(response.headers["Location"].endswith("/torneios/isos#minhas"))
         after = self.query("SELECT * FROM catalog_isos")[0]
         self.assertEqual((after["name"], after["game_title_id"], after["approved_at"], after["is_active"]),
                          ("Copa 2026 Oficial", self.game2, None, 0))
@@ -362,7 +401,7 @@ class PlayerIsoEditTest(unittest.TestCase):
         self.assertIn("aprove a alteração", subject)
         self.assertIn("Arquivo: Copa 2026.bin → Copa 2026 v2.bin", body)
         self.assertIn("a alteração é aprovada automaticamente", body)
-        page = self.client(p0).get("/torneios/amistosos").get_data(as_text=True)
+        page = self.client(p0).get("/torneios/isos").get_data(as_text=True)
         self.assertIn("Alteração em análise", page)
         self.assertIn(f'href="/torneios/isos/{row["id"]}#alteracao"', page)  # o selo leva à página da ISO
         self.assertNotIn("Arquivo: Copa 2026.bin", page)  # o antes e o depois ficam na página da ISO

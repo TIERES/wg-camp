@@ -1,0 +1,80 @@
+{# A janela "Editar ISO" (tournaments.friendly_iso_edit), preenchida pelo botão [data-iso-edit] de cada
+   card. Incluída com o contexto: iso_max_bytes, iso_accept, games, friends, max_helpers,
+   auto_approve_hours. #}
+  <dialog class="iso-picker iso-upload" id="iso-edit" aria-labelledby="iso-edit-title">
+    <div class="iso-picker-head">
+      <h2 id="iso-edit-title">Editar ISO</h2>
+      <form method="dialog"><button class="secondary" aria-label="Fechar">&times;</button></form>
+    </div>
+    <p class="muted" id="iso-edit-note"></p>
+    <form method="post" action="" class="form" enctype="multipart/form-data" data-upload="{{ iso_max_bytes }}" id="iso-edit-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <label class="wide">Nome da ISO<input name="name" maxlength="120" required placeholder="Ex.: WE 2002 Brasileirão 2026"></label>
+        <label>Jogo base<select name="game_title_id" required>
+          <option value="">Escolha...</option>
+          {% for g in games %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+        </select></label>
+      </div>
+      <label>Arquivo novo (opcional)<input type="file" name="iso" accept="{{ iso_accept }}"></label>
+      <p class="muted iso-edit-file" id="iso-edit-file"></p>
+      <div class="t-image-edit iso-image-field">
+        <img class="t-image-thumb" id="iso-edit-preview" alt="" hidden>
+        <div>
+          <label>Imagem da ISO (opcional)<input type="file" name="image" accept="image/png,image/jpeg,image/webp" data-crop="960x1200" data-preview="iso-edit-preview"></label>
+          <label class="check" id="iso-edit-remove" hidden><input type="checkbox" name="remove_image"> Tirar a imagem (fica a capa do jogo base)</label>
+          <small class="muted">Para manter a imagem, deixe em branco. Em pé (4:5): ao escolher, você ajusta o recorte. PNG, JPG ou WebP.</small>
+        </div>
+      </div>
+      {# Só quem enviou escolhe os ajudantes: para os outros o campo fica desligado (não vai no formulário). #}
+      <fieldset class="plain-fieldset" id="iso-edit-helpers">
+        {{ helpers_picker(friends, field_id='iso-edit-ajudantes', max=max_helpers, hint='Eles também editam o nome, o jogo base e a imagem e enviam um arquivo novo. O que um de vocês alterar, outro confirma pelo e-mail, que leva o antes e o depois.') }}
+      </fieldset>
+      <p class="muted" id="iso-edit-people" hidden></p>
+      {% include 'tournaments/_upload_progress.html' %}
+      <div class="card-actions"><button>Salvar alteração</button></div>
+    </form>
+  </dialog>
+  <script>
+  (function () {
+    // "Editar" de cada card: a mesma janela, preenchida com a ISO (ou a alteração pendente).
+    var dialog = document.getElementById('iso-edit'), form = document.getElementById('iso-edit-form');
+    var note = document.getElementById('iso-edit-note'), fileNote = document.getElementById('iso-edit-file');
+    var preview = document.getElementById('iso-edit-preview'), removeBox = document.getElementById('iso-edit-remove');
+    var helpersBox = document.getElementById('iso-edit-helpers'), people = document.getElementById('iso-edit-people');
+    var picker = helpersBox.querySelector('[data-helpers-picker]');
+    var HOURS = {{ auto_approve_hours }};
+    document.querySelectorAll('[data-iso-edit]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var data = button.dataset, owner = !!data.owner;
+        form.action = data.isoEdit;
+        form.reset();
+        form.elements.name.value = data.name;
+        form.elements.game_title_id.value = data.game;
+        if (!data.approved) {
+          note.textContent = 'A ISO ainda aguarda a liberação: a alteração entra na hora e a administração confere tudo antes de liberar.';
+        } else {
+          note.textContent = (data.others
+            ? 'A ISO já está liberada: a alteração entra assim que outro responsável confirmar (eles recebem o e-mail com o antes e o depois). Sem confirmação, vale a aprovação da administração do WE Camp ou, sem resposta em ' + HOURS + ' h, a automática. Até lá, os amistosos usam a versão atual.'
+            : 'A ISO já está liberada: a alteração vai para a administração do WE Camp aprovar. Até lá, os amistosos usam a versão atual. Sem resposta em ' + HOURS + ' h, ela é aprovada automaticamente.')
+            + (data.revision ? ' Esta edição substitui a alteração que já está esperando (e o prazo recomeça).' : '');
+        }
+        fileNote.textContent = data.file
+          ? 'Para manter o arquivo ' + data.file + ', deixe em branco. Até {{ iso_max_bytes|filesize }} ({{ iso_accept.replace(",", ", ") }}).'
+          : 'Até {{ iso_max_bytes|filesize }} ({{ iso_accept.replace(",", ", ") }}).';
+        // A imagem atual (ou a da alteração pendente) e o "Tirar a imagem".
+        preview.hidden = !data.image;
+        if (data.image) preview.src = data.image; else preview.removeAttribute('src');
+        removeBox.hidden = !data.image;
+        // Ajudantes: só quem enviou escolhe; os outros veem quem são os responsáveis.
+        helpersBox.hidden = helpersBox.disabled = !owner;
+        if (owner && picker && picker.helpersSet) picker.helpersSet(JSON.parse(data.helpers || '[]'));
+        people.hidden = owner;
+        people.textContent = owner ? '' : 'Responsáveis pela ISO: ' + data.people + '. Só quem enviou escolhe os ajudantes.';
+        dialog.showModal();
+        form.elements.name.focus();
+      });
+    });
+    dialog.addEventListener('click', function (e) { if (e.target === dialog) dialog.close(); });
+  })();
+  </script>

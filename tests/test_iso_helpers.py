@@ -86,11 +86,13 @@ class IsoHelpersTest(unittest.TestCase):
         self.assertIn("Ajudantes: p1", admin)
         self.assertTrue(any("p1@x.com" in to and "adicionou você como ajudante da ISO" in subject
                             for to, subject, _ in sent))
-        # O ajudante vê a ISO em "Minhas ISOs"; quem não é responsável, não.
-        helper_page = self.client(self.p1).get("/torneios/amistosos").get_data(as_text=True)
+        # O ajudante vê a ISO em Jogos em ISO, com o Editar; quem não é responsável, não.
+        helper_page = self.client(self.p1).get("/torneios/isos").get_data(as_text=True)
         self.assertIn("Você ajuda a editar", helper_page)
         self.assertIn("enviada por p0", helper_page)
-        self.assertNotIn("Minhas ISOs", self.client(self.p2).get("/torneios/amistosos").get_data(as_text=True))
+        other = self.client(self.p2).get("/torneios/isos").get_data(as_text=True)
+        self.assertNotIn("data-iso-edit", other)
+        self.assertNotIn("Minhas ISOs", self.client(self.p1).get("/torneios/amistosos").get_data(as_text=True))
 
     def test_only_friends_can_be_helpers_and_nothing_is_stored(self):
         page = self.upload(self.p0, [self.p2], PNG).get_data(as_text=True)
@@ -127,8 +129,8 @@ class IsoHelpersTest(unittest.TestCase):
                       self.act(self.p1, row["id"], "confirmar").get_data(as_text=True))
         self.assertIn("ISO não encontrada", self.act(self.p2, row["id"], "confirmar").get_data(as_text=True))
         self.assertEqual(len(self.revisions()), 1)
-        # O dono vê o pedido em Minhas ISOs e na página da ISO (o link do e-mail pede o login).
-        self.assertIn("Confirme a alteração", self.client(self.p0).get("/torneios/amistosos").get_data(as_text=True))
+        # O dono vê o pedido em Jogos em ISO e na página da ISO (o link do e-mail pede o login).
+        self.assertIn("Confirme a alteração", self.client(self.p0).get("/torneios/isos").get_data(as_text=True))
         link = self.client().get(f"/torneios/isos/{row['id']}/alteracao")
         self.assertIn("/conta/entrar", link.headers["Location"])
         iso_page = self.client(self.p0).get(f"/torneios/isos/{row['id']}").get_data(as_text=True)
@@ -157,7 +159,7 @@ class IsoHelpersTest(unittest.TestCase):
         self.edit(self.p0, row["id"], "Copa do Dono")
         sent = self.mails()
         self.assertTrue(any("p1@x.com" in to and "Confirme a alteração de p0" in subject for to, subject, _ in sent))
-        self.assertIn("Alteração em análise", self.client(self.p0).get("/torneios/amistosos").get_data(as_text=True))
+        self.assertIn("Alteração em análise", self.client(self.p0).get("/torneios/isos").get_data(as_text=True))
         self.assertIn("Você alterou esta ISO", self.client(self.p0).get(f"/torneios/isos/{row['id']}").get_data(as_text=True))
         self.assertIn("precisa ser confirmada por outro responsável",
                       self.act(self.p0, row["id"], "confirmar").get_data(as_text=True))
