@@ -101,6 +101,14 @@
     picker.querySelectorAll('input[name=team_ids]').forEach(function (el) { el.disabled = noList; });
     var roundHint = document.getElementById('round-hint');
     if (roundHint) roundHint.hidden = mode !== 'round';
+    // "Premiação para artilheiro e assistência": só com time fixo (no "um time diferente a
+    // cada rodada" fica desmarcada e desligada; o servidor também a desliga).
+    var prize = document.getElementById('scorer-prize'), prizeNote = document.getElementById('scorer-prize-note');
+    if (prize) {
+      if (mode === 'round') prize.checked = false;
+      prize.disabled = mode === 'round';
+      if (prizeNote) prizeNote.hidden = mode !== 'round';
+    }
     count.textContent = Object.keys(checkedIds()).length;
     picker.querySelectorAll('.team-group').forEach(function (group) {
       var boxes = group.querySelectorAll('input[name=team_ids]');

@@ -4,6 +4,14 @@
 {% from '_dialog.html' import form_dialog, info_button, info_dialog %}
 {% from '_carousel.html' import carousel_arrow, carousel_count %}
 {% from 'tournaments/_scorers.html' import scorer_boards %}
+{% from 'tournaments/_team_picker.html' import team_picker %}
+
+{# O jogador na linha do card, com o time que vinculou ao amistoso embaixo (Rank E - friendly_team). #}
+{% macro player_name(f, side) -%}
+{% set name = f[side ~ '_name'] %}{% set team = friendly_team(f, side) %}
+{% if team %}<span class="friendly-player"><a href="{{ url_for('tournaments.player', nome=name) }}">{{ name }}</a><small class="friendly-team" title="Time de {{ name }}"><img class="crest" src="{{ team.image }}" alt="" loading="lazy"><span>{{ team.name }}</span></small></span>
+{%- else %}<a href="{{ url_for('tournaments.player', nome=name) }}">{{ name }}</a>{% endif %}
+{%- endmacro %}
 {% macro friendly_form(f, acao, label, cls='', form_cls='', back='') -%}
 <form method="post" action="{{ url_for('tournaments.friendly_action', friendly_id=f.id, acao=acao) }}"{% if form_cls %} class="{{ form_cls }}"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="voltar" value="{{ back }}">{% endif %}<button class="{{ cls }}">{{ label }}</button></form>
 {%- endmacro %}
@@ -127,7 +135,7 @@
 {% set scorers = games[2] if games and games|length > 2 else none %}
 <article class="friendly-card friendly-{{ f.status }}{% if mine and needs_me(f, me) %} friendly-todo{% endif %}" id="amistoso-{{ f.id }}">
   <div class="friendly-head">
-    <span class="friendly-title"><a href="{{ url_for('tournaments.friendly_show', friendly_id=f.id) }}" class="friendly-game">{{ title }}</a>{% if f.aggregate %}<span class="friendly-tag" title="No fim, os gols de todos os jogos são somados">Placar agregado</span>{% endif %}{% if (f.ranked if f.status == 'confirmed' else f.ranked_requested) %}<span class="friendly-tag ranked" title="Vale para o Ranking e o XP">Rankeado</span>{% endif %}
+    <span class="friendly-title"><a href="{{ url_for('tournaments.friendly_show', friendly_id=f.id) }}" class="friendly-game">{{ title }}</a>{% if f.aggregate %}<span class="friendly-tag" title="No fim, os gols de todos os jogos são somados">Placar agregado</span>{% endif %}{% if (f.ranked if f.status == 'confirmed' else f.ranked_requested) %}<span class="friendly-tag ranked" title="Vale para o Ranking e o XP">Rankeado</span>{% endif %}{% if f.youtube %}<span class="friendly-tag youtube" title="As partidas deste amistoso vão ao vivo no canal do WE Camp no YouTube, até alguém sair da sala">YouTube</span>{% endif %}
       {%- if scorers %}<button type="button" class="flip-ball" data-card-flip aria-pressed="false" aria-label="Ver artilheiros e assistências" title="Artilheiros e assistências"><svg class="live-ball" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 4 3-1.5 4.5h-5L8 10z"/><path d="M12 3v4M21 10h-5M3 10h5M7 20l2.5-5.5M17 20l-2.5-5.5"/></svg></button>
       {%- elif has_info %}{{ info_button('amistoso-info-%d' % f.id, 'Sobre este amistoso') }}{% endif %}</span>
     <span class="friendly-status">{{ 'Convite para você' if f.status == 'invited' and f.away_id == me else labels[f.status] }}</span>
@@ -144,13 +152,13 @@
   {% endcall %}{% endif %}
   {% if scorers %}<div class="friendly-slide"><div class="slide-pane front"><div class="slide-inner">{% endif %}
   <div class="friendly-line">
-    <span class="with-avatar home">{{ avatar_button(f.home_id, f.home_name) }}<a href="{{ url_for('tournaments.player', nome=f.home_name) }}">{{ f.home_name }}</a></span>
+    <span class="with-avatar home">{{ avatar_button(f.home_id, f.home_name) }}{{ player_name(f, 'home') }}</span>
     {% if score_entry %}
     <span class="friendly-score-entry"><input form="placar-{{ f.id }}" type="number" name="home_goals" min="0" max="99" required inputmode="numeric" aria-label="Gols de {{ f.home_name }}"> x <input form="placar-{{ f.id }}" type="number" name="away_goals" min="0" max="99" required inputmode="numeric" aria-label="Gols de {{ f.away_name }}"></span>
     {% else %}
     <strong class="friendly-score-text"{% if f.aggregate and f.game_report %} title="Placar agregado: a soma dos jogos"{% endif %}>{% if shows_total and f.home_goals is not none and f.status in ('reported', 'suspended', 'confirmed') %}{{ f.home_goals }} x {{ f.away_goals }}{% else %}x{% endif %}</strong>
     {% endif %}
-    <span class="with-avatar away"><a href="{{ url_for('tournaments.player', nome=f.away_name) }}">{{ f.away_name }}</a>{{ avatar_button(f.away_id, f.away_name) }}</span>
+    <span class="with-avatar away">{{ player_name(f, 'away') }}{{ avatar_button(f.away_id, f.away_name) }}</span>
   </div>
   {% if has_games or f.iso_title %}
   <div class="friendly-split">
@@ -179,8 +187,18 @@
 
   {% if f.status == 'invited' %}
     {% if mine and f.away_id == me %}
-    <p>{{ f.home_name }} chamou você para um amistoso{% if f.aggregate %} com <strong>placar agregado</strong>: no fim, os gols de todos os jogos são somados{% endif %}.</p>
+    <p>{{ f.home_name }} chamou você para um amistoso{% if f.aggregate %} com <strong>placar agregado</strong>: no fim, os gols de todos os jogos são somados{% endif %}.{% if f.youtube %} As partidas vão ao vivo no <strong>YouTube</strong>, no canal do WE Camp, até alguém sair da sala.{% endif %}</p>
+    {# Quem é chamado (Rank E) escolhe o time dele ao aceitar (opcional - friendly.respond). #}
+    {% set team_options = friendly_team_options() %}
+    {% if team_options %}
+    <form method="post" class="friendly-accept" id="aceitar-{{ f.id }}" action="{{ url_for('tournaments.friendly_action', friendly_id=f.id, acao='aceitar') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="voltar" value="{{ back }}">{% endif %}
+      {{ team_picker(team_options, field_id='aceitar-time-%d' % f.id, hint='O time que você vai usar: aparece no card do amistoso e no Ao vivo.') }}
+    </form>
+    <div class="card-actions">{{ friendly_form(f, 'recusar', 'Recusar', 'secondary', 'btn-left', back) }}<button form="aceitar-{{ f.id }}">Aceitar amistoso</button></div>
+    {% else %}
     <div class="card-actions">{{ friendly_form(f, 'recusar', 'Recusar', 'secondary', 'btn-left', back) }}{{ friendly_form(f, 'aceitar', 'Aceitar amistoso', '', '', back) }}</div>
+    {% endif %}
     {% elif mine %}
     <p class="muted">Aguardando {{ f.away_name }} aceitar o convite.</p>
     <div class="card-actions">{{ friendly_form(f, 'cancelar', 'Cancelar convite', 'secondary', '', back) }}</div>

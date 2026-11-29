@@ -167,6 +167,68 @@ class BroadcasterTest(unittest.TestCase):
         admin.post("/ao-vivo/%d/transmitir" % live_id, data={"csrf_token": CSRF, "transmitir": "1"})
         self.assertEqual(self.broadcast()[0]["status"], "queued")
 
+    def test_friendly_with_youtube_is_broadcast_until_someone_leaves(self):
+        """Amistoso com "Transmissão com o YouTube": as partidas ligadas a ele entram na
+        fila sozinhas (mesmo com o automático dos campeonatos desligado), com o time de
+        cada um no card; o amistoso sem a opção, não; depois que a sessão acaba (placar
+        para confirmar), as partidas novas não ficam mais ligadas a ele."""
+        with self.app.app_context():
+            set_setting("broadcast_auto", "0")
+            db = get_db()
+            team = db.execute("INSERT INTO teams (name, kind, created_at, updated_at) "
+                              "VALUES ('Tieres FC', 'custom', ?, ?)", (now(), now())).lastrowid
+            fid = db.execute("INSERT INTO friendly_matches (home_id, away_id, status, youtube, home_team_id, "
+                             "created_at, updated_at) VALUES (?, ?, 'accepted', 1, ?, ?, ?)",
+                             (self.tieres, self.anders, team, now(), now())).lastrowid
+            db.commit()
+        self.post(state(kickoff=5000, frame=8000))
+        self.session()
+        live = self.rows("SELECT * FROM live_matches")[0]
+        self.assertEqual(live["friendly_id"], fid)
+        jobs = self.poll()[1]["jobs"]
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual((self.broadcast()[0]["reason"], jobs[0]["title"]),
+                         ("amistoso", "TIERES x ANDERSHOW | Amistoso | WE Camp"))
+        self.assertIn("Tieres FC", self.cards())  # o time vinculado ao amistoso no card
+        self.assertIn("Amistoso com transmissão", self.admin().get("/admin/transmissoes").get_data(as_text=True))
+        # Sem a opção (ou com o amistoso já fora de "aceito"): não entra na fila.
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE friendly_matches SET youtube = 0")
+            db.execute("DELETE FROM broadcasts")
+            db.commit()
+        self.poll()
+        self.assertEqual(self.broadcast(), [])
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE friendly_matches SET youtube = 1, status = 'reported'")
+            db.commit()
+        self.poll()
+        self.assertEqual(self.broadcast(), [])
+
+    def test_migration_adds_the_friendly_reason(self):
+        """Banco de antes da opção: o CHECK de broadcasts.reason sem 'amistoso' - o
+        migrate_db refaz a tabela com as mesmas linhas."""
+        from app.db import BROADCAST_DDL, migrate_db
+        self.make_tournament()
+        self.post(state())
+        live_id = self.rows("SELECT id FROM live_matches")[0]["id"]
+        with self.app.app_context():
+            db = get_db()
+            old = BROADCAST_DDL.replace(", 'amistoso'", "")
+            db.executescript("DROP TABLE broadcasts;" + old)
+            db.execute("INSERT INTO broadcasts (live_match_id, reason, youtube_url, created_at, updated_at) "
+                       "VALUES (?, 'campeonato', 'https://youtu.be/a', ?, ?)", (live_id, now(), now()))
+            db.commit()
+            migrate_db()
+            db = get_db()
+            self.assertIn("'amistoso'", db.execute("SELECT sql FROM sqlite_master WHERE name = 'broadcasts'").fetchone()[0])
+            self.assertEqual(tuple(db.execute("SELECT live_match_id, reason, youtube_url FROM broadcasts").fetchone()),
+                             (live_id, "campeonato", "https://youtu.be/a"))
+            self.assertIsNotNone(db.execute("SELECT 1 FROM sqlite_master WHERE name = 'broadcasts_status_idx'").fetchone())
+            db.execute("UPDATE broadcasts SET reason = 'amistoso'")
+            db.commit()
+
     def test_one_slot_and_lost_jobs(self):
         self.post(state(kickoff=100))
         self.post(state(kickoff=200), players="TIERES,outro")

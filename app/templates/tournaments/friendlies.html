@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from 'tournaments/_friendly.html' import friendly_carousel %}{% from '_carousel.html' import carousel, carousel_arrow, carousel_count %}{% from '_dialog.html' import info_button, info_dialog %}{% from '_icons.html' import icon %}{% from '_user_picker.html' import user_picker %}{% from '_helpers_picker.html' import helpers_picker %}{% from '_share.html' import share_button %}{% from 'tournaments/_iso_picker.html' import iso_choice, iso_picker %}{% block title %}Amistosos · WE Camp{% endblock %}{% block content %}
+{% extends 'base.html' %}{% from 'tournaments/_friendly.html' import friendly_carousel %}{% from '_carousel.html' import carousel, carousel_arrow, carousel_count %}{% from '_dialog.html' import info_button, info_dialog %}{% from '_icons.html' import icon %}{% from '_user_picker.html' import user_picker %}{% from '_helpers_picker.html' import helpers_picker %}{% from '_share.html' import share_button %}{% from 'tournaments/_iso_picker.html' import iso_choice, iso_picker %}{% from 'tournaments/_team_picker.html' import team_picker, team_create_dialog %}{% block title %}Amistosos · WE Camp{% endblock %}{% block content %}
 <h1 class="title-info">Amistosos {{ info_button('amistoso-regras', 'Quando o amistoso vale para o Ranking e o XP') }}</h1>
 <p class="muted">Jogos com seus amigos, fora dos campeonatos. Quem é chamado aceita o convite. Depois do jogo, um informa o placar e o outro confirma.</p>
 {% call info_dialog('amistoso-regras', 'Quando o amistoso vale para o Ranking e o XP') %}
@@ -10,6 +10,8 @@
     <li>Qualquer amigo pode ser convidado. Para o amistoso valer para o Ranking e o XP, marque <strong>Rankeado</strong> no convite: a opção só fica liberada quando os dois já chegaram ao Rank {{ rules.rank }} em campeonatos. Sem ela, os jogos contam só no card <strong>Amistosos</strong> do perfil.</li>
     <li>Cada jogo do amistoso que vale entra no Ranking, no V/E/D e no XP como um jogo de campeonato, pelas mesmas regras. Ele não paga W$.</li>
     <li>Se um não aceitar o placar, o amistoso fica <strong>suspenso</strong> até um dos dois propor um placar que o outro aceite.</li>
+    <li>Quem já chegou ao Rank {{ rules.rank }} em campeonatos pode marcar <strong>Transmissão com o YouTube</strong> no convite: todas as partidas do amistoso vão ao vivo no canal do WE Camp, até alguém sair da sala.</li>
+    <li>No Rank {{ rules.rank }}, cada um também pode <strong>vincular o seu time</strong> (opcional): quem convida no convite, quem é chamado ao aceitar. Escolha na lista ou cadastre o seu time com o escudo. O time aparece no card do amistoso e no Ao vivo.</li>
   </ul>
 {% endcall %}
 
@@ -72,6 +74,15 @@
     <label class="check friendly-rank-choice"><input type="checkbox" name="rankeado" value="1" id="amistoso-rankeado"
         data-ranked-ids="{{ ranked_ids|tojson|forceescape }}" data-me-unlocked="{{ 1 if me_unlocked else 0 }}"{% if ranked_on %} checked{% else %} disabled{% endif %}>
       <span>Rankeado <small class="muted" id="amistoso-rankeado-nota">{% if not me_unlocked %}Liberado quando os dois jogadores chegarem ao Rank {{ rules.rank }} ({{ rules.min_xp }} XP) em campeonatos: você ainda não chegou. Sem ele, os jogos contam só no card Amistosos do perfil.{% elif ranked_on %}Vale para o Ranking e o XP. Desmarcado, os jogos contam só no card Amistosos do perfil.{% elif chosen_friend %}{{ chosen_friend.username }} ainda não chegou ao Rank {{ rules.rank }} em campeonatos: os jogos contam só no card Amistosos do perfil.{% else %}Escolha o amigo: fica liberado quando os dois já chegaram ao Rank {{ rules.rank }} ({{ rules.min_xp }} XP) em campeonatos.{% endif %}</small></span></label>
+    {# "Transmissão com o YouTube": só quem convida precisa estar no Rank E (friendly.invite). #}
+    <label class="check friendly-youtube-choice"><input type="checkbox" name="youtube" value="1"{% if not me_unlocked %} disabled{% endif %}>
+      <span>Transmissão com o YouTube <small class="muted">{% if me_unlocked %}Todas as partidas deste amistoso vão ao vivo no canal do WE Camp, até alguém sair da sala.{% else %}Liberada quando você chegar ao Rank {{ rules.rank }} ({{ rules.min_xp }} XP) em campeonatos.{% endif %}</small></span></label>
+    {# O meu time (opcional, Rank E): autocomplete com nome e escudo, ou "Cadastrar meu time". #}
+    {% if me_unlocked %}
+    {{ team_picker(friendly_team_options(), field_id='amistoso-time', hint='O time que você vai usar: aparece no card do amistoso e no Ao vivo. Quem você chamar escolhe o dele ao aceitar.') }}
+    {% else %}
+    <p class="muted friendly-team-locked">Seu time no amistoso: liberado quando você chegar ao Rank {{ rules.rank }} ({{ rules.min_xp }} XP) em campeonatos.</p>
+    {% endif %}
     {{ iso_choice('iso-picker', upload=true, param='iso') }}
     <p class="muted iso-hint">Escolha a ISO que vocês vão jogar: o convite leva o botão de download, para quem ainda não tem.</p>
     <div class="card-actions"><button>Enviar convite</button></div>
@@ -307,9 +318,10 @@
   {% if done_total > done|length %}<p class="muted">Mostrando os {{ done|length }} mais recentes de {{ done_total }}: use os filtros para achar os outros.</p>{% endif %}
 {% endcall %}
 {% endif %}
+{% if friendly_team_options() %}{{ team_create_dialog() }}{% endif %}
 <script src="{{ url_for('static', filename='js/upload-progress.js', v='20261113a') }}"></script>
 <script src="{{ url_for('static', filename='js/archive-progress.js') }}"></script>
-<script src="{{ url_for('static', filename='js/image-resize.js', v='20261126b') }}" defer></script>
+<script src="{{ url_for('static', filename='js/image-resize.js', v='20261129a') }}" defer></script>
 {# ISO minha com imagem e ainda sem o cartão do link compartilhado: o navegador monta e envia
    (static/js/share-image.js, tournaments.iso_share_image), como no campeonato. #}
 {% for i in my_isos if i.image and not i.share_image %}<script src="{{ url_for('static', filename='js/share-image.js', v='20261112a') }}" data-image="{{ image_url('torneio', i.image) }}" data-origin="{{ i.image }}" data-post="{{ url_for('tournaments.iso_share_image', catalog_id=i.id) }}" data-csrf="{{ csrf_token() }}" defer></script>

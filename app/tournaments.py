@@ -761,7 +761,9 @@ def friendly_new():
     try:
         friendly_id = friendly.invite(db, me, request.form.get("amigo", type=int), request.form.get("iso"),
                                       request.form.get("mensagem"), aggregate=request.form.get("agregado") == "1",
-                                      ranked=request.form.get("rankeado") == "1")
+                                      ranked=request.form.get("rankeado") == "1",
+                                      youtube=request.form.get("youtube") == "1",
+                                      team_id=request.form.get("time", type=int))
         db.commit()
     except TournamentError as error:
         db.rollback()
@@ -776,6 +778,9 @@ def friendly_new():
                           + ("\nPlacar agregado: no fim, os gols de todos os jogos são somados." if row["aggregate"]
                              else "")
                           + ("\nRankeado: vale para o Ranking e o XP." if row["ranked_requested"] else "")
+                          + ("\nTransmissão com o YouTube: as partidas de vocês vão ao vivo no canal do WE Camp."
+                             if row["youtube"] else "")
+                          + (f"\nTime de {row['home_name']}: {row['home_team_name']}." if row["home_team_name"] else "")
                           + (f"\n\nRecado: {row['message']}" if row["message"] else "")
                           + "\n\nAceite ou recuse em:")
     flash(f"Convite de amistoso enviado para {row['away_name']}.", "success")
@@ -1215,7 +1220,7 @@ def friendly_action(friendly_id, acao):
     form = request.form
     try:
         if acao in ("aceitar", "recusar"):
-            row = friendly.respond(db, friendly_id, me, acao == "aceitar")
+            row = friendly.respond(db, friendly_id, me, acao == "aceitar", form.get("time", type=int))
         elif acao == "cancelar":
             row = friendly.cancel(db, friendly_id, me)
         elif acao == "placar":
@@ -1587,6 +1592,92 @@ def loose_team_new():
     return {"id": team["id"], "name": team["name"], "image": team_image(team), "existing": bool(existing)}
 
 
+# --- Times dos amistosos (Rank E - friendly.team_choice) ------------------------
+
+PLAYER_TEAMS_GROUP_SLUG = "jogadores"
+
+
+def _player_teams_group(db):
+    """Grupo "Times dos jogadores": os cadastrados no convite de amistoso (a administração
+    edita e exclui em Times)."""
+    db.execute("INSERT OR IGNORE INTO team_groups (slug, name, seq, created_at) VALUES (?, 'Times dos jogadores', "
+               "950, ?)", (PLAYER_TEAMS_GROUP_SLUG, now()))
+    return db.execute("SELECT id FROM team_groups WHERE slug = ?", (PLAYER_TEAMS_GROUP_SLUG,)).fetchone()[0]
+
+
+def _friendly_team(f, side):
+    """O time vinculado por um lado do amistoso (side = 'home' ou 'away'): nome e
+    escudo, ou None."""
+    name = f[side + "_team_name"]
+    if not name:
+        return None
+    return {"name": name, "image": team_image({"name": name, "logo": f[side + "_team_logo"],
+                                               "flag": f[side + "_team_flag"]})}
+
+
+@bp.app_template_global()
+def friendly_team(f, side):
+    return _friendly_team(f, side)
+
+
+@bp.app_template_global()
+def friendly_team_options():
+    """Os times ativos (nome e escudo) para o seletor do time do amistoso - uma vez por
+    requisição. Vazio para quem ainda não chegou ao Rank E (friendly.unlocked)."""
+    key = "wecamp.friendly_team_options"  # na requisição (o g dos testes atravessa as requisições)
+    if key not in request.environ:
+        me = session.get("player_id")
+        db = get_db()
+        request.environ[key] = [dict(id=row["id"], name=row["name"], image=team_image(row)) for row in db.execute(
+            "SELECT * FROM teams WHERE is_active = 1 ORDER BY name COLLATE NOCASE")] \
+            if me and friendly.unlocked(db, me) else []
+    return request.environ[key]
+
+
+def _save_logo(data):
+    """Grava o escudo enviado (PNG, JPEG ou WebP até MAX_LOGO_BYTES) em TEAM_LOGOS_DIR:
+    o valor de teams.logo ("upload:<arquivo>") ou None se o arquivo não serve."""
+    ext = _logo_extension(data)
+    if len(data) > MAX_LOGO_BYTES or not ext:
+        return None
+    filename = hashlib.sha256(data).hexdigest()[:24] + ext
+    Path(current_app.config["TEAM_LOGOS_DIR"], filename).write_bytes(data)
+    return "upload:" + filename
+
+
+@bp.post("/amistosos/times")
+@player_required
+def friendly_team_new():
+    """O jogador (Rank E) cadastra o time dele, com o escudo recortado no navegador no
+    tamanho dos da base (96 x 96 - image-resize.js). Nome igual ao de um time ativo:
+    devolve esse (para escolher na lista). JSON {id, name, image, existing} ou {error}."""
+    validate_csrf()
+    db = get_db()
+    me = session["player_id"]
+    if not friendly.unlocked(db, me):
+        return {"error": f"O time do amistoso fica liberado quando você chegar ao Rank E ({friendly.MIN_XP} XP) "
+                         "em campeonatos."}, 403
+    name = " ".join(request.form.get("name", "").split())[:60]
+    if len(name) < 2:
+        return {"error": "Digite o nome do time (pelo menos 2 letras)."}, 400
+    existing = next((row for row in db.execute("SELECT * FROM teams WHERE is_active = 1")
+                     if _plain(row["name"]) == _plain(name)), None)
+    if existing:
+        return {"id": existing["id"], "name": existing["name"], "image": team_image(existing), "existing": True}
+    upload = request.files.get("logo")
+    if not upload or not upload.filename:
+        return {"error": "Escolha o escudo do time."}, 400
+    logo = _save_logo(upload.read(MAX_LOGO_BYTES + 1))
+    if not logo:
+        return {"error": "Escudo inválido: envie PNG, JPG ou WebP de até 512 KB."}, 400
+    team_id = db.execute("INSERT INTO teams (name, kind, logo, created_by, created_at, updated_at) "
+                         "VALUES (?, 'custom', ?, ?, ?, ?)", (name, logo, me, now(), now())).lastrowid
+    db.execute("INSERT INTO team_group_members (group_id, team_id) VALUES (?, ?)", (_player_teams_group(db), team_id))
+    db.commit()
+    team = db.execute("SELECT * FROM teams WHERE id = ?", (team_id,)).fetchone()
+    return {"id": team["id"], "name": team["name"], "image": team_image(team), "existing": False}
+
+
 def _form_config(form, fmt):
     raw = {key: form.get(key) for key in formats.DEFAULTS[fmt] if form.get(key) is not None}
     if fmt == "dynamic_groups":
@@ -1650,7 +1741,9 @@ def _tournament_form(db, form, games, max_fee, keep_team_ids=()):
     return {"name": name, "game_id": game_id, "format": fmt, "max_players": max_players, "fee": fee, "split": split,
             "config": config, "starts_on": starts_on, "ends_on": ends_on, "rules": rules[:5000],
             "team_mode": team_mode, "friends_only": 1 if form.get("friends_only") else 0, "team_ids": team_ids,
-            "scorer_prize": 1 if form.get("scorer_prize") else 0}
+            # Só com time fixo (o jogador escolhe ou recebe um time): no "um time diferente a cada
+            # rodada" a opção fica desligada.
+            "scorer_prize": 1 if form.get("scorer_prize") and team_mode != "round" else 0}
 
 
 def _form_values(db, tournament):
@@ -3392,8 +3485,40 @@ def admin_team_edit(team_id=None):
     groups = db.execute("SELECT * FROM team_groups ORDER BY seq, name").fetchall()
     member_of = {row[0] for row in db.execute("SELECT group_id FROM team_group_members WHERE team_id = ?",
                                               (team_id,))} if team else set()
+    creator = db.execute("SELECT username FROM players WHERE id = ?", (team["created_by"],)).fetchone() \
+        if team and team["created_by"] else None
     return render_template("tournaments/admin_team_edit.html", team=team, groups=groups, member_of=member_of,
-                           kinds=TEAM_KINDS, image=team_image(team) if team else None)
+                           kinds=TEAM_KINDS, image=team_image(team) if team else None,
+                           creator=creator["username"] if creator else None,
+                           usage=_team_usage(db, team_id) if team else None)
+
+
+def _team_usage(db, team_id):
+    """Onde o time aparece (o que muda ao excluí-lo): campeonatos com ele na lista,
+    inscrições com ele e amistosos com ele vinculado."""
+    one = lambda sql: db.execute(sql, (team_id,) * sql.count("?")).fetchone()[0]  # noqa: E731
+    return {"tournaments": one("SELECT COUNT(*) FROM tournament_teams WHERE team_id = ?"),
+            "entries": one("SELECT COUNT(*) FROM tournament_entries WHERE team_id = ?"),
+            "friendlies": one("SELECT COUNT(*) FROM friendly_matches WHERE home_team_id = ? OR away_team_id = ?")}
+
+
+@admin_bp.post("/times/<int:team_id>/excluir")
+@login_required
+def admin_team_delete(team_id):
+    """Exclui o time (ex.: um time de jogador com nome ou escudo impróprio). Sai das listas
+    dos campeonatos; as inscrições ficam com o nome digitado e os amistosos sem o time."""
+    validate_csrf()
+    db = get_db()
+    team = db.execute("SELECT * FROM teams WHERE id = ?", (team_id,)).fetchone()
+    if team is None:
+        abort(404)
+    db.execute("DELETE FROM teams WHERE id = ?", (team_id,))
+    db.commit()
+    logo = team["logo"] or ""
+    if logo.startswith("upload:") and not db.execute("SELECT 1 FROM teams WHERE logo = ?", (logo,)).fetchone():
+        Path(current_app.config["TEAM_LOGOS_DIR"], logo[7:]).unlink(missing_ok=True)
+    flash(f"Time {team['name']} excluído.", "success")
+    return redirect(url_for("tournaments_admin.admin_teams"))
 
 
 @admin_bp.post("/times/grupos")

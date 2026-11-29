@@ -10,6 +10,10 @@
 // - opção com data-taken (já escolhida nos ajudantes - helpers-picker.js) também sai.
 // - data-search na opção: o texto em que a busca procura (padrão: o nick); data-value:
 //   o que vai no campo ao escolher (padrão: o nick) - o entry_picker (jogador ou time).
+// - data-optional (com "strict"): o campo vazio também vale (o time do amistoso);
+//   data-invalid: a mensagem de quando o texto não é ninguém da lista.
+// - box.pickerAdd(<li role=option>): põe uma opção nova na lista e a escolhe (o time
+//   recém-cadastrado - team-picker.js); com o mesmo data-id já na lista, escolhe essa.
 (function () {
   function plain(s) { return (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 
@@ -20,6 +24,8 @@
     var other = box.dataset.exclude ? document.getElementById(box.dataset.exclude) : null;
     var options = Array.prototype.slice.call(list.querySelectorAll('[role=option]'));
     var ordered = options.slice(), active = -1;  // ordered: a ordem da lista na tela
+    var optional = box.hasAttribute('data-optional');
+    var invalid = box.dataset.invalid || 'Escolha um jogador da lista.';
     if (!options.length) return;  // ninguém para sugerir: fica um campo de texto comum
 
     function visible() { return ordered.filter(function (o) { return !o.hidden; }); }
@@ -72,7 +78,7 @@
       })[0];
       hidden.value = exact ? exact.dataset.id : '';
       if (exact) input.value = exact.dataset.value || exact.dataset.nick;
-      input.setCustomValidity(hidden.value || !typed ? '' : 'Escolha um jogador da lista.');
+      input.setCustomValidity(hidden.value || !typed ? '' : invalid);
     }
     function choose(option) {
       input.value = option.dataset.value || option.dataset.nick;
@@ -81,6 +87,17 @@
       close();
       input.dispatchEvent(new Event('change', { bubbles: true }));
     }
+    box.pickerAdd = function (option) {
+      var same = options.filter(function (o) { return o.dataset.id === option.dataset.id; })[0];
+      if (!same) {
+        option.dataset.order = options.length;
+        list.insertBefore(option, empty);
+        options.push(option);
+        ordered.push(option);
+        same = option;
+      }
+      choose(same);
+    };
 
     input.addEventListener('focus', function () { filter(); open(); });
     input.addEventListener('input', function () {
@@ -116,9 +133,9 @@
     if (strict && input.form) {
       input.form.addEventListener('submit', function (e) {
         sync();
-        if (!hidden.value) {
+        if (!hidden.value && (!optional || input.value.trim())) {
           e.preventDefault();
-          input.setCustomValidity('Escolha um jogador da lista.');
+          input.setCustomValidity(invalid);
           input.reportValidity();
         }
       });

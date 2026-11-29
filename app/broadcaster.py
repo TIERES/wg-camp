@@ -6,6 +6,10 @@ pelo Watch Live, sem janela, e manda o jogo para o YouTube. Quem decide o que
 transmitir é o site:
 
 - os jogos de campeonato, sozinhos (ajuste "broadcast_auto", ligado por padrão);
+- as partidas dos amistosos com "Transmissão com o YouTube" (marcada no convite
+  por quem está no Rank E - tournament/friendly.py): todas as ligadas ao
+  amistoso enquanto ele está aceito, até alguém sair da sala (a sessão acaba e
+  o placar vai para confirmar). Não dependem do "broadcast_auto";
 - as partidas que o administrador marca no card do Ao vivo ("Transmitir").
 
 O agente do PC pergunta a cada poucos segundos (POST /api/broadcaster/poll,
@@ -61,7 +65,8 @@ ACTIVE = ("assigned", "live")
 PRIVACY = {"unlisted": "Não listado", "public": "Público", "private": "Privado"}
 STATUS_LABELS = {"queued": "Na fila", "assigned": "Começando", "live": "Ao vivo", "done": "Encerrada",
                  "failed": "Falhou", "cancelled": "Cancelada"}
-REASON_LABELS = {"campeonato": "Jogo de campeonato", "admin": "Marcada pelo administrador"}
+REASON_LABELS = {"campeonato": "Jogo de campeonato", "admin": "Marcada pelo administrador",
+                 "amistoso": "Amistoso com transmissão"}
 
 
 def _ago(delta):
@@ -115,16 +120,21 @@ def _insert(db, live_id, reason, replay=0):
                       "VALUES (?, ?, ?, ?, ?)", (live_id, reason, replay, stamp, stamp)).rowcount
 
 
-def queue_tournament_matches(db):
-    """Os jogos de campeonato ao vivo (verificados, visíveis) entram na fila sozinhos."""
-    if get_setting("broadcast_auto", "1") != "1":
-        return
-    for row in db.execute(
-            "SELECT m.id FROM live_matches m WHERE m.status = 'live' AND m.verified = 1 AND m.is_test = 0 "
-            "AND m.hidden = 0 AND m.tournament_match_id IS NOT NULL AND m.started_at >= ? "
-            "AND NOT EXISTS (SELECT 1 FROM broadcasts b WHERE b.live_match_id = m.id)",
-            (_ago(QUEUE_WINDOW),)).fetchall():
-        _insert(db, row["id"], "campeonato")
+_UNQUEUED = ("SELECT m.id FROM live_matches m WHERE m.status = 'live' AND m.verified = 1 AND m.is_test = 0 "
+             "AND m.hidden = 0 AND m.started_at >= ? AND NOT EXISTS (SELECT 1 FROM broadcasts b "
+             "WHERE b.live_match_id = m.id) ")
+
+
+def queue_matches(db):
+    """Entram na fila sozinhas as partidas ao vivo (verificadas, visíveis): os jogos
+    de campeonato (com o "broadcast_auto") e as dos amistosos com "Transmissão com o
+    YouTube" ainda aceitos (as partidas ficam ligadas a eles até alguém sair da sala)."""
+    if get_setting("broadcast_auto", "1") == "1":
+        for row in db.execute(_UNQUEUED + "AND m.tournament_match_id IS NOT NULL", (_ago(QUEUE_WINDOW),)).fetchall():
+            _insert(db, row["id"], "campeonato")
+    for row in db.execute(_UNQUEUED + "AND m.friendly_id IN (SELECT id FROM friendly_matches "
+                          "WHERE youtube = 1 AND status = 'accepted')", (_ago(QUEUE_WINDOW),)).fetchall():
+        _insert(db, row["id"], "amistoso")
 
 
 def get_for_match(db, live_id):
@@ -514,7 +524,7 @@ def api_poll():
     agent = db.execute("SELECT * FROM broadcast_agents WHERE id = ?", (agent["id"],)).fetchone()
     jobs = data.get("jobs") if isinstance(data.get("jobs"), list) else []
     reported = _apply_reports(db, agent, [job for job in jobs if isinstance(job, dict)])
-    queue_tournament_matches(db)
+    queue_matches(db)
     actions = _actions(db, agent, reported)
     db.commit()
     return jsonify(ok=1, jobs=actions, poll_seconds=POLL_SECONDS)

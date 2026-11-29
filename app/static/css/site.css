@@ -651,8 +651,8 @@ header nav { align-items:center }
 .fg-reject-list { margin:0; padding-left:1.2rem }
 /* "Placar agregado" no título do card e no convite. */
 .friendly-tag { display:inline-block; margin-left:.45rem; padding:.05rem .45rem; border-radius:999px; border:1px solid #4b5563; color:#d1d5db; font-size:.66rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; vertical-align:middle }
-.friendly-aggregate,.friendly-rank-choice { cursor:pointer }
-.friendly-aggregate small,.friendly-rank-choice small { display:block }
+.friendly-aggregate,.friendly-rank-choice,.friendly-youtube-choice { cursor:pointer }
+.friendly-aggregate small,.friendly-rank-choice small,.friendly-youtube-choice small { display:block }
 .friendly-games-note { margin:.3rem 0 0; font-size:.8rem }
 .friendly-games-table tr.not-summed td { opacity:.6 }
 .friendly-warn { color:#fca5a5 }
@@ -1247,3 +1247,22 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 .bc-row > label[hidden] { display:none }
 .bc-hint { margin:.25rem 0 1rem }
 .bc-settings { gap:.5rem } .bc-settings > .bc-row { margin:0 }
+
+/* Amistoso: selo da transmissão no YouTube e o time de cada jogador (Rank E - _team_picker.html) */
+.friendly-tag.youtube { border-color:#f8717188; color:#fca5a5 }
+.friendly-line .with-avatar > .friendly-player { flex:0 1 auto; display:grid; min-width:0 }
+.friendly-line .home .friendly-player { justify-items:end; text-align:right }
+.friendly-player > a { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700 }
+.friendly-team { display:inline-flex; align-items:center; gap:.3rem; min-width:0; max-width:100%; font-size:.8rem; color:#d1d5db }
+.friendly-team > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.friendly-team .crest { width:1.1rem; height:1.1rem }
+.friendly-line .home .friendly-team { flex-direction:row-reverse }
+.team-picker-row { display:flex; gap:.5rem; align-items:stretch; flex-wrap:wrap }
+.team-picker-row > input { flex:1 1 14rem; min-width:0 }
+.team-picker-row > button { flex:none }
+.team-picker .user-options [role=option] .crest { width:1.6rem; height:1.6rem }
+.friendly-accept { margin:.5rem 0 }
+/* No card (carrossel, que corta o que sai dele) a lista abre dentro do card, empurrando o resto. */
+.friendly-accept .user-options { position:static; max-height:12rem }
+.team-create-logo { display:flex; align-items:center; gap:.75rem } .team-create-logo > label { flex:1 }
+.team-create .notice.error[hidden] { display:none }

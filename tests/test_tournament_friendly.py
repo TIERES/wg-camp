@@ -352,5 +352,111 @@ class FriendlyTest(unittest.TestCase):
         self.assertEqual((row["status"], row["home_goals"], row["away_goals"]), ("reported", 3, 2))
 
 
+    def test_youtube_and_team_need_rank_e(self):
+        """"Transmissão com o YouTube" e o time de cada um: só no Rank E (quem escolhe).
+        Quem convida marca os dois no convite; quem é chamado escolhe o time ao aceitar."""
+        p0, p1, p2, _ = self.players
+        team = self.db.execute("INSERT INTO teams (name, kind, created_at, updated_at) "
+                               "VALUES ('Flamengo', 'club', 'x', 'x')").lastrowid
+        with self.assertRaisesRegex(TournamentError, "Rank E"):
+            friendly.invite(self.db, p0, p1, youtube=True)
+        with self.assertRaisesRegex(TournamentError, "Rank E"):
+            friendly.invite(self.db, p0, p1, team_id=team)
+        self.give_xp(p0)
+        with self.assertRaisesRegex(TournamentError, "Time não encontrado"):
+            friendly.invite(self.db, p0, p1, team_id=team + 99)
+        fid = friendly.invite(self.db, p0, p1, youtube=True, team_id=team)
+        row = friendly.get(self.db, fid)
+        self.assertEqual((row["youtube"], row["home_team_id"], row["home_team_name"]), (1, team, "Flamengo"))
+        # p1 ainda não chegou ao Rank E: aceita sem time, mas não com time.
+        with self.assertRaisesRegex(TournamentError, "Rank E"):
+            friendly.respond(self.db, fid, p1, True, team_id=team)
+        friendly.respond(self.db, fid, p1, True)
+        self.assertEqual((friendly.get(self.db, fid)["status"], friendly.get(self.db, fid)["away_team_id"]),
+                         ("accepted", None))
+        # No Rank E, o time escolhido ao aceitar fica no amistoso.
+        self.give_xp(p2)
+        other = friendly.invite(self.db, p0, p2)
+        friendly.respond(self.db, other, p2, True, team_id=team)
+        self.assertEqual(friendly.get(self.db, other)["away_team_name"], "Flamengo")
+
+    def test_invite_form_youtube_and_team(self):
+        """A página: as opções travadas fora do Rank E; liberadas, o seletor de times
+        (nome e escudo) e o "Cadastrar meu time"; o card com o selo e o time."""
+        p0, p1, _, _ = self.players
+        self.db.execute("INSERT INTO teams (name, kind, created_at, updated_at) VALUES ('Flamengo', 'club', 'x', 'x')")
+        self.db.commit()
+        c0 = self.client(p0)
+        page = c0.get("/torneios/amistosos").data.decode()
+        self.assertIn('name="youtube" value="1" disabled', page)
+        self.assertNotIn('class="user-picker team-picker"', page)
+        self.assertIn("Seu time no amistoso: liberado quando você chegar ao Rank", page)
+        self.give_xp(p0)
+        page = c0.get("/torneios/amistosos").data.decode()
+        self.assertNotIn('name="youtube" value="1" disabled', page)
+        self.assertIn('class="user-picker team-picker"', page)
+        self.assertIn('data-nick="Flamengo"', page)
+        self.assertIn('id="team-create"', page)
+        team = self.db.execute("SELECT id FROM teams WHERE name = 'Flamengo'").fetchone()[0]
+        c0.post("/torneios/amistosos/novo", data={"csrf_token": CSRF, "amigo": p1, "youtube": "1", "time": team})
+        row = self.db.execute("SELECT * FROM friendly_matches").fetchone()
+        self.assertEqual((row["youtube"], row["home_team_id"]), (1, team))
+        page = self.client(p1).get("/torneios/amistosos").data.decode()
+        self.assertIn('class="friendly-tag youtube"', page)
+        self.assertIn('<span>Flamengo</span>', page)
+        self.assertIn("vão ao vivo no <strong>YouTube</strong>", page)
+        # p1 sem Rank E: o aceite é o botão de sempre (sem o seletor de times).
+        self.assertNotIn(f'id="aceitar-{row["id"]}"', page)
+        invite_mail = self.app.extensions["mail_outbox"][-1].get_body(("plain",)).get_content()
+        self.assertIn("Transmissão com o YouTube: as partidas de vocês vão ao vivo", invite_mail)
+        self.assertIn("Time de p0: Flamengo.", invite_mail)
+
+    def test_player_creates_a_team(self):
+        """Cadastrar meu time (Rank E): nome + escudo, no grupo "Times dos jogadores", com
+        quem cadastrou; nome de time que já existe devolve esse; a administração exclui."""
+        from io import BytesIO
+        p0, p1, _, _ = self.players
+        self.app.config["TEAM_LOGOS_DIR"] = str(Path(self.temp.name) / "logos")
+        Path(self.app.config["TEAM_LOGOS_DIR"]).mkdir()
+        webp = b"RIFF" + bytes([16, 0, 0, 0]) + b"WEBPVP8 " + b"0" * 40
+        def post(client, name, logo=webp):
+            data = {"csrf_token": CSRF, "name": name}
+            if logo:
+                data["logo"] = (BytesIO(logo), "escudo.webp")
+            return client.post("/torneios/amistosos/times", data=data, content_type="multipart/form-data")
+        c0 = self.client(p0)
+        self.assertEqual(post(c0, "Tieres FC").status_code, 403)
+        self.give_xp(p0)
+        self.assertEqual(post(c0, "Tieres FC", logo=None).json["error"], "Escolha o escudo do time.")
+        self.assertIn("Escudo inválido", post(c0, "Tieres FC", logo=b"<svg/>").json["error"])
+        created = post(c0, "  Tieres   FC ").json
+        self.assertEqual((created["name"], created["existing"]), ("Tieres FC", False))
+        self.assertTrue(created["image"].startswith("/torneios/escudos/"))
+        team = self.db.execute("SELECT * FROM teams WHERE id = ?", (created["id"],)).fetchone()
+        self.assertEqual((team["kind"], team["created_by"], team["is_active"]), ("custom", p0, 1))
+        group = self.db.execute("SELECT g.slug FROM team_group_members m JOIN team_groups g ON g.id = m.group_id "
+                                "WHERE m.team_id = ?", (team["id"],)).fetchone()[0]
+        self.assertEqual(group, "jogadores")
+        again = post(c0, "tieres fc").json
+        self.assertEqual((again["id"], again["existing"]), (team["id"], True))
+        # Vinculado a um amistoso; a administração vê quem cadastrou e exclui.
+        fid = friendly.invite(self.db, p0, p1, team_id=team["id"])
+        self.db.commit()
+        admin = self.app.test_client()
+        with admin.session_transaction() as session:
+            session["csrf_token"] = CSRF
+            session["user_id"] = 1
+        page = admin.get(f"/admin/torneios/times/{team['id']}").data.decode()
+        self.assertIn(">p0</a> no convite de amistoso", page)
+        self.assertIn("1 amistoso", page)
+        self.assertIn("Times dos jogadores (1)", admin.get("/admin/torneios/times").data.decode())
+        logo_file = Path(self.app.config["TEAM_LOGOS_DIR"], team["logo"][7:])
+        self.assertTrue(logo_file.exists())
+        reply = admin.post(f"/admin/torneios/times/{team['id']}/excluir", data={"csrf_token": CSRF})
+        self.assertEqual(reply.status_code, 302)
+        self.assertIsNone(self.db.execute("SELECT 1 FROM teams WHERE id = ?", (team["id"],)).fetchone())
+        self.assertIsNone(friendly.get(self.db, fid)["home_team_id"])
+        self.assertFalse(logo_file.exists())
+
 if __name__ == "__main__":
     unittest.main()
