@@ -14,7 +14,7 @@
       <td>{{ format_local(a.row.last_seen_at, '%d/%m/%Y %H:%M:%S') if a.row.last_seen_at else 'nunca' }}</td>
       <td>{{ a.row.slots }}</td>
       <td>{{ a.row.version or '—' }}</td>
-      <td><small>{% if a.status.cpu is defined %}CPU {{ a.status.cpu }}% · {% endif %}{% if a.status.youtube %}YouTube: {{ a.status.youtube }} · {% endif %}{% if a.status.isos is defined %}{{ a.status.isos }} ISO(s){% endif %}{% if a.status.downloading %} · baixando {{ a.status.downloading }}{% endif %}{% if a.status.disk_free_gb is defined %} · {{ a.status.disk_free_gb }} GB livres{% endif %}</small></td>
+      <td><small>{% if a.status.cpu is not none and a.status.cpu is defined %}CPU {{ a.status.cpu }}% · {% endif %}{% if a.status.youtube %}YouTube: {{ a.status.youtube }} · {% endif %}{% if a.status.isos is defined %}{{ a.status.isos }} ISO(s){% endif %}{% if a.status.downloading %} · baixando {{ a.status.downloading }}{% endif %}{% if a.status.disk_free_gb is defined %} · {{ a.status.disk_free_gb }} GB livres{% endif %}</small></td>
     </tr>
   {% endfor %}
   </tbody>

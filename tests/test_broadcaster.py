@@ -317,6 +317,15 @@ class BroadcasterTest(unittest.TestCase):
         self.assertEqual(self.poll(slots=0)[1]["jobs"], [])
         self.assertEqual(self.broadcast()[0]["status"], "queued")
 
+    def test_admin_page_cpu_only_when_measured(self):
+        # A 1ª leitura do agente (e o agente antigo, que nunca media no PowerShell 5.1) manda cpu = null.
+        self.poll(cpu=None, youtube="autorizado")
+        html = self.admin().get("/admin/transmissoes").get_data(as_text=True)
+        self.assertNotIn("CPU None", html)
+        self.assertIn("YouTube: autorizado", html)
+        self.poll(cpu=37, youtube="autorizado")
+        self.assertIn("CPU 37% · YouTube: autorizado", self.admin().get("/admin/transmissoes").get_data(as_text=True))
+
     def test_admin_page_token_and_settings(self):
         admin = self.admin()
         self.assertEqual(self.app.test_client().get("/admin/transmissoes").status_code, 302)
