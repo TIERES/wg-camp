@@ -7,6 +7,7 @@
 //   done      -> pronto
 //   error     -> mensagem do erro
 //   local     -> só neste servidor (sem envio em andamento)
+// data-done-text: o aviso do fim (padrão: "ISO enviada para o archive.org!").
 (function () {
   var TEXT = {
     sending: function (s) { return 'Enviando para o archive.org... ' + s.progress + '%'; },
@@ -44,7 +45,7 @@
       label.textContent = (TEXT[s.state] || TEXT.none)(s);
       // Terminou depois de acompanhar na tela: avisa (a página ainda mostra a situação antiga).
       if (started && (s.state === 'done' || s.state === 'error')) {
-        if (window.toast) toast(s.state === 'done' ? 'ISO enviada para o archive.org!' : label.textContent,
+        if (window.toast) toast(s.state === 'done' ? (box.dataset.doneText || 'ISO enviada para o archive.org!') : label.textContent,
                                 s.state === 'done' ? 'success' : 'error');
       }
       if (s.state === 'sending' || s.state === 'verifying') started = true;
