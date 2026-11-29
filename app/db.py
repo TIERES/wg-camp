@@ -1305,6 +1305,10 @@ def migrate_db():
     from .tournament.games import seed_games
     seed_teams(database)
     seed_games(database)
+    # WE3/WE4/WE2000/WE2001: os slots das ISOs com o nome de uma seleção da base viram
+    # ela (nome e bandeira) - também nas partidas que já passaram (live.learn_base_teams).
+    from .live import learn_base_teams
+    learn_base_teams(database)
     database.execute("CREATE INDEX IF NOT EXISTS live_sessions_game_name_idx ON live_sessions(game_name)")
     database.execute("CREATE INDEX IF NOT EXISTS live_sessions_replay_idx ON live_sessions(status, duration_seconds)")
     rows = database.execute(

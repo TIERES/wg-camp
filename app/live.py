@@ -64,6 +64,9 @@ PK_MAX = 30
 ENGINE_GAMES = {"SLPM_870.56": "we2002", "SLPM_862.91": "we4", "SLPM_861.62": "we3fv",
                 "SLPM_868.35": "we2001", "SLPM_866.00": "we2000u23"}
 NAME_RE = re.compile(r"^[A-Za-z0-9 .'&/-]{2,24}$")
+# Jogos quase sem patch (WE3, WE4, WE2000, WE2001 - todos menos o WE2002): o nome do
+# time que o jogo mostra é o da seleção, e vira a da base, com a bandeira (learn_base_teams).
+BASE_NAME_ENGINES = frozenset(engine for engine, code in ENGINE_GAMES.items() if code != "we2002")
 
 
 def _ago(delta):
@@ -535,6 +538,8 @@ def refresh(db, live_id):
         db.execute("UPDATE iso_team_slots SET room = ?, ram_name = CASE WHEN ? != '' THEN ? ELSE ram_name END "
                    "WHERE content_id = ? AND slot = ?",
                    (match["room"], ram_name, ram_name, match["content_id"], team["id"]))
+    if best.get("engine") in BASE_NAME_ENGINES:
+        learn_base_teams(db, match["content_id"])
     match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
     if (verified and match["tournament_match_id"] is None and match["friendly_id"] is None
             and len(local) == 1 and len(visita) == 1):
@@ -642,6 +647,30 @@ def _friendly_team(db, match, nick):
         "JOIN teams t ON t.id = CASE WHEN p.id = f.home_id THEN f.home_team_id "
         "WHEN p.id = f.away_id THEN f.away_team_id END WHERE f.id = ?", (nick, match["friendly_id"])).fetchone()
     return (row["name"], row) if row else (None, None)
+
+
+def learn_base_teams(db, content_id=None):
+    """Jogos quase sem patch (BASE_NAME_ENGINES): o slot da ISO ainda sem time
+    (nem do admin nem aprendido) com o nome que o jogo mostra de uma seleção da
+    base ("Germany", "Croacia", "United Arab Emir") fica com essa seleção - o nome
+    da base e a bandeira, no card e nas partidas que já passaram (o card lê o slot).
+    Sem content_id: todas as ISOs que já jogaram nesses jogos (migrate_db)."""
+    from .tournament.teams import find_national
+    if content_id is None:
+        contents = {row["content_id"] for row in db.execute("SELECT content_id, state_json FROM live_matches")
+                    if row["content_id"] and json.loads(row["state_json"] or "{}").get("engine") in BASE_NAME_ENGINES}
+    else:
+        contents = {content_id}
+    learned = 0
+    for content in contents:
+        for row in db.execute("SELECT * FROM iso_team_slots WHERE content_id = ? AND name = '' AND team_id IS NULL "
+                              "AND source != 'admin' AND ram_name != ''", (content,)).fetchall():
+            team = find_national(db, row["ram_name"])
+            if team is not None:
+                db.execute("UPDATE iso_team_slots SET name = ?, team_id = ?, source = 'aprendido', updated_at = ? "
+                           "WHERE content_id = ? AND slot = ?", (team["name"], team["id"], now(), content, row["slot"]))
+                learned += 1
+    return learned
 
 
 def learn_slots(db, live_id):

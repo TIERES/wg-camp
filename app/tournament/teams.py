@@ -14,6 +14,7 @@ teams.flag:  arquivo em app/static/flags (só seleções). Seleção aparece sem
 import base64
 import hashlib
 import json
+import re
 import unicodedata
 from pathlib import Path
 
@@ -102,6 +103,66 @@ def find_by_name(db, name):
         return None
     return next((row for row in db.execute("SELECT * FROM teams WHERE is_active = 1 ORDER BY id")
                  if plain_name(row["name"]) == wanted), None)
+
+
+# Seleções pelo nome que os jogos antigos (WE3, WE4, WE2000, WE2001 - quase sem patch)
+# mostram: além do nome da base (português) e do nome em inglês do source_key
+# ("united-arab-emirates/..."), os apelidos dos jogos e em espanhol -> o source_key.
+NATIONAL_ALIASES = {
+    "holland": "netherlands", "the netherlands": "netherlands",
+    "korea": "south-korea", "korea rep": "south-korea", "korea republic": "south-korea", "s korea": "south-korea",
+    "rep of korea": "south-korea", "republic of korea": "south-korea", "corea": "south-korea",
+    "corea del sur": "south-korea", "n korea": "north-korea", "korea dpr": "north-korea", "dpr korea": "north-korea",
+    "corea del norte": "north-korea",
+    "ireland": "republic-of-ireland", "rep of ireland": "republic-of-ireland", "eire": "republic-of-ireland",
+    "n ireland": "northern-ireland",
+    "united states": "usa", "united states of america": "usa", "us": "usa", "america": "usa", "eeuu": "usa",
+    "united arab emirates": "uae", "emirates": "uae", "u a e": "uae",
+    "ivory coast": "cote-d-ivoire", "cote divoire": "cote-d-ivoire", "costa de marfil": "cote-d-ivoire",
+    "czech": "czech-republic", "czech rep": "czech-republic", "czechia": "czech-republic",
+    "bosnia": "bosnia-and-herzegovina", "macedonia": "north-macedonia", "fyr macedonia": "north-macedonia",
+    "trinidad": "trinidad-and-tobago", "s africa": "south-africa", "sudafrica": "south-africa",
+    "china pr": "china", "pr china": "china", "saudi": "saudi-arabia", "arabia saudi": "saudi-arabia",
+    "alemania": "germany", "japon": "japan", "francia": "france", "espana": "spain", "suiza": "switzerland",
+    "gales": "wales", "camerun": "cameroon", "marruecos": "morocco", "rumania": "romania", "rusia": "russia",
+    "belgique": "belgium", "deutschland": "germany", "nippon": "japan", "brasil": "brazil",
+}
+_TRUNCATED_MIN = 10  # nome cortado pelo jogo ("United Arab Emir"): vale o começo, se só uma seleção bater
+
+
+def _national_keys(db):
+    """{nome comparável: linha da seleção} - o da base, o do source_key e os apelidos."""
+    rows = db.execute("SELECT * FROM teams WHERE kind = 'national' AND is_active = 1 ORDER BY id").fetchall()
+    by_slug, keys = {}, {}
+    for row in rows:
+        slug = (row["source_key"] or "").split("/")[0]
+        if slug:
+            by_slug.setdefault(slug, row)
+            english = slug.replace("-", " ")
+            for key in (english, english.replace(" and ", " ")):
+                keys.setdefault(key, row)
+        keys.setdefault(plain_name(row["name"]), row)
+    for alias, slug in NATIONAL_ALIASES.items():
+        if slug in by_slug:
+            keys.setdefault(alias, by_slug[slug])
+    return keys
+
+
+def find_national(db, name):
+    """A seleção da base com o nome que o jogo mostra (português, inglês, espanhol ou
+    apelido; sem acentos, maiúsculas e pontuação), ou None. Nome cortado pelo jogo
+    (a partir de _TRUNCATED_MIN letras) vale pelo começo, quando só uma seleção bate."""
+    wanted = " ".join(re.sub(r"[^a-z0-9 ]", " ", plain_name(name)).split())
+    if len(wanted) < 2:
+        return None
+    keys = _national_keys(db)
+    if wanted in keys:
+        return keys[wanted]
+    if len(wanted) >= _TRUNCATED_MIN:
+        found = {row["id"]: row for key, row in keys.items() if key.startswith(wanted)}
+        if len(found) == 1:
+            return next(iter(found.values()))
+    return None
 
 
 _COLORS = ("#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#be185d", "#ca8a04", "#4f46e5",
