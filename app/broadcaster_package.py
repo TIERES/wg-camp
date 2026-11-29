@@ -124,20 +124,20 @@ def _check_zip(path):
     return None
 
 
-def start_upload(upload, version):
-    """Recebe o zip do formulário e começa o envio. Devolve (ok, mensagem)."""
+def start_upload(upload):
+    """Recebe o zip do formulário e começa o envio. A versão vem do nome do zip
+    (WE-Camp-Broadcaster-<versão>.zip, como o atualizar-pacote.ps1 gera).
+    Devolve (ok, mensagem)."""
     if not configured():
         return False, "As chaves do archive.org não estão configuradas neste servidor."
     if _busy(_load("broadcast_package_upload")):
         return False, "Já há um pacote sendo enviado para o archive.org. Espere ele terminar."
     if not upload or not upload.filename:
         return False, "Selecione o zip do pacote."
-    version = (version or "").strip() or version_from_filename(upload.filename)
+    version = version_from_filename(upload.filename)
     if not version:
-        return False, ("Informe a versão (ou envie o zip com o nome WE-Camp-Broadcaster-<versão>.zip, "
-                       "como o atualizar-pacote.ps1 gera).")
-    if not VERSION_RE.fullmatch(version):
-        return False, "Versão inválida: use só letras, números, ponto, hífen e sublinhado (até 40)."
+        return False, ("O nome do zip precisa ser WE-Camp-Broadcaster-<versão>.zip, como o atualizar-pacote.ps1 "
+                       "gera (a versão sai do nome: letras, números, ponto, hífen e sublinhado).")
     remote = versioned_name(version)
     try:
         existing = list_item_files(ITEM)

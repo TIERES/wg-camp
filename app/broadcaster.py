@@ -33,6 +33,7 @@ alguém saiu antes, a transmissão foi cancelada ou o Stream ao vivo acabou ante
 """
 import hashlib
 import json
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -84,10 +85,26 @@ def _clean(text, cap):
     return str(text or "").replace("<", "").replace(">", "").strip()[:cap]
 
 
+def retroarch_version():
+    """A versão do RetroArch TIERES da descrição das lives: a do último pacote publicado
+    no atualizador (PACOTE_DIR/x64.txt, linha "pacote RetroArch-1.16.0.FFW.TIERES.0.15"
+    - app/updates.py), a mesma da página inicial. Sem o manifesto, o último ajuste salvo."""
+    try:
+        lines = (Path(current_app.config["PACOTE_DIR"]) / "x64.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        key, _, value = line.partition("\t")
+        match = re.search(r"TIERES\.(\d+(?:\.\d+)*)$", value.strip()) if key == "pacote" else None
+        if match:
+            return match.group(1)
+    return get_setting("broadcast_retroarch_version", "0.13")
+
+
 def settings():
     return {"auto": get_setting("broadcast_auto", "1") == "1",
             "privacy": get_setting("broadcast_privacy", "unlisted"),
-            "version": get_setting("broadcast_retroarch_version", "0.13")}
+            "version": retroarch_version()}
 
 
 # --- Fila --------------------------------------------------------------------------
@@ -563,12 +580,10 @@ def admin_page():
             privacy = request.form.get("privacidade")
             if privacy in PRIVACY:
                 set_setting("broadcast_privacy", privacy)
-            version = (request.form.get("versao") or "").strip()[:20]
-            if version:
-                set_setting("broadcast_retroarch_version", version)
             flash("Ajustes da transmissão salvos.", "success")
         elif action == "agente":
-            name = (request.form.get("nome") or "").strip()[:40]
+            # Da lista dos cadastrados ou, em "Novo broadcaster...", o campo do nome.
+            name = ((request.form.get("nome") or "").strip() or (request.form.get("novo") or "").strip())[:40]
             if not name:
                 flash("Dê um nome ao broadcaster.", "error")
             else:
@@ -607,7 +622,7 @@ def package_upload():
     """Envia o pacote do broadcaster (zip) para o archive.org - app/broadcaster_package.py."""
     from . import broadcaster_package
     validate_csrf()
-    ok, message = broadcaster_package.start_upload(request.files.get("pacote"), request.form.get("versao"))
+    ok, message = broadcaster_package.start_upload(request.files.get("pacote"))
     flash(message, "success" if ok else "error")
     return redirect(url_for("broadcaster.admin_page"))
 

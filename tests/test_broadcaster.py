@@ -328,11 +328,22 @@ class BroadcasterTest(unittest.TestCase):
         token = reply.split("config.json do agente): ")[1].split("<")[0].strip()
         self.assertEqual(self.poll(token=token)[0], 200)
         self.assertEqual(self.poll()[0], 401)  # o token antigo deixou de valer
-        admin.post("/admin/transmissoes", data={"csrf_token": CSRF, "acao": "ajustes", "privacidade": "public",
-                                                "versao": "0.14"})
+        # "Novo broadcaster...": o nome vem do campo "novo".
+        reply = admin.post("/admin/transmissoes", data={"csrf_token": CSRF, "acao": "agente", "nome": "",
+                                                        "novo": "desktop"}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("Token do broadcaster desktop", reply)
+        self.assertIn('<option value="desktop">desktop</option>', reply)
+        admin.post("/admin/transmissoes", data={"csrf_token": CSRF, "acao": "ajustes", "privacidade": "public"})
+        # A versão do RetroArch TIERES: a do último pacote do atualizador (a mesma da página inicial).
+        from pathlib import Path
+        pacote = Path(self.app.config["PACOTE_DIR"])
+        pacote.mkdir(parents=True, exist_ok=True)
+        (pacote / "x64.txt").write_text("versao\tv.TIERES.0.37\npacote\tRetroArch-1.16.0.FFW.TIERES.0.15\n",
+                                        encoding="utf-8")
         with self.app.app_context():
             from app.broadcaster import settings
-            self.assertEqual(settings(), {"auto": False, "privacy": "public", "version": "0.14"})
+            self.assertEqual(settings(), {"auto": False, "privacy": "public", "version": "0.15"})
+        self.assertIn("<strong>0.15</strong>", admin.get("/admin/transmissoes").get_data(as_text=True))
         self.assertIn('<span class="badge">Conectado</span>', admin.get("/admin/transmissoes").get_data(as_text=True))
 
     # --- O card que começa na tela de configuração (fork novo) ---------------------
