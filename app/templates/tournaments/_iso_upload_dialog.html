@@ -1,0 +1,46 @@
+{# A janela "Enviar ISO" (tournaments.friendly_iso_upload - volta para Jogos em ISO), incluída com o
+   contexto: iso_max_bytes, iso_accept, games, friends e max_helpers.
+   Os botões [data-iso-upload] a abrem (e fecham a janela de escolha da ISO, se houver). #}
+  <dialog class="iso-picker iso-upload" id="iso-upload" aria-labelledby="iso-upload-title">
+    <div class="iso-picker-head">
+      <h2 id="iso-upload-title">Enviar ISO</h2>
+      <form method="dialog"><button class="secondary" aria-label="Fechar">&times;</button></form>
+    </div>
+    <p class="muted">A ISO vai para a administração do WE Camp conferir o nome, o jogo base e a imagem e liberar. Você recebe um e-mail quando ela estiver liberada. Até {{ iso_max_bytes|filesize }} ({{ iso_accept.replace(',', ', ') }}).</p>
+    <form method="post" action="{{ url_for('tournaments.friendly_iso_upload') }}" class="form" enctype="multipart/form-data" data-upload="{{ iso_max_bytes }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <label class="wide">Nome da ISO<input name="name" maxlength="120" required placeholder="Ex.: WE 2002 Brasileirão 2026"></label>
+        <label>Jogo base<select name="game_title_id" required>
+          <option value="">Escolha...</option>
+          {% for g in games %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+        </select></label>
+      </div>
+      <label>Arquivo da ISO<input type="file" name="iso" accept="{{ iso_accept }}" required></label>
+      <div class="t-image-edit iso-image-field">
+        <img class="t-image-thumb" id="iso-upload-preview" alt="" hidden>
+        <div>
+          <label>Imagem da ISO (opcional)<input type="file" name="image" accept="image/png,image/jpeg,image/webp" data-crop="960x1200" data-preview="iso-upload-preview"></label>
+          <small class="muted">Logo ou arte da ISO: aparece nos cards e, em tamanho grande, na página da ISO. Em pé (4:5): ao escolher, você ajusta o recorte. PNG, JPG ou WebP. Sem imagem, vale a capa do jogo base.</small>
+        </div>
+      </div>
+      {{ helpers_picker(friends, field_id='iso-upload-ajudantes', max=max_helpers, hint='Eles também editam o nome, o jogo base e a imagem e enviam um arquivo novo. O que um de vocês alterar, outro confirma pelo e-mail, que leva o antes e o depois.') }}
+      {% include 'tournaments/_upload_progress.html' %}
+      <div class="card-actions"><button>Enviar ISO</button></div>
+    </form>
+  </dialog>
+  <script>
+  (function () {
+    // "Enviar ISO" (no convite e na janela de escolha - static/js/iso-picker.js): a janela com o formulário.
+    var dialog = document.getElementById('iso-picker'), upload = document.getElementById('iso-upload');
+    document.querySelectorAll('[data-iso-upload]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        if (dialog && dialog.open) dialog.close();
+        upload.showModal();
+        upload.querySelector('input[name=name]').focus();
+      });
+    });
+    // Fecha clicando fora do conteúdo.
+    upload.addEventListener('click', function (e) { if (e.target === upload) upload.close(); });
+  })();
+  </script>

@@ -84,7 +84,7 @@
     <p class="muted friendly-team-locked">Seu time no amistoso: liberado quando você chegar ao Rank {{ rules.rank }} ({{ rules.min_xp }} XP) em campeonatos.</p>
     {% endif %}
     {{ iso_choice('iso-picker', upload=true, param='iso') }}
-    <p class="muted iso-hint">Escolha a ISO que vocês vão jogar: o convite leva o botão de download, para quem ainda não tem.</p>
+    <p class="muted iso-hint">Escolha a ISO que vocês vão jogar: o convite leva o botão de download, para quem ainda não tem. As ISOs que você envia ficam em <a href="{{ url_for('tournaments.isos_page', _anchor='minhas') }}">Jogos em ISO</a>.</p>
     <div class="card-actions"><button>Enviar convite</button></div>
   </form>
 
@@ -92,34 +92,7 @@
     <p class="muted iso-request">Não encontrou a ISO? <button type="button" class="secondary" data-iso-upload aria-haspopup="dialog">Enviar ISO</button></p>
   {% endcall %}
 
-  <dialog class="iso-picker iso-upload" id="iso-upload" aria-labelledby="iso-upload-title">
-    <div class="iso-picker-head">
-      <h2 id="iso-upload-title">Enviar ISO</h2>
-      <form method="dialog"><button class="secondary" aria-label="Fechar">&times;</button></form>
-    </div>
-    <p class="muted">A ISO vai para a administração do WE Camp conferir o nome, o jogo base e a imagem e liberar. Você recebe um e-mail quando ela estiver liberada. Até {{ iso_max_bytes|filesize }} ({{ iso_accept.replace(',', ', ') }}).</p>
-    <form method="post" action="{{ url_for('tournaments.friendly_iso_upload') }}" class="form" enctype="multipart/form-data" data-upload="{{ iso_max_bytes }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="form-row">
-        <label class="wide">Nome da ISO<input name="name" maxlength="120" required placeholder="Ex.: WE 2002 Brasileirão 2026"></label>
-        <label>Jogo base<select name="game_title_id" required>
-          <option value="">Escolha...</option>
-          {% for g in games %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
-        </select></label>
-      </div>
-      <label>Arquivo da ISO<input type="file" name="iso" accept="{{ iso_accept }}" required></label>
-      <div class="t-image-edit iso-image-field">
-        <img class="t-image-thumb" id="iso-upload-preview" alt="" hidden>
-        <div>
-          <label>Imagem da ISO (opcional)<input type="file" name="image" accept="image/png,image/jpeg,image/webp" data-crop="960x1200" data-preview="iso-upload-preview"></label>
-          <small class="muted">Logo ou arte da ISO: aparece nos cards e, em tamanho grande, na página da ISO. Em pé (4:5): ao escolher, você ajusta o recorte. PNG, JPG ou WebP. Sem imagem, vale a capa do jogo base.</small>
-        </div>
-      </div>
-      {{ helpers_picker(friends, field_id='iso-upload-ajudantes', max=max_helpers, hint='Eles também editam o nome, o jogo base e a imagem e enviam um arquivo novo. O que um de vocês alterar, outro confirma pelo e-mail, que leva o antes e o depois.') }}
-      {% include 'tournaments/_upload_progress.html' %}
-      <div class="card-actions"><button>Enviar ISO</button></div>
-    </form>
-  </dialog>
+  {% include 'tournaments/_iso_upload_dialog.html' %}
   <script>
   (function () {
     // "Rankeado": liberado (e marcado) só quando o amigo escolhido também já chegou
@@ -151,160 +124,8 @@
   })();
   </script>
   <script src="{{ url_for('static', filename='js/iso-picker.js', v='20261122a') }}" defer></script>
-  <script>
-  (function () {
-    // "Enviar ISO" (no convite e na janela de escolha - static/js/iso-picker.js): a janela com o formulário.
-    var dialog = document.getElementById('iso-picker'), upload = document.getElementById('iso-upload');
-    document.querySelectorAll('[data-iso-upload]').forEach(function (button) {
-      button.addEventListener('click', function () {
-        if (dialog.open) dialog.close();
-        upload.showModal();
-        upload.querySelector('input[name=name]').focus();
-      });
-    });
-    // Fecha clicando fora do conteúdo.
-    upload.addEventListener('click', function (e) { if (e.target === upload) upload.close(); });
-  })();
-  </script>
   {% else %}<p class="muted">Você ainda não tem amigos. <a href="{{ url_for('tournaments.friends_page') }}">Adicione amigos</a> para marcar amistosos.</p>{% endif %}
 </section>
-
-{% if my_isos %}
-{# As ISOs de que o jogador é responsável (as que enviou e as que ajuda a editar - iso_info):
-   cards como os da escolha da ISO, em carrossel, com a liberação e a alteração pendente nos
-   selos (o selo da alteração leva à página da ISO, que mostra o antes e o depois e os botões
-   de confirmar, recusar e cancelar) e, no rodapé, o envio para o archive.org, a página da ISO
-   (o link para compartilhar) e o "Editar" (janela #iso-edit, preenchida pelo botão). #}
-<section id="minhas-isos">
-  <h2 class="title-info">Minhas ISOs {{ info_button('isos-regras', 'Como funcionam as ISOs, os ajudantes e as alterações') }}</h2>
-  {% call info_dialog('isos-regras', 'ISOs dos amistosos') %}
-  <ul class="xp-rules-list">
-    <li>A ISO enviada espera a <strong>liberação da administração</strong> do WE Camp, que confere o nome, o jogo base e a imagem. Liberada, ela aparece para todos escolherem no convite e ganha uma <strong>página com o link para compartilhar</strong>, onde quem está logado baixa a ISO.</li>
-    <li>Quem enviou pode escolher <strong>amigos para ajudar a editar</strong>. Quem enviou e os ajudantes são os responsáveis pela ISO: todos editam o nome, o jogo base e a imagem e enviam um arquivo novo.</li>
-    <li>Numa ISO já liberada, a alteração de um responsável entra assim que <strong>outro responsável confirma</strong>: ele recebe um e-mail com o antes e o depois. Sem confirmação, vale a aprovação da administração ou, sem resposta em {{ auto_approve_hours }} h, a automática. Até lá, os amistosos usam a versão atual.</li>
-  </ul>
-  {% endcall %}
-  {% call carousel('ISOs anteriores', 'Próximas ISOs', 'per-3 my-isos', fit=false) %}
-    {% for i in my_isos %}{% set info = iso_info[i.id] %}{% set public = i.approved_at and i.is_active %}
-    {% set shown_image = i.rev_image if i.rev_image_change else i.image %}
-    <div class="t-card my-iso-card">
-      <span class="t-side"><span class="t-side-images">
-        {% if i.image %}<img class="t-cover t-image" src="{{ image_url('torneio', i.image) }}" alt="" loading="lazy">{% endif %}
-        <img class="t-cover" src="{{ game_cover(i.game_code, mini=True) }}" alt="{{ i.game_name }}" width="200" height="250" loading="lazy">
-      </span></span>
-      <span class="t-body">
-        <span class="t-badges">
-          <span class="badge {{ 'iso-catalog' if i.approved_at else 'iso-pending' }}">{{ 'Liberada' if i.approved_at else 'Aguardando liberação' }}</span>
-          {% if not info.owner %}<span class="badge iso-helper">Você ajuda a editar</span>{% endif %}
-          {% if i.rev_id %}<a class="badge iso-revision badge-link" href="{{ url_for('tournaments.iso_page', catalog_id=i.id, _anchor='alteracao') }}" title="Ver o antes e o depois da alteração">{{ 'Alteração aprovada' if i.rev_approved_at else ('Confirme a alteração' if info.can_confirm else 'Alteração em análise') }}</a>{% endif %}
-        </span>
-        <strong class="t-name">{{ i.name }}</strong>
-        <span class="muted">{{ i.game_name }}</span>
-        {% if i.original_filename %}<small class="muted iso-file">{{ i.original_filename|fit }}</small>{% endif %}
-        {% if not info.owner or info.helpers %}
-        <span class="t-meta iso-people">
-          {% if not info.owner %}<span>{{ icon('user') }}enviada por {{ i.requester_name or 'administração' }}</span>{% endif %}
-          {% if info.helpers %}<span>{{ icon('users') }}{{ 'Ajudante' if info.helpers|length == 1 else 'Ajudantes' }}: {{ info.helpers|map(attribute='username')|join(', ') }}</span>{% endif %}
-        </span>
-        {% endif %}
-      </span>
-      <div class="t-foot">
-        {% if i.stored_name %}<div class="archive-progress" data-archive-status="{{ url_for('tournaments.catalog_iso_status', catalog_id=i.id) }}"></div>{% endif %}
-        <div class="my-iso-actions">
-          {% if public %}{{ share_button(info.page, 'Compartilhar a ISO (copia o link da página)', 'Link da página da ISO copiado, você pode compartilhar utilizando o CTRL + V!') }}{% endif %}
-          <a class="button secondary" href="{{ url_for('tournaments.iso_page', catalog_id=i.id) }}">Página</a>
-          <button type="button" class="icon-button" aria-haspopup="dialog" data-iso-edit="{{ url_for('tournaments.friendly_iso_edit', catalog_id=i.id) }}"
-                  data-name="{{ i.rev_name or i.name }}" data-game="{{ i.rev_game_id or i.game_title_id }}"
-                  data-file="{{ i.rev_filename or i.original_filename or '' }}" data-approved="{{ '1' if i.approved_at else '' }}"
-                  data-revision="{{ '1' if i.rev_id else '' }}" data-image="{{ image_url('torneio', shown_image) or '' }}"
-                  data-owner="{{ '1' if info.owner else '' }}" data-others="{{ '1' if info.others else '' }}"
-                  data-helpers="{{ info.helpers|tojson|forceescape }}"
-                  data-people="{{ i.requester_name or 'administração' }} (enviou){% for p in info.helpers %}, {{ p.username }}{% endfor %}">{{ icon('edit') }}Editar</button>
-        </div>
-      </div>
-    </div>
-    {% endfor %}
-  {% endcall %}
-
-  <dialog class="iso-picker iso-upload" id="iso-edit" aria-labelledby="iso-edit-title">
-    <div class="iso-picker-head">
-      <h2 id="iso-edit-title">Editar ISO</h2>
-      <form method="dialog"><button class="secondary" aria-label="Fechar">&times;</button></form>
-    </div>
-    <p class="muted" id="iso-edit-note"></p>
-    <form method="post" action="" class="form" enctype="multipart/form-data" data-upload="{{ iso_max_bytes }}" id="iso-edit-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="form-row">
-        <label class="wide">Nome da ISO<input name="name" maxlength="120" required placeholder="Ex.: WE 2002 Brasileirão 2026"></label>
-        <label>Jogo base<select name="game_title_id" required>
-          <option value="">Escolha...</option>
-          {% for g in games %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
-        </select></label>
-      </div>
-      <label>Arquivo novo (opcional)<input type="file" name="iso" accept="{{ iso_accept }}"></label>
-      <p class="muted iso-edit-file" id="iso-edit-file"></p>
-      <div class="t-image-edit iso-image-field">
-        <img class="t-image-thumb" id="iso-edit-preview" alt="" hidden>
-        <div>
-          <label>Imagem da ISO (opcional)<input type="file" name="image" accept="image/png,image/jpeg,image/webp" data-crop="960x1200" data-preview="iso-edit-preview"></label>
-          <label class="check" id="iso-edit-remove" hidden><input type="checkbox" name="remove_image"> Tirar a imagem (fica a capa do jogo base)</label>
-          <small class="muted">Para manter a imagem, deixe em branco. Em pé (4:5): ao escolher, você ajusta o recorte. PNG, JPG ou WebP.</small>
-        </div>
-      </div>
-      {# Só quem enviou escolhe os ajudantes: para os outros o campo fica desligado (não vai no formulário). #}
-      <fieldset class="plain-fieldset" id="iso-edit-helpers">
-        {{ helpers_picker(friends, field_id='iso-edit-ajudantes', max=max_helpers, hint='Eles também editam o nome, o jogo base e a imagem e enviam um arquivo novo. O que um de vocês alterar, outro confirma pelo e-mail, que leva o antes e o depois.') }}
-      </fieldset>
-      <p class="muted" id="iso-edit-people" hidden></p>
-      {% include 'tournaments/_upload_progress.html' %}
-      <div class="card-actions"><button>Salvar alteração</button></div>
-    </form>
-  </dialog>
-  <script>
-  (function () {
-    // "Editar" de cada card: a mesma janela, preenchida com a ISO (ou a alteração pendente).
-    var dialog = document.getElementById('iso-edit'), form = document.getElementById('iso-edit-form');
-    var note = document.getElementById('iso-edit-note'), fileNote = document.getElementById('iso-edit-file');
-    var preview = document.getElementById('iso-edit-preview'), removeBox = document.getElementById('iso-edit-remove');
-    var helpersBox = document.getElementById('iso-edit-helpers'), people = document.getElementById('iso-edit-people');
-    var picker = helpersBox.querySelector('[data-helpers-picker]');
-    var HOURS = {{ auto_approve_hours }};
-    document.querySelectorAll('[data-iso-edit]').forEach(function (button) {
-      button.addEventListener('click', function () {
-        var data = button.dataset, owner = !!data.owner;
-        form.action = data.isoEdit;
-        form.reset();
-        form.elements.name.value = data.name;
-        form.elements.game_title_id.value = data.game;
-        if (!data.approved) {
-          note.textContent = 'A ISO ainda aguarda a liberação: a alteração entra na hora e a administração confere tudo antes de liberar.';
-        } else {
-          note.textContent = (data.others
-            ? 'A ISO já está liberada: a alteração entra assim que outro responsável confirmar (eles recebem o e-mail com o antes e o depois). Sem confirmação, vale a aprovação da administração do WE Camp ou, sem resposta em ' + HOURS + ' h, a automática. Até lá, os amistosos usam a versão atual.'
-            : 'A ISO já está liberada: a alteração vai para a administração do WE Camp aprovar. Até lá, os amistosos usam a versão atual. Sem resposta em ' + HOURS + ' h, ela é aprovada automaticamente.')
-            + (data.revision ? ' Esta edição substitui a alteração que já está esperando (e o prazo recomeça).' : '');
-        }
-        fileNote.textContent = data.file
-          ? 'Para manter o arquivo ' + data.file + ', deixe em branco. Até {{ iso_max_bytes|filesize }} ({{ iso_accept.replace(",", ", ") }}).'
-          : 'Até {{ iso_max_bytes|filesize }} ({{ iso_accept.replace(",", ", ") }}).';
-        // A imagem atual (ou a da alteração pendente) e o "Tirar a imagem".
-        preview.hidden = !data.image;
-        if (data.image) preview.src = data.image; else preview.removeAttribute('src');
-        removeBox.hidden = !data.image;
-        // Ajudantes: só quem enviou escolhe; os outros veem quem são os responsáveis.
-        helpersBox.hidden = helpersBox.disabled = !owner;
-        if (owner && picker && picker.helpersSet) picker.helpersSet(JSON.parse(data.helpers || '[]'));
-        people.hidden = owner;
-        people.textContent = owner ? '' : 'Responsáveis pela ISO: ' + data.people + '. Só quem enviou escolhe os ajudantes.';
-        dialog.showModal();
-        form.elements.name.focus();
-      });
-    });
-    dialog.addEventListener('click', function (e) { if (e.target === dialog) dialog.close(); });
-  })();
-  </script>
-</section>
-{% endif %}
 
 {% if has_history %}
 {% call friendly_carousel('anteriores', 'Anteriores', done, labels, needs_me, request.path, friendly_games, 'Nenhum amistoso com esses filtros.') %}
@@ -320,10 +141,5 @@
 {% endif %}
 {% if friendly_team_options() %}{{ team_create_dialog() }}{% endif %}
 <script src="{{ url_for('static', filename='js/upload-progress.js', v='20261113a') }}"></script>
-<script src="{{ url_for('static', filename='js/archive-progress.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-resize.js', v='20261129a') }}" defer></script>
-{# ISO minha com imagem e ainda sem o cartão do link compartilhado: o navegador monta e envia
-   (static/js/share-image.js, tournaments.iso_share_image), como no campeonato. #}
-{% for i in my_isos if i.image and not i.share_image %}<script src="{{ url_for('static', filename='js/share-image.js', v='20261112a') }}" data-image="{{ image_url('torneio', i.image) }}" data-origin="{{ i.image }}" data-post="{{ url_for('tournaments.iso_share_image', catalog_id=i.id) }}" data-csrf="{{ csrf_token() }}" defer></script>
-{% endfor %}
 {% endblock %}

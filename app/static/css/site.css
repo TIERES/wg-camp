@@ -1266,3 +1266,15 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 .friendly-accept .user-options { position:static; max-height:12rem }
 .team-create-logo { display:flex; align-items:center; gap:.75rem } .team-create-logo > label { flex:1 }
 .team-create .notice.error[hidden] { display:none }
+
+/* Jogos em ISO (tournaments/isos.html): carrossel em 2 linhas - uma grade; carousel.js põe
+   cada card na coluna/linha (cada tela linha a linha) e anda por coluna: 1 coluna no celular
+   (2 ISOs), 2 no tablet, 3 no desktop. */
+.carousel-track.rows-2 { display:grid; grid-auto-flow:column; grid-auto-rows:auto; grid-auto-columns:100%; gap:1rem; margin:0 -2px; padding:0 2px }
+@media (min-width:600px) { .carousel-track.rows-2 { grid-auto-columns:calc((100% - 1rem) / 2) } }
+@media (min-width:860px) { .carousel-track.rows-2 { grid-auto-columns:calc((100% - 2rem) / 3) } }
+.isos-tools { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.75rem; margin:1rem 0 }
+.isos-tools .isos-search { flex:1 1 18rem }
+/* "Só as minhas" no meio da altura do campo de busca (embaixo, com a altura dele). */
+.isos-tools .isos-mine { align-self:flex-end; align-items:center; min-height:2.75rem; white-space:nowrap }
+@media (max-width:600px) { .isos-tools .isos-search { flex-basis:100% } }

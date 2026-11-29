@@ -729,7 +729,6 @@ def friendlies():  # noqa: C901 - a lista, os filtros e as partidas de cada amis
             other = (r["away_id"], r["away_name"]) if r["home_id"] == me else (r["home_id"], r["home_name"])
             found.setdefault(other[0], {"id": other[0], "username": other[1]})
         return sorted(found.values(), key=lambda p: (p["username"] or "").casefold())
-    my_isos, iso_info = _my_isos(db, me)
     # "Rankeado" no convite: só com os dois já liberados (Rank E em campeonatos - friendly.unlocked).
     peaks = xp.tournament_peaks(db)
     me_unlocked = peaks.get(me, 0) >= friendly.MIN_XP
@@ -741,7 +740,7 @@ def friendlies():  # noqa: C901 - a lista, os filtros e as partidas de cada amis
                            filters=filters,
                            friends=my_friends, chosen=chosen, chosen_friend=chosen_friend,
                            open_opponents=opponents(open_all), history_opponents=opponents(history),
-                           iso_options=iso_catalog.options(db, me), my_isos=my_isos, iso_info=iso_info,
+                           iso_options=iso_catalog.options(db, me),
                            max_helpers=editors.MAX_HELPERS,
                            auto_approve_at=iso_catalog.auto_approve_at,
                            auto_approve_hours=iso_catalog.AUTO_APPROVE_HOURS,
@@ -838,7 +837,7 @@ def _catalog_iso_response(found):
 
 
 def _my_isos(db, me):
-    """As ISOs de que o jogador é responsável ("Minhas ISOs": as que enviou e as
+    """As ISOs de que o jogador é responsável (em Jogos em ISO: as que enviou e as
     que ajuda a editar) e, de cada uma (pelo id): se foi ele quem enviou, os
     ajudantes, se a alteração pendente é dele e se ele pode confirmá-la (o selo
     do card; o antes e o depois ficam na página da ISO)."""
@@ -881,6 +880,12 @@ def friendly_iso(friendly_id):
     return response
 
 
+def _iso_back():
+    """O envio/edição de ISO (de Amistosos ou de Jogos em ISO) volta para Jogos em ISO,
+    só com as minhas (#minhas), onde está a ISO enviada."""
+    return redirect(url_for("tournaments.isos_page", _anchor="minhas"))
+
+
 @bp.post("/amistosos/isos/enviar")
 def friendly_iso_upload():
     """O jogador envia a ISO que não achou na lista, com a imagem e os amigos
@@ -890,7 +895,7 @@ def friendly_iso_upload():
     # formulário (pode ter centenas de MB), como no envio da ISO do torneio.
     if "player_id" not in session:
         return redirect(url_for("players.login", next=url_for("tournaments.friendlies")))
-    back = redirect(url_for("tournaments.friendlies", _anchor="minhas-isos"))
+    back = _iso_back()
     try:
         iso.check_size(request, current_app.config["TOURNAMENT_ISO_MAX_BYTES"], extra=images.KINDS["torneio"][1])
     except TournamentError as error:
@@ -923,7 +928,7 @@ def friendly_iso_upload():
     notify.iso_request(db, row)
     notify.helpers_changed(db, "iso", row, me, added, [])
     flash("ISO recebida! Ela está indo para o archive.org e a administração do WE Camp vai conferir e liberar. "
-          "Acompanhe em \"Minhas ISOs\".", "success")
+          "Acompanhe em \"Jogos em ISO\".", "success")
     return back
 
 
@@ -936,7 +941,7 @@ def friendly_iso_edit(catalog_id):
     # Como no envio: o tamanho é conferido antes de ler o formulário.
     if "player_id" not in session:
         return redirect(url_for("players.login", next=url_for("tournaments.friendlies")))
-    back = redirect(url_for("tournaments.friendlies", _anchor="minhas-isos"))
+    back = _iso_back()
     try:
         iso.check_size(request, current_app.config["TOURNAMENT_ISO_MAX_BYTES"], extra=images.KINDS["torneio"][1])
     except TournamentError as error:
@@ -1016,7 +1021,7 @@ def friendly_iso_edit_cancel(catalog_id):
     except TournamentError as error:
         db.rollback()
         flash(str(error), "error")
-    return _back(url_for("tournaments.friendlies", _anchor="minhas-isos"))
+    return _back(url_for("tournaments.isos_page", _anchor="minhas"))
 
 
 @bp.post("/isos/<int:catalog_id>/alteracao/<acao>")
@@ -1087,6 +1092,26 @@ def _iso_share(row):
         "image_alt": f"Imagem da ISO {row['name']}",
         "card": bool(row["share_image"]),
     }
+
+
+@bp.get("/isos")
+@player_required
+def isos_page():
+    """Jogos em ISO (menu do jogador): as ISOs do cadastro - as liberadas, de todos, e
+    as minhas ainda aguardando liberação - num carrossel de 2 linhas, com o envio de
+    ISO e o "Editar" nas de que o jogador é responsável (quem enviou ou ajudante -
+    iso_catalog.can_edit). As minhas primeiro; depois, as mais recentes."""
+    db = get_db()
+    me = session["player_id"]
+    _, info = _my_isos(db, me)
+    rows = [row for row in iso_catalog.all_rows(db) if (row["approved_at"] and row["is_active"]) or row["id"] in info]
+    rows.sort(key=lambda row: row["approved_at"] or row["created_at"] or "", reverse=True)
+    rows.sort(key=lambda row: row["id"] not in info)  # estável: as minhas primeiro, cada grupo das mais recentes
+    pages = {row["id"]: absolute_url(url_for("tournaments.iso_page", catalog_id=row["id"])) for row in rows}
+    return render_template("tournaments/isos.html", isos=rows, iso_info=info, iso_pages=pages,
+                           friends=friends.friends(db, me),
+                           games=game_catalog.iso_games(db), max_helpers=editors.MAX_HELPERS,
+                           auto_approve_hours=iso_catalog.AUTO_APPROVE_HOURS, **_iso_limits())
 
 
 @bp.get("/isos/<int:catalog_id>")

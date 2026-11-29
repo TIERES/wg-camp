@@ -1,0 +1,108 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from '_dialog.html' import info_button, info_dialog %}{% from '_icons.html' import icon %}{% from '_helpers_picker.html' import helpers_picker %}{% from '_share.html' import share_button %}{% block title %}Jogos em ISO · WE Camp{% endblock %}{% block content %}
+{# Jogos em ISO (tournaments.isos_page): as ISOs do cadastro em carrossel de 2 linhas
+   (.rows-2 - static/js/carousel.js anda por coluna), a busca e o "Só as minhas" (escondem
+   cards e avisam o carrossel), o "Enviar ISO" e, nas ISOs de que o jogador é responsável
+   (iso_info), o "Editar" - as janelas são as mesmas de Amistosos (_iso_upload_dialog.html
+   e _iso_edit_dialog.html), que voltam para cá. #}
+<div class="page-title">
+  <h1 class="title-info">Jogos em ISO {{ info_button('isos-regras', 'Como funcionam as ISOs, os ajudantes e as alterações') }}</h1>
+</div>
+<p class="muted">As ISOs cadastradas pelos jogadores do WE Camp. Abra a página da ISO para baixar e compartilhar, ou escolha a ISO no convite de amistoso.</p>
+{% call info_dialog('isos-regras', 'Jogos em ISO') %}
+<ul class="xp-rules-list">
+  <li>A ISO enviada espera a <strong>liberação da administração</strong> do WE Camp, que confere o nome, o jogo base e a imagem. Liberada, ela aparece aqui para todos, pode ser escolhida no convite de amistoso e ganha uma <strong>página com o link para compartilhar</strong>, onde quem está logado baixa a ISO.</li>
+  <li>Só quem enviou a ISO (e os amigos que ele escolher para <strong>ajudar a editar</strong>) pode editá-la: o nome, o jogo base, a imagem e um arquivo novo.</li>
+  <li>Numa ISO já liberada, a alteração de um responsável entra assim que <strong>outro responsável confirma</strong>: ele recebe um e-mail com o antes e o depois. Sem confirmação, vale a aprovação da administração ou, sem resposta em {{ auto_approve_hours }} h, a automática. Até lá, os amistosos usam a versão atual.</li>
+</ul>
+{% endcall %}
+
+<section class="isos-catalog" id="minhas">
+  <div class="isos-tools">
+    <label class="isos-search">Buscar<input type="search" id="isos-busca" maxlength="80" placeholder="Nome da ISO, jogo base ou arquivo..." autocomplete="off"></label>
+    {% if iso_info %}<label class="check isos-mine"><input type="checkbox" id="isos-minhas"> Só as minhas ({{ iso_info|length }})</label>{% endif %}
+    <button type="button" data-iso-upload aria-haspopup="dialog">Enviar ISO</button>
+  </div>
+  {% if isos %}
+  {% call carousel('ISOs anteriores', 'Próximas ISOs', 'rows-2 isos-track', fit=false) %}
+    {% for i in isos %}{% set info = iso_info.get(i.id) %}{% set public = i.approved_at and i.is_active %}
+    {% set shown_image = i.rev_image if (info and i.rev_image_change) else i.image %}
+    {% set file = i.original_filename or i.file_filename %}
+    <div class="t-card my-iso-card iso-catalog-card" data-search="{{ i.name }} {{ i.game_name }} {{ file or '' }} {{ i.requester_name or 'administração' }}"{% if info %} data-mine{% endif %}>
+      <span class="t-side"><span class="t-side-images">
+        {% if shown_image %}<img class="t-cover t-image" src="{{ image_url('torneio', shown_image) }}" alt="" loading="lazy">{% endif %}
+        <img class="t-cover" src="{{ game_cover(i.game_code, mini=True) }}" alt="{{ i.game_name }}" width="200" height="250" loading="lazy">
+      </span></span>
+      <span class="t-body">
+        <span class="t-badges">
+          {% if info %}
+          <span class="badge {{ 'iso-catalog' if i.approved_at else 'iso-pending' }}">{{ 'Liberada' if i.approved_at else 'Aguardando liberação' }}</span>
+          <span class="badge iso-helper">{{ 'Sua ISO' if info.owner else 'Você ajuda a editar' }}</span>
+          {% if i.rev_id %}<a class="badge iso-revision badge-link" href="{{ url_for('tournaments.iso_page', catalog_id=i.id, _anchor='alteracao') }}" title="Ver o antes e o depois da alteração">{{ 'Alteração aprovada' if i.rev_approved_at else ('Confirme a alteração' if info.can_confirm else 'Alteração em análise') }}</a>{% endif %}
+          {% else %}
+          <span class="badge iso-catalog">ISO do WE Camp</span>
+          {% endif %}
+        </span>
+        <strong class="t-name">{{ i.name }}</strong>
+        <span class="muted">{{ i.game_name }}</span>
+        {% if file %}<small class="muted iso-file">{{ file|fit }}</small>{% endif %}
+        <span class="t-meta iso-people">
+          <span>{{ icon('user') }}enviada por {{ i.requester_name or 'administração' }}</span>
+          {% if info and info.helpers %}<span>{{ icon('users') }}{{ 'Ajudante' if info.helpers|length == 1 else 'Ajudantes' }}: {{ info.helpers|map(attribute='username')|join(', ') }}</span>{% endif %}
+        </span>
+      </span>
+      <div class="t-foot">
+        {% if info and i.stored_name %}<div class="archive-progress" data-archive-status="{{ url_for('tournaments.catalog_iso_status', catalog_id=i.id) }}"></div>{% endif %}
+        <div class="my-iso-actions">
+          {% if public %}{{ share_button(iso_pages[i.id], 'Compartilhar a ISO (copia o link da página)', 'Link da página da ISO copiado, você pode compartilhar utilizando o CTRL + V!') }}{% endif %}
+          <a class="button secondary" href="{{ url_for('tournaments.iso_page', catalog_id=i.id) }}">Página</a>
+          {% if info %}
+          <button type="button" class="icon-button" aria-haspopup="dialog" data-iso-edit="{{ url_for('tournaments.friendly_iso_edit', catalog_id=i.id) }}"
+                  data-name="{{ i.rev_name or i.name }}" data-game="{{ i.rev_game_id or i.game_title_id }}"
+                  data-file="{{ i.rev_filename or file or '' }}" data-approved="{{ '1' if i.approved_at else '' }}"
+                  data-revision="{{ '1' if i.rev_id else '' }}" data-image="{{ image_url('torneio', shown_image) or '' }}"
+                  data-owner="{{ '1' if info.owner else '' }}" data-others="{{ '1' if info.others else '' }}"
+                  data-helpers="{{ info.helpers|tojson|forceescape }}"
+                  data-people="{{ i.requester_name or 'administração' }} (enviou){% for p in info.helpers %}, {{ p.username }}{% endfor %}">{{ icon('edit') }}Editar</button>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  {% endcall %}
+  <p class="muted" id="isos-vazio" hidden>Nenhuma ISO com essa busca.</p>
+  {% else %}
+  <p class="muted">Nenhuma ISO cadastrada ainda. Envie a primeira!</p>
+  {% endif %}
+</section>
+
+{% include 'tournaments/_iso_upload_dialog.html' %}
+{% if iso_info %}{% include 'tournaments/_iso_edit_dialog.html' %}{% endif %}
+<script>
+(function () {
+  // Busca (sem acento/maiúscula) e "Só as minhas": escondem os cards e o carrossel recomeça.
+  var input = document.getElementById('isos-busca'), mine = document.getElementById('isos-minhas');
+  var box = document.querySelector('.isos-catalog [data-carousel]'), empty = document.getElementById('isos-vazio');
+  if (!box) return;
+  var cards = Array.prototype.slice.call(box.querySelectorAll('.iso-catalog-card'));
+  function plain(s) { return (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  function filter() {
+    var q = plain(input.value.trim()), only = mine && mine.checked, shown = 0;
+    cards.forEach(function (card) {
+      card.hidden = (q && plain(card.dataset.search).indexOf(q) < 0) || (only && !card.hasAttribute('data-mine'));
+      if (!card.hidden) shown++;
+    });
+    empty.hidden = shown > 0;
+    box.dispatchEvent(new Event('carousel:refresh'));
+  }
+  input.addEventListener('input', filter);
+  if (mine) mine.addEventListener('change', filter);
+  // Voltando de um envio/edição (#minhas): já mostra só as minhas.
+  if (mine && location.hash === '#minhas') { mine.checked = true; filter(); }
+})();
+</script>
+<script src="{{ url_for('static', filename='js/upload-progress.js', v='20261113a') }}"></script>
+<script src="{{ url_for('static', filename='js/archive-progress.js') }}"></script>
+<script src="{{ url_for('static', filename='js/image-resize.js', v='20261129a') }}" defer></script>
+{% for i in isos if i.id in iso_info and i.image and not i.share_image %}<script src="{{ url_for('static', filename='js/share-image.js', v='20261112a') }}" data-image="{{ image_url('torneio', i.image) }}" data-origin="{{ i.image }}" data-post="{{ url_for('tournaments.iso_share_image', catalog_id=i.id) }}" data-csrf="{{ csrf_token() }}" defer></script>
+{% endfor %}
+{% endblock %}
