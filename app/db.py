@@ -198,6 +198,10 @@ CREATE TABLE IF NOT EXISTS tournaments (
     -- Somente para amigos (privado): só o organizador, os amigos dele e os inscritos o veem nas listas e entram
     -- nele; só amigos se inscrevem. Com o link, os outros veem o aviso e a Visão geral (tournaments.show).
     friends_only INTEGER NOT NULL DEFAULT 0,
+    -- Premiação para artilheiro e assistência: o W$ dos jogos (vitória/empate/derrota)
+    -- não vai para os jogadores; vira o bônus do campeonato (tournament_matches.bonus_cents),
+    -- pago no fim ao artilheiro e ao líder de assistências (store.pay_scorer_prize).
+    scorer_prize INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -399,6 +403,9 @@ CREATE TABLE IF NOT EXISTS tournament_matches (
     -- dos jogadores confirma ou o organizador decide; até lá, reconectar ou
     -- jogar de novo o substitui (reports.withdraw_interrupted).
     interrupted INTEGER NOT NULL DEFAULT 0,
+    -- Campeonato com Premiação para artilheiro e assistência: o que este jogo pôs
+    -- no bônus (store._pay_match) - o W$ de vitória/empate e o débito da derrota.
+    bonus_cents INTEGER NOT NULL DEFAULT 0,
     -- Campeonato com um time diferente a cada rodada (team_mode 'round'): o time que cada um usou
     -- neste jogo - lido do jogo pelo Ao vivo ou informado no reporte (store.set_match_teams).
     -- '' = ainda sem. Nos outros modos o time é o da inscrição.
@@ -731,6 +738,11 @@ def ensure_tournament_columns(database):
             database.execute(f"ALTER TABLE tournaments ADD COLUMN {column} TEXT")
     if "friends_only" not in columns:
         database.execute("ALTER TABLE tournaments ADD COLUMN friends_only INTEGER NOT NULL DEFAULT 0")
+    if "scorer_prize" not in columns:
+        database.execute("ALTER TABLE tournaments ADD COLUMN scorer_prize INTEGER NOT NULL DEFAULT 0")
+    match_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_matches)")}
+    if match_columns and "bonus_cents" not in match_columns:
+        database.execute("ALTER TABLE tournament_matches ADD COLUMN bonus_cents INTEGER NOT NULL DEFAULT 0")
     stage_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_stages)")}
     if stage_columns and "all_played_at" not in stage_columns:
         database.execute("ALTER TABLE tournament_stages ADD COLUMN all_played_at TEXT")

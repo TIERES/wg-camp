@@ -255,6 +255,12 @@
       </label>
     </div>
   </div>
+  <label class="check"><input type="checkbox" name="scorer_prize"{{ fa() }} {% if form.get('scorer_prize') %}checked{% endif %}> <span><strong>Premiação para artilheiro e assistência</strong> {{ info_button('ajuda-artilheiro', 'Sobre a Premiação para artilheiro e assistência') }}</span></label>
+  {% call info_dialog('ajuda-artilheiro', 'Premiação para artilheiro e assistência') %}
+    <p>O W$ de cada jogo não vai para os jogadores: o da vitória e o do empate (pagos pelo WE Camp) e o débito da derrota (tirado de quem perde, só até zerar o saldo) viram o bônus do campeonato.</p>
+    <p>No fim, metade do bônus vai para o artilheiro e metade para o líder de assistências. Empatados dividem a parte em valores iguais; a sobra da divisão fica com quem foi mais longe no campeonato (as regras de desempate).</p>
+    <p>Valem só os gols lidos do jogo pelo RetroArch TIERES, nas partidas com os dois jogadores logados no Kaillera com a conta do WE Camp. Quem joga sem eles fica fora da disputa: todos devem jogar logados.</p>
+  {% endcall %}
   {% call info_dialog('ajuda-premio', 'Inscrição e prêmio') %}
     <p>Todo o valor das inscrições vira o prêmio, dividido entre os 3 primeiros. Sem inscrição (W$ 0,00), não há prêmio para dividir.</p>
     <p>Cada jogo também rende W$ para os jogadores (vitória/empate), pago pelo WE Camp.</p>

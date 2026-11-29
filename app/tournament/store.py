@@ -46,6 +46,14 @@ def prize_pool(db, tournament_id):
     return row[0]
 
 
+def scorer_bonus(db, tournament_id):
+    """O bônus da Premiação para artilheiro e assistência acumulado nos jogos confirmados."""
+    row = db.execute("SELECT COALESCE(SUM(m.bonus_cents), 0) FROM tournament_matches m "
+                     "JOIN tournament_stages s ON s.id = m.stage_id WHERE s.tournament_id = ? "
+                     "AND m.status = 'confirmed'", (tournament_id,)).fetchone()
+    return row[0]
+
+
 # --- Inscrição ----------------------------------------------------------------
 
 def available_teams(db, tournament_id):
@@ -436,10 +444,10 @@ def update_before_start(db, tournament, values, editor_id=None):
     db.execute(
         "UPDATE tournaments SET name = ?, game_title_id = ?, format = ?, max_players = ?, entry_fee_cents = ?, "
         "prize_split = ?, settings_json = ?, rules = ?, team_mode = ?, starts_on = ?, ends_on = ?, friends_only = ?, "
-        "updated_at = ? WHERE id = ?",
+        "scorer_prize = ?, updated_at = ? WHERE id = ?",
         (name, values["game_id"], values["format"], values["max_players"], values["fee"], values["split"],
          json.dumps(values["config"]), values["rules"], mode, values["starts_on"], values["ends_on"],
-         values["friends_only"], now(), tournament["id"]))
+         values["friends_only"], 1 if values.get("scorer_prize") else 0, now(), tournament["id"]))
     db.execute("DELETE FROM tournament_teams WHERE tournament_id = ?", (tournament["id"],))
     db.executemany("INSERT INTO tournament_teams (tournament_id, team_id) VALUES (?, ?)",
                    [(tournament["id"], team_id) for team_id in values["team_ids"]])
@@ -1090,26 +1098,36 @@ def _pay_match(db, tournament, match):
         if row["net"]:
             post(db, row["player_id"], -row["net"], "estorno", f"estorno:partida:{match_id}:v{version}:{row['player_id']}",
                  tournament_id=tournament["id"], match_id=match_id, note=tournament["name"], allow_negative=True)
-    if match["status"] != "confirmed":
-        return
-    for entry_id, scored, conceded in ((match["home_entry_id"], match["home_goals"], match["away_goals"]),
-                                       (match["away_entry_id"], match["away_goals"], match["home_goals"])):
-        kind = "vitoria" if scored > conceded else "empate" if scored == conceded else "derrota"
-        amount = setting(db, "torneios_" + kind)
-        player_id = db.execute("SELECT player_id FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()[0]
-        ensure_wallet(db, player_id)
-        ref_key = f"partida:{match_id}:v{version}:{player_id}"
-        if amount > 0:
-            post(db, player_id, amount, kind, ref_key, tournament_id=tournament["id"], match_id=match_id,
-                 note=tournament["name"])
-        elif amount < 0:
-            # Débito por derrota: só até zerar o saldo, nunca negativo. Zerou: marca para
-            # avisar o jogador e a administração (notify.empty_wallets, depois do commit).
-            balance = db.execute("SELECT wallet_cents FROM players WHERE id = ?", (player_id,)).fetchone()[0]
-            debit = max(amount, -balance)
-            if debit < 0 and post(db, player_id, debit, kind, ref_key, tournament_id=tournament["id"],
-                                  match_id=match_id, note=tournament["name"]) and debit == -balance:
-                db.execute("UPDATE players SET wallet_empty_pending = 1 WHERE id = ?", (player_id,))
+    # Premiação para artilheiro e assistência: o W$ de vitória/empate não vai para o
+    # jogador, e o débito da derrota sai dele para o bônus do campeonato (bonus_cents).
+    to_bonus = bool(tournament["scorer_prize"])
+    bonus = 0
+    if match["status"] == "confirmed":
+        for entry_id, scored, conceded in ((match["home_entry_id"], match["home_goals"], match["away_goals"]),
+                                           (match["away_entry_id"], match["away_goals"], match["home_goals"])):
+            kind = "vitoria" if scored > conceded else "empate" if scored == conceded else "derrota"
+            amount = setting(db, "torneios_" + kind)
+            player_id = db.execute("SELECT player_id FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()[0]
+            ensure_wallet(db, player_id)
+            ref_key = f"partida:{match_id}:v{version}:{player_id}"
+            if amount > 0:
+                if to_bonus:
+                    bonus += amount
+                else:
+                    post(db, player_id, amount, kind, ref_key, tournament_id=tournament["id"], match_id=match_id,
+                         note=tournament["name"])
+            elif amount < 0:
+                # Débito por derrota: só até zerar o saldo, nunca negativo. Zerou: marca para
+                # avisar o jogador e a administração (notify.empty_wallets, depois do commit).
+                balance = db.execute("SELECT wallet_cents FROM players WHERE id = ?", (player_id,)).fetchone()[0]
+                debit = max(amount, -balance)
+                if debit < 0 and post(db, player_id, debit, kind, ref_key, tournament_id=tournament["id"],
+                                      match_id=match_id, note=tournament["name"]):
+                    if to_bonus:
+                        bonus -= debit
+                    if debit == -balance:
+                        db.execute("UPDATE players SET wallet_empty_pending = 1 WHERE id = ?", (player_id,))
+    db.execute("UPDATE tournament_matches SET bonus_cents = ? WHERE id = ?", (bonus, match_id))
 
 
 def record_result(db, tournament, match_id, home_goals, away_goals, home_pens=None, away_pens=None, walkover=None):
@@ -1328,6 +1346,90 @@ def finish(db, tournament):
         if position <= len(shares) and shares[position - 1]:
             post(db, entry["player_id"], shares[position - 1], "premio", f"premio:{tournament['id']}:{position}",
                  tournament_id=tournament["id"], note=f"{position}º lugar - {tournament['name']}")
+    if tournament["scorer_prize"]:
+        pay_scorer_prize(db, tournament)
     db.execute("UPDATE tournament_stages SET status = 'done' WHERE id = ?", (stage["id"],))
     db.execute("UPDATE tournaments SET status = 'finished', finished_at = ?, updated_at = ? WHERE id = ?",
                (now(), now(), tournament["id"]))
+
+
+# --- Premiação para artilheiro e assistência ------------------------------------
+#
+# Com tournaments.scorer_prize, o W$ dos jogos (vitória/empate, pago pelo WE Camp,
+# e o débito da derrota, tirado do perdedor) vira o bônus do campeonato
+# (tournament_matches.bonus_cents - _pay_match). No fim (finish), metade vai para o
+# artilheiro e metade para o líder de assistências (a sobra de um centavo da
+# metade fica com o artilheiro). Valem os gols lidos do jogo pelo RetroArch
+# TIERES nas partidas com os dois jogadores logados no Kaillera (a artilharia do
+# campeonato - live.tournament_scorers): quem não joga assim não entra na
+# disputa. Quem desistiu também não. Empate no 1º lugar: a metade é dividida
+# igualmente entre os empatados (os jogadores do WE Camp - dois jogadores do jogo
+# do mesmo inscrito contam uma vez); a sobra da divisão vai para quem foi mais
+# longe no campeonato (progress_order). Sem gols ou sem assistências lidos, aquela
+# metade não é paga.
+
+def progress_order(db, tournament):
+    """Todas as inscrições, de quem foi mais longe no campeonato para quem ficou
+    antes: o pódio (a classificação final, completa nos pontos corridos/grupos),
+    depois a última fase em que jogou e a rodada do mata-mata a que chegou e, por
+    fim, as regras de desempate da classificação (engine.standings) em todos os
+    jogos confirmados."""
+    tournament_id = tournament["id"]
+    entries = [row["id"] for row in entries_of(db, tournament_id)]
+    played = db.execute(
+        "SELECT m.*, s.seq AS stage_seq, s.kind AS stage_kind FROM tournament_matches m "
+        "JOIN tournament_stages s ON s.id = m.stage_id WHERE s.tournament_id = ? AND m.status = 'confirmed' "
+        "ORDER BY COALESCE(m.confirmed_at, m.updated_at), m.id", (tournament_id,)).fetchall()
+    overall = {row["entry_id"]: index for index, row in enumerate(engine.standings(entries, _results(played)))}
+    reach = {}
+    for match in played:
+        step = (match["stage_seq"], match["round"] if match["stage_kind"] == "knockout" else 0)
+        for entry_id in (match["home_entry_id"], match["away_entry_id"]):
+            reach[entry_id] = max(reach.get(entry_id, (0, 0)), step)
+    # O pódio só existe com a última fase completa (antes disso: a prévia da página).
+    stage = stages_of(db, tournament_id)[-1] if played else None
+    final = stage is not None and not has_next_stage(tournament, stage) and stage_complete(db, stage)
+    podium = {entry_id: index for index, entry_id in enumerate(_final_ranking(db, tournament) if final else [])}
+    return sorted(entries, key=lambda e: (podium.get(e, len(podium)), tuple(-v for v in reach.get(e, (0, 0))),
+                                          overall.get(e, len(overall))))
+
+
+def _split_among(amount, winners, order):
+    """[(inscrição, valor)]: amount em partes iguais entre winners; a sobra da
+    divisão vai para quem deles está primeiro em order."""
+    if not winners or amount <= 0:
+        return []
+    winners = sorted(winners, key=lambda e: order.index(e) if e in order else len(order))
+    share, rest = divmod(amount, len(winners))
+    return [(entry_id, share + (rest if index == 0 else 0)) for index, entry_id in enumerate(winners)]
+
+
+def scorer_prize_plan(db, tournament):
+    """O que a Premiação para artilheiro e assistência paga (ou pagaria, se o
+    campeonato acabasse agora): {"bonus": total, "scorers": [(inscrição, valor)],
+    "assists": [(inscrição, valor)], "goals": gols do artilheiro, "assist_count":
+    assistências do líder}."""
+    from ..live import tournament_scorers
+    bonus = scorer_bonus(db, tournament["id"])
+    board = tournament_scorers(db, tournament["id"])
+    gone = withdrawn_ids(db, tournament["id"])
+    order = progress_order(db, tournament)
+    plan = {"bonus": bonus, "scorers": [], "assists": [], "goals": 0, "assist_count": 0}
+    for key, field, half, count_key in (("scorers", "goals", bonus - bonus // 2, "goals"),
+                                        ("assists", "assists", bonus // 2, "assist_count")):
+        rows = [row for row in board[key] if row.get("entry_id") and row["entry_id"] not in gone and row[field] > 0]
+        best = max((row[field] for row in rows), default=0)
+        winners = {row["entry_id"] for row in rows if row[field] == best}
+        plan[count_key] = best
+        plan[key] = _split_among(half, winners, order)
+    return plan
+
+
+def pay_scorer_prize(db, tournament):
+    plan = scorer_prize_plan(db, tournament)
+    for key, label in (("scorers", "Artilheiro"), ("assists", "Líder de assistências")):
+        for entry_id, amount in plan[key]:
+            player_id = db.execute("SELECT player_id FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()[0]
+            post(db, player_id, amount, "premio", f"premio:{tournament['id']}:{key}:{entry_id}",
+                 tournament_id=tournament["id"], note=f"{label} - {tournament['name']}")
+    return plan

@@ -55,7 +55,9 @@ def view(db, tournament, external=False):
         "starts_on": _date(tournament["starts_on"]), "ends_on": _date(tournament["ends_on"]),
         "prize": format_cents(pool) if pool else "",
         "shares": [format_cents(value) for value in shares],
-        "pays_per_game": setting(db, "torneios_vitoria") > 0,
+        # Premiação para artilheiro e assistência: o W$ dos jogos vira o bônus (store._pay_match).
+        "pays_per_game": setting(db, "torneios_vitoria") > 0 and not tournament["scorer_prize"],
+        "scorer_prize": bool(tournament["scorer_prize"]),
         "confirm_hours": setting(db, "torneios_confirmacao_horas"),
     }
 

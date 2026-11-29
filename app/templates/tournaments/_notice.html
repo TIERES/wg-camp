@@ -14,6 +14,7 @@
     <p>O sorteio foi feito e o campeonato começou. Agora é com você! 🔥</p>
     {% if n.prize %}<p>💰 <strong>Prêmio: {{ n.prize }}</strong> — 1º {{ n.shares[0] }}{% if n.shares|length > 1 %} · 2º {{ n.shares[1] }}{% endif %}{% if n.shares|length > 2 %} · 3º {{ n.shares[2] }}{% endif %}</p>{% endif %}
     <p>📈 Cada jogo vale XP{% if n.pays_per_game %} e W${% endif %}: vença, suba de rank{% if n.pays_per_game %} e encha a carteira{% endif %}.</p>
+    {% if n.scorer_prize %}<p>🥇 <strong>Premiação para artilheiro e assistência:</strong> o W$ dos jogos vira o bônus do campeonato, metade para o artilheiro e metade para o líder de assistências. Só valem os gols lidos pelo RetroArch TIERES, com os jogadores logados no Kaillera.</p>{% endif %}
     <p>🟨🟥 Os cartões entram no desempate: jogue limpo, porque cada amarelo e cada vermelho pode custar a vaga.</p>
     <p class="notice-list-title"><strong>✅ Antes de cada jogo:</strong></p>
     <ul class="notice-checklist">

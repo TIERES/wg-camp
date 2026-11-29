@@ -2145,7 +2145,7 @@ def goal_events(db, match):
             view = view or _team_view(db, match, side, team, nicks)
             events.append({"name": name, "assist": ((item[2] if len(item) > 2 else "") or "").strip(),
                            "pen": kind == "pen", "nick": " / ".join(nicks), "team": view["name"],
-                           "image": view["image"], "match_id": match["id"]})
+                           "image": view["image"], "match_id": match["id"], "side": side})
     return events
 
 
@@ -2164,6 +2164,8 @@ def leaderboard(events):
                                    {"name": name, "nick": e["nick"], "goals": 0, "assists": 0, "pens": 0,
                                     "pending_goals": 0, "pending_assists": 0, "games": set()})
             row.update(team=e["team"], image=e["image"])
+            if e.get("entry_id"):
+                row["entry_id"] = e["entry_id"]  # a inscrição de quem controlou (campeonato)
             row[field] += 1
             row["pending_" + field] += int(bool(e.get("pending")))
             row["games"].add(e["match_id"])
@@ -2195,8 +2197,9 @@ def tournament_scorers(db, tournament_id):
         "(SELECT r.home_goals FROM match_reports r WHERE r.match_id = tm.id AND r.action = 'report' "
         "ORDER BY r.id DESC LIMIT 1) AS reported_home, "
         "(SELECT r.away_goals FROM match_reports r WHERE r.match_id = tm.id AND r.action = 'report' "
-        "ORDER BY r.id DESC LIMIT 1) AS reported_away, hp.username AS home_nick, "
-        "ap.username AS away_nick FROM live_matches m JOIN tournament_matches tm ON tm.id = m.tournament_match_id "
+        "ORDER BY r.id DESC LIMIT 1) AS reported_away, hp.username AS home_nick, ap.username AS away_nick, "
+        "tm.home_entry_id, tm.away_entry_id FROM live_matches m "
+        "JOIN tournament_matches tm ON tm.id = m.tournament_match_id "
         "JOIN tournament_stages s ON s.id = tm.stage_id "
         "JOIN tournament_entries he ON he.id = tm.home_entry_id JOIN players hp ON hp.id = he.player_id "
         "JOIN tournament_entries ae ON ae.id = tm.away_entry_id JOIN players ap ON ap.id = ae.player_id "
@@ -2213,10 +2216,19 @@ def tournament_scorers(db, tournament_id):
             seen.add(row["tournament_match_id"])
             counted.append((row, not confirmed))
     counted.reverse()
-    board = leaderboard([dict(e, pending=pending) for row, pending in counted for e in goal_events(db, row)])
+    board = leaderboard([dict(e, pending=pending, entry_id=_side_entry(row, e["side"]))
+                         for row, pending in counted for e in goal_events(db, row)])
     board["pending_games"] = sum(1 for _, pending in counted if pending)
     board["games"] = len(counted) - board["pending_games"]
     return board
+
+
+def _side_entry(row, side):
+    """A inscrição do campeonato que controla o lado (0 LOCAL, 1 VISITA) do jogo, ou None."""
+    sides = _home_side(row)
+    if not sides:
+        return None
+    return row["home_entry_id"] if side == sides[0] else row["away_entry_id"]
 
 
 def stage_cards(db, stage_id):
