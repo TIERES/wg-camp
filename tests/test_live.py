@@ -828,6 +828,53 @@ class LiveMatchesTest(unittest.TestCase):
             db.commit()
         return catalog, game
 
+    def test_old_games_use_the_base_national_team_and_flag(self):
+        """WE3/WE4/WE2000/WE2001 (quase sem patch): o nome que o jogo mostra vira a
+        seleção da base - nome e bandeira - e o slot da ISO aprende (vale para as
+        partidas que já passaram); o WE2002 (patches) continua com o nome do jogo; o
+        que o admin cadastrou não muda; as antigas se ajustam pelo learn_base_teams."""
+        from app.live import learn_base_teams
+        we4 = "SLPM_862.91"
+        self.post(state(engine=we4, names=("Germany", "United Arab Emir"), slots=(7, 50), v=2))
+        html = self.cards()
+        self.assertIn("Alemanha", html)
+        self.assertIn("Emirados Árabes Unidos", html)
+        self.assertIn("/static/flags/de.svg", html)
+        self.assertIn("/static/flags/ae.svg", html)
+        slots = {r["slot"]: r for r in self.rows("SELECT s.*, t.name AS tname FROM iso_team_slots s "
+                                                 "LEFT JOIN teams t ON t.id = s.team_id")}
+        self.assertEqual((slots[7]["name"], slots[7]["tname"], slots[7]["source"]), ("Alemanha", "Alemanha", "aprendido"))
+        # O WE2002 (com patch, o slot pode ser outro time): o nome do jogo, sem a base.
+        with self.app.app_context():
+            db = get_db()
+            db.execute("DELETE FROM live_matches")
+            db.execute("DELETE FROM iso_team_slots")
+            db.commit()
+        self.post(state(engine="SLPM_870.56", names=("Germany", "France"), slots=(7, 8), v=2))
+        html = self.cards()
+        self.assertNotIn("Alemanha", html)
+        self.assertNotIn("/static/flags/de.svg", html)
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM iso_team_slots WHERE team_id IS NOT NULL")[0][0], 0)
+        # Partidas que já passaram (antes da regra): o migrate_db ajusta os slots; o do admin fica.
+        with self.app.app_context():
+            db = get_db()
+            db.execute("DELETE FROM live_matches")
+            db.execute("DELETE FROM iso_team_slots")
+            db.commit()
+        self.post(state(engine=we4, names=("Brazil", "Croacia"), slots=(40, 10), v=2))
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE iso_team_slots SET name = '', team_id = NULL, source = ''")
+            db.execute("UPDATE iso_team_slots SET name = 'Time do admin', source = 'admin' WHERE slot = 10")
+            self.assertEqual(learn_base_teams(db), 1)
+            self.assertEqual(learn_base_teams(db), 0)  # de novo: nada a fazer
+            db.commit()
+        html = self.cards()
+        self.assertIn("Brasil", html)
+        self.assertIn("/static/flags/br.svg", html)
+        self.assertIn("Time do admin", html)
+        self.assertNotIn("Croácia", html)
+
     def test_card_shows_the_friendly_catalog_iso_image(self):
         """Amistoso com a ISO do cadastro escolhida no convite: o card mostra a imagem dela."""
         catalog, game = self.add_catalog_iso(filename="Outro nome.bin")
