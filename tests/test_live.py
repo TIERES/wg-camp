@@ -1918,6 +1918,26 @@ class LiveMatchesTest(unittest.TestCase):
             get_db().commit()
         self.assertNotIn("S.Vryzas", client.get("/torneios/liga-1?aba=artilharia").get_data(as_text=True))
 
+    def test_scorer_prize_goes_to_the_entry_that_controlled_the_scorer(self):
+        """Premiação para artilheiro e assistência: o gol lido do jogo vira a inscrição de
+        quem controlava o lado (o mandante do campeonato, ANDERSHOW, é a VISITA no jogo)."""
+        from app.tournament import reports, store
+        t, group, (tieres, anders, third) = self.make_league()
+        with self.app.app_context():
+            get_db().execute("UPDATE tournaments SET scorer_prize = 1")
+            get_db().commit()
+        self.finish_live(goals=(2, 1))  # TIERES (LOCAL) 2 x 1 ANDERSHOW
+        with self.app.app_context():
+            db = get_db()
+            reports.auto_confirm(db, at=datetime.now(timezone.utc) + timedelta(hours=25))
+            db.commit()
+            db.execute("UPDATE tournament_matches SET bonus_cents = 51")  # um bônus ímpar
+            db.commit()
+            plan = store.scorer_prize_plan(db, store.get_tournament(db, t))
+        self.assertEqual(plan["goals"], 2)
+        self.assertEqual(plan["scorers"], [(tieres, 26)])  # S.Vryzas, de TIERES: metade + o centavo
+        self.assertEqual(plan["assists"], [(tieres, 25)])  # Karagounis
+
     def test_championship_game_page_while_live(self):
         self.make_league()
         self.post(state(goals=(1, 0)))  # rolando agora

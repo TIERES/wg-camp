@@ -204,6 +204,7 @@
         {% else %}{{ iso.original_filename }} <small>(sendo enviada para o archive.org; disponível em breve)</small>{% endif %}
       </dd>{% endif %}
       <dt>Prêmio</dt><dd>{% if pool %}{{ pool|wcash }} — {% for p in split %}{{ loop.index }}º {{ p }}%{% if prizes and prizes|length >= loop.index %} ({{ prizes[loop.index0]|wcash }}){% endif %}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}Sem prêmio em inscrições{% endif %}</dd>
+      {% if t.scorer_prize %}<dt>Artilheiro e assistência</dt><dd>{% if scorer_prize %}{{ scorer_prize.bonus|wcash }} {{ 'pagos' if scorer_prize.paid else 'acumulados nos jogos' }} — metade para o artilheiro, metade para o líder de assistências{% else %}O W$ dos jogos (vitória, empate e derrota) vira o bônus: metade para o artilheiro, metade para o líder de assistências{% endif %}. Valem os gols lidos pelo RetroArch TIERES com os jogadores logados no Kaillera.</dd>{% endif %}
     </dl>
     {% if t.rules %}<h2>Regulamento</h2><div class="description">{{ t.rules }}</div>{% endif %}
   </section>
@@ -250,6 +251,11 @@
 
 {% elif tab == 'artilharia' %}
   {% from 'tournaments/_scorers.html' import scorer_boards %}
+  {% if scorer_prize %}{% set sp = scorer_prize %}
+  <p class="notice scorer-prize"><strong>Premiação para artilheiro e assistência: {{ sp.bonus|wcash }}</strong>{% if not sp.paid %} (até agora; se o campeonato acabasse hoje){% endif %}.<br>
+    Artilheiro{% if sp.goals %} ({{ sp.goals }} gol{{ 's' if sp.goals != 1 }}){% endif %}: {% for name, amount in sp.scorers %}{{ name }} ({{ amount|wcash }}){% if not loop.last %} · {% endif %}{% else %}ninguém ainda{% endfor %}<br>
+    Assistências{% if sp.assist_count %} ({{ sp.assist_count }}){% endif %}: {% for name, amount in sp.assists %}{{ name }} ({{ amount|wcash }}){% if not loop.last %} · {% endif %}{% else %}ninguém ainda{% endfor %}</p>
+  {% endif %}
   {{ scorer_boards(scorers, 'do campeonato') }}
 
 {% else %}

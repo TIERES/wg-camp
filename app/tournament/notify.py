@@ -134,6 +134,10 @@ def tournament_started(db, tournament):
              else f"Até {notice['ends_on']}. " if notice["ends_on"] else "")
     gains = "Cada jogo vale XP" + (" e W$: vença, suba de rank e encha a carteira." if notice["pays_per_game"]
                                    else ": vença e suba de rank.")
+    if notice["scorer_prize"]:
+        gains += ("\nPremiação para artilheiro e assistência: o W$ dos jogos vira o bônus do campeonato, metade "
+                  "para o artilheiro e metade para o líder de assistências. Só valem os gols lidos pelo RetroArch "
+                  "TIERES, com os jogadores logados no Kaillera.")
     messages = []
     for row in store.entries_of(db, tournament["id"]):
         entry = _entry(db, row["id"])

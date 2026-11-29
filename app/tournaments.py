@@ -1474,6 +1474,15 @@ def show(slug):
     if tab == "artilharia":
         from . import live
         scorers = live.tournament_scorers(db, tournament["id"])
+    # Premiação para artilheiro e assistência: o bônus acumulado e quem leva (ou
+    # levaria, com o campeonato em andamento) - store.scorer_prize_plan.
+    scorer_prize = None
+    if tournament["scorer_prize"] and stages and tab in ("geral", "artilharia"):
+        plan = store.scorer_prize_plan(db, tournament)
+        nick = {e["id"]: e["username"] for e in entries}
+        scorer_prize = dict(plan, paid=tournament["status"] == "finished",
+                            scorers=[(nick.get(e, "?"), amount) for e, amount in plan["scorers"]],
+                            assists=[(nick.get(e, "?"), amount) for e, amount in plan["assists"]])
     # "Desistir" (campeonato em andamento, inscrito ainda na disputa): a janela
     # mostra o que acontece com os jogos dele (store.withdraw_preview).
     withdraw = None
@@ -1485,6 +1494,7 @@ def show(slug):
         "tournaments/show.html", t=tournament, entries=entries, my_entry=my_entry, stages=stages, tab=tab,
         groups=groups,
         live_table=live_table, confirm_hours=setting(db, "torneios_confirmacao_horas"), scorers=scorers,
+        scorer_prize=scorer_prize,
         team_list=team_list, free_teams=free_teams, team_modes=TEAM_MODES, crests=_crests(names), my_pending=my_pending,
         names=names, can_manage=can_manage(tournament), can_edit=can_edit(tournament), iso=iso_row,
         iso_ready=iso.downloadable(iso_row, current_app),
@@ -1509,7 +1519,7 @@ def _withdraw_view(db, tournament, entry):
     balance = db.execute("SELECT wallet_cents FROM players WHERE id = ?", (entry["player_id"],)).fetchone()[0]
     return dict(preview, losses=losses, xp_loss=player_xp - points,
                 wcash_loss=min(-debit * losses, balance) if debit < 0 else 0,
-                pays=setting(db, "torneios_vitoria") > 0,
+                pays=setting(db, "torneios_vitoria") > 0 and not tournament["scorer_prize"],
                 reason_min=store.WITHDRAW_REASON_MIN, reason_max=store.WITHDRAW_REASON_MAX)
 
 
@@ -1639,7 +1649,8 @@ def _tournament_form(db, form, games, max_fee, keep_team_ids=()):
                                   f"há {len(team_ids)} marcados.")
     return {"name": name, "game_id": game_id, "format": fmt, "max_players": max_players, "fee": fee, "split": split,
             "config": config, "starts_on": starts_on, "ends_on": ends_on, "rules": rules[:5000],
-            "team_mode": team_mode, "friends_only": 1 if form.get("friends_only") else 0, "team_ids": team_ids}
+            "team_mode": team_mode, "friends_only": 1 if form.get("friends_only") else 0, "team_ids": team_ids,
+            "scorer_prize": 1 if form.get("scorer_prize") else 0}
 
 
 def _form_values(db, tournament):
@@ -1650,7 +1661,8 @@ def _form_values(db, tournament):
               "format": tournament["format"], "max_players": str(tournament["max_players"]),
               "entry_fee": format_cents(tournament["entry_fee_cents"]), "prize_split": tournament["prize_split"],
               "team_mode": tournament["team_mode"], "rules": tournament["rules"] or "",
-              "friends_only": "on" if tournament["friends_only"] else ""}
+              "friends_only": "on" if tournament["friends_only"] else "",
+              "scorer_prize": "on" if tournament["scorer_prize"] else ""}
     for key, value in store.settings_of(tournament).items():
         values[key] = _form_value(value)
     return values
@@ -1716,11 +1728,11 @@ def new():
             tournament_id = db.execute(
                 "INSERT INTO tournaments (slug, name, game_title_id, organizer_id, format, status, max_players, "
                 "entry_fee_cents, prize_split, settings_json, rules, team_mode, team_display, starts_on, ends_on, "
-                "image, friends_only, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, 'registration', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "image, friends_only, scorer_prize, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, 'registration', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (f"tmp-{now()}-{session['player_id']}", name, game_id, session["player_id"], fmt, max_players, fee,
                  split, json.dumps(config), rules[:5000], team_mode, "flag", starts_on,
-                 ends_on, image_name, friends_only, now(), now())).lastrowid
+                 ends_on, image_name, friends_only, values["scorer_prize"], now(), now())).lastrowid
             slug = f"{slugify(name)}-{tournament_id}"
             db.execute("UPDATE tournaments SET slug = ? WHERE id = ?", (slug, tournament_id))
             db.executemany("INSERT INTO tournament_teams (tournament_id, team_id) VALUES (?, ?)",
@@ -1913,7 +1925,8 @@ def _pending_form_values(values):
             "game_title_id": str(values["game_id"]), "format": values["format"],
             "max_players": str(values["max_players"]), "entry_fee": format_cents(values["fee"]),
             "prize_split": values["split"], "team_mode": values["team_mode"], "rules": values["rules"] or "",
-            "friends_only": "on" if values["friends_only"] else ""}
+            "friends_only": "on" if values["friends_only"] else "",
+            "scorer_prize": "on" if values.get("scorer_prize") else ""}
     for key, value in values["config"].items():
         form[key] = _form_value(value)
     return form

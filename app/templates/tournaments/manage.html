@@ -489,7 +489,8 @@
       {{ save_edit }}
     {% else %}
       <dl class="t-readonly"><dt>Inscrição</dt><dd>{{ t.entry_fee_cents|wcash if t.entry_fee_cents else 'Grátis' }}</dd>
-        {% if t.entry_fee_cents %}<dt>Divisão do prêmio</dt><dd>{{ t.prize_split.replace(',', ' / ') }} %</dd>{% endif %}</dl>
+        {% if t.entry_fee_cents %}<dt>Divisão do prêmio</dt><dd>{{ t.prize_split.replace(',', ' / ') }} %</dd>{% endif %}
+        <dt>Premiação para artilheiro e assistência</dt><dd>{{ 'Sim' if t.scorer_prize else 'Não' }}</dd></dl>
       <p class="muted">A inscrição e o prêmio não mudam depois do início do campeonato.</p>
     {% endif %}
   </section>
