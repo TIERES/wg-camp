@@ -33,7 +33,7 @@ class MailCardTest(unittest.TestCase):
         self.assertIn(">Campeonatos</span>", html)
         self.assertIn(">Winning Eleven</span>", html)
         self.assertIn('src="http://localhost/static/images/logo/wecamp-96.png" width="28" height="28"', html)
-        self.assertIn('<a href="http://localhost/" style="color:#9ca3af;text-decoration:none;">WE Camp</a>', html)
+        self.assertIn('<a href="http://localhost/" style="color:#d1d5db;text-decoration:none;">WE Camp</a>', html)
         self.assertIn("não é preciso responder", html)
         # Assunto como título, texto escapado, link clicável sem o ponto final, recuo da lista mantido.
         self.assertIn(">Confirme o placar: A x B</div>", html)
