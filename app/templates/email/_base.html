@@ -6,13 +6,25 @@
    completos). Estilos dentro de cada elemento e layout em tabelas: é o que os
    leitores de e-mail entendem. Os e-mails estendem este e preenchem o bloco card
    (linhas <tr> da tabela do card) e, se quiserem, o after_card (texto miúdo
-   embaixo do card, antes do rodapé). #}
+   embaixo do card, antes do rodapé).
+   Cores: o card (#111827) é mais escuro que o fundo do e-mail (#374151), com borda.
+   O modo escuro do Outlook.com troca as cores de fundo (as duas viravam o mesmo
+   cinza); por isso cada fundo vai também como background-image (gradiente da
+   mesma cor, que o modo escuro não mexe) e no estilo [data-ogsb] do <head>. #}
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}{{ subject }}{% endblock %}</title></head>
-<body style="margin:0;padding:0;background:#111827;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#111827;">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}{{ subject }}{% endblock %}</title>
+<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark">
+<style>
+[data-ogsb] .wc-page{background-color:#374151 !important;}
+[data-ogsb] .wc-card{background-color:#111827 !important;}
+[data-ogsb] .wc-box{background-color:#1f2937 !important;}
+[data-ogsb] .wc-alt{background-color:#263244 !important;}
+[data-ogsb] .wc-me{background-color:#14382d !important;}
+</style></head>
+<body class="wc-page" style="margin:0;padding:0;background-color:#374151;">
+<table role="presentation" class="wc-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#374151" style="background-color:#374151;background-image:linear-gradient(#374151,#374151);">
 <tr><td align="center" style="padding:24px 12px;">
-  <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#1f2937;border-radius:12px;border-top:4px solid #34d399;font-family:'Segoe UI',Roboto,Arial,sans-serif;color:#e5e7eb;">
+  <table role="presentation" class="wc-card" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#111827" style="width:100%;max-width:600px;background-color:#111827;background-image:linear-gradient(#111827,#111827);border:1px solid #4b5563;border-radius:12px;border-top:4px solid #34d399;box-shadow:0 6px 18px rgba(0,0,0,.45);font-family:'Segoe UI',Roboto,Arial,sans-serif;color:#e5e7eb;">
     <tr><td style="padding:18px 24px;border-bottom:1px solid #374151;">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
         <td width="64" height="64" valign="middle" style="width:64px;height:64px;"><a href="{{ mail.portal }}"><img src="{{ mail.logo }}" width="64" height="64" alt="WE Camp" style="display:block;width:64px;height:64px;border:0;border-radius:12px;"></a></td>
@@ -33,7 +45,7 @@
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px auto 0;">
     <tr>
       <td valign="middle"><a href="{{ mail.portal }}"><img src="{{ mail.logo_small }}" width="28" height="28" alt="" style="display:block;width:28px;height:28px;border:0;border-radius:6px;"></a></td>
-      <td valign="middle" style="padding-left:8px;font-family:'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;font-weight:700;"><a href="{{ mail.portal }}" style="color:#9ca3af;text-decoration:none;">WE Camp</a></td>
+      <td valign="middle" style="padding-left:8px;font-family:'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;font-weight:700;"><a href="{{ mail.portal }}" style="color:#d1d5db;text-decoration:none;">WE Camp</a></td>
     </tr>
   </table>
 </td></tr>
