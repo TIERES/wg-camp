@@ -1236,3 +1236,14 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 .pick-use { display:flex; flex-wrap:wrap; gap:.4rem .75rem; align-items:center; justify-content:space-between; max-width:none; margin:0; font-size:.9rem }
 /* Vagas (aba Participantes do cadastro - _tournament_fields.html vagas()): um campo curto, não a linha toda. */
 .form-row > .slots-field { flex:0 1 12rem }
+/* Transmissões no YouTube (admin/broadcaster.html): campos com o título em cima e os
+   botões na mesma altura dos campos, alinhados pela base deles. */
+.bc-row { display:flex; flex-wrap:wrap; gap:.75rem; align-items:flex-end; margin:.75rem 0 }
+.bc-row > label { flex:0 1 16rem; min-width:0 } .bc-row > label.bc-file { flex-basis:26rem }
+.bc-row > label > select, .bc-row > label > input { width:100% }
+.bc-row > button, .bc-row > .button { height:2.725rem; display:inline-flex; align-items:center; white-space:nowrap }
+.bc-row > .bc-text { align-self:center }
+.bc-row > .upload-progress { flex-basis:100% }
+.bc-row > label[hidden] { display:none }
+.bc-hint { margin:.25rem 0 1rem }
+.bc-settings { gap:.5rem } .bc-settings > .bc-row { margin:0 }

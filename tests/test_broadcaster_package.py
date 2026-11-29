@@ -35,9 +35,9 @@ class BroadcasterPackageTest(unittest.TestCase):
         self.app.config.update(IA_ACCESS_KEY="a", IA_SECRET_KEY="s", ARCHIVE_VERIFY_INTERVAL=0,
                                ARCHIVE_VERIFY_TIMEOUT=0)
 
-    def send(self, body=None, filename="WE-Camp-Broadcaster-2026.11.29.zip", version=""):
+    def send(self, body=None, filename="WE-Camp-Broadcaster-2026.11.29.zip"):
         return self.admin().post("/admin/transmissoes/pacote", data={
-            "csrf_token": CSRF, "versao": version,
+            "csrf_token": CSRF,
             "pacote": (io.BytesIO(body if body is not None else package_zip()), filename)},
             content_type="multipart/form-data", follow_redirects=True).get_data(as_text=True)
 
@@ -92,16 +92,16 @@ class BroadcasterPackageTest(unittest.TestCase):
     def test_wrong_files_are_refused(self, listing, upload):
         self.assertIn("não é um zip", self.send(b"nada"))
         self.assertIn("falta kailleraclient.dll", self.send(package_zip("broadcaster/retroarch.exe")))
-        self.assertIn("Informe a versão", self.send(filename="broadcaster.zip"))
-        self.assertIn("Versão inválida", self.send(version="../x"))
+        self.assertIn("O nome do zip precisa ser", self.send(filename="broadcaster.zip"))
+        self.assertIn("O nome do zip precisa ser", self.send(filename="WE-Camp-Broadcaster-a b.zip"))
         upload.assert_not_called()
         self.assertEqual(self.tmp_files(), [])
 
     @mock.patch("app.broadcaster_package.upload_file")
     @mock.patch("app.broadcaster_package.list_item_files", return_value={})
-    def test_version_field_wins_over_filename(self, listing, upload):
+    def test_unverified_upload_keeps_the_last_version(self, listing, upload):
         upload.return_value = "u"
-        self.send(filename="broadcaster.zip", version="0.4")
+        self.send(filename="WE-Camp-Broadcaster-0.4.zip")
         self.assertEqual(upload.call_args_list[0].kwargs["remote_name"], "broadcaster/WE-Camp-Broadcaster-0.4.zip")
         # O archive.org não listou com o MD5 (prazo 0): erro, e a "última versão" não muda.
         self.assertEqual(self.setting("broadcast_package_upload")["state"], "error")
