@@ -1,6 +1,7 @@
 {% extends 'base.html' %}{% block title %}{{ team.name if team else 'Novo time' }} · Administração{% endblock %}{% block content %}
 <p><a href="{{ url_for('tournaments_admin.admin_teams') }}">← Times</a></p>
 <h1>{% if team %}<img class="crest crest-xl" src="{{ image }}" alt=""> {{ team.name }}{% else %}Novo time{% endif %}</h1>
+{% if creator %}<p class="muted">Cadastrado por <a href="{{ url_for('tournaments.player', nome=creator) }}">{{ creator }}</a> no convite de amistoso, em {{ team.created_at|localtime }}.</p>{% endif %}
 <form method="post" enctype="multipart/form-data" class="form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="form-row">
@@ -10,11 +11,20 @@
   </div>
   <label>Escudo (PNG, JPG ou WebP, até 512 KB; de preferência quadrado com fundo transparente)<input type="file" name="logo" accept=".png,.jpg,.jpeg,.webp"></label>
   {% if team and team.logo %}<label class="check"><input type="checkbox" name="remove_logo"> Remover o escudo (usa o escudo gerado com as iniciais{% if team.flag %} ou a bandeira{% endif %})</label>{% endif %}
-  <label class="check"><input type="checkbox" name="is_active" {% if not team or team.is_active %}checked{% endif %}> Ativo (aparece para escolher nos campeonatos novos)</label>
+  <label class="check"><input type="checkbox" name="is_active" {% if not team or team.is_active %}checked{% endif %}> Ativo (aparece para escolher nos campeonatos novos e nos amistosos)</label>
   <fieldset>
     <legend>Grupos</legend>
     <div class="team-grid">{% for g in groups %}<label class="check"><input type="checkbox" name="groups" value="{{ g.id }}" {% if g.id in member_of %}checked{% endif %}> {{ g.name }}</label>{% endfor %}</div>
   </fieldset>
   <button>Salvar</button>
 </form>
+{% if team %}
+<h2>Excluir time</h2>
+{% set used = usage.tournaments or usage.entries or usage.friendlies %}
+<p class="muted">{% if used %}Este time está em {% set parts = [] %}{% if usage.tournaments %}{% set _ = parts.append('%d lista%s de campeonato' % (usage.tournaments, '' if usage.tournaments == 1 else 's')) %}{% endif %}{% if usage.entries %}{% set _ = parts.append('%d inscriç%s' % (usage.entries, 'ão' if usage.entries == 1 else 'ões')) %}{% endif %}{% if usage.friendlies %}{% set _ = parts.append('%d amistoso%s' % (usage.friendlies, '' if usage.friendlies == 1 else 's')) %}{% endif %}{{ parts|join(', ') }}. Excluído, ele sai das listas dos campeonatos, as inscrições ficam só com o nome digitado e os amistosos ficam sem o time. Para só tirar das escolhas novas, desmarque "Ativo".{% else %}O time não está em nenhum campeonato nem amistoso.{% endif %}</p>
+<form method="post" action="{{ url_for('tournaments_admin.admin_team_delete', team_id=team.id) }}" data-question="Excluir o time {{ team.name }}? Não dá para desfazer." onsubmit="return confirm(this.dataset.question)">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="danger">Excluir time</button>
+</form>
+{% endif %}
 {% endblock %}

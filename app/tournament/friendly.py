@@ -27,6 +27,17 @@ com a opção, os dois ainda liberados e a dupla sem passar de
 PAIR_DAILY_LIMIT amistosos valendo nas últimas 24 h. Os que não valem
 continuam registrados como amistoso, com o motivo, e contam no card
 "Amistosos" do perfil (stats.SCOPES).
+
+Rank E (o mesmo MIN_XP em campeonatos, só de quem faz a escolha) libera
+também:
+- "Transmissão com o YouTube" (youtube, no convite - só quem convida): as
+  partidas ligadas ao amistoso enquanto ele está aceito (live.detect_context;
+  quando alguém sai da sala a sessão acaba e o placar vai para confirmar) vão
+  para o broadcaster (broadcaster.queue_matches);
+- o time de cada um (home_team_id no convite, away_team_id no aceite; opcional):
+  um time da base (teams) ou um que o jogador cadastra (tournaments.friendly_team_new,
+  grupo "Times dos jogadores", que a administração edita e exclui em Times). Ele
+  aparece no card do amistoso e no Ao vivo (live._team_view).
 """
 from datetime import datetime, timedelta, timezone
 
@@ -49,13 +60,16 @@ _SELECT = ("SELECT f.*, h.username AS home_name, a.username AS away_name, g.name
            "r.username AS reported_name, x.username AS rejected_name, "
            "COALESCE(ci.name, it.name) AS iso_title, COALESCE(ci.image, it.image) AS iso_image, "
            "COALESCE(ti.original_filename, ci.original_filename, cf.original_filename) AS iso_filename, "
-           "it.slug AS iso_tournament_slug FROM friendly_matches f "
+           "it.slug AS iso_tournament_slug, "
+           "ht.name AS home_team_name, ht.logo AS home_team_logo, ht.flag AS home_team_flag, "
+           "awt.name AS away_team_name, awt.logo AS away_team_logo, awt.flag AS away_team_flag FROM friendly_matches f "
            "JOIN players h ON h.id = f.home_id JOIN players a ON a.id = f.away_id "
            "LEFT JOIN game_titles g ON g.id = f.game_title_id "
            "LEFT JOIN players r ON r.id = f.reported_by LEFT JOIN players x ON x.id = f.rejected_by "
            "LEFT JOIN tournaments it ON it.id = f.iso_tournament_id "
            "LEFT JOIN tournament_isos ti ON ti.tournament_id = f.iso_tournament_id "
-           "LEFT JOIN catalog_isos ci ON ci.id = f.iso_catalog_id LEFT JOIN files cf ON cf.id = ci.file_id ")
+           "LEFT JOIN catalog_isos ci ON ci.id = f.iso_catalog_id LEFT JOIN files cf ON cf.id = ci.file_id "
+           "LEFT JOIN teams ht ON ht.id = f.home_team_id LEFT JOIN teams awt ON awt.id = f.away_team_id ")
 
 
 def get(db, friendly_id):
@@ -83,6 +97,20 @@ def unlocked(db, *player_ids):
     """Os jogadores já chegaram a MIN_XP em campeonatos (liberam o "Rankeado")?"""
     peaks = xp.tournament_peaks(db)
     return all(peaks.get(pid, 0) >= MIN_XP for pid in player_ids)
+
+
+def team_choice(db, me, team_id):
+    """O time que o jogador vinculou (id de um time ativo) - só no Rank E (unlocked);
+    sem escolha, None."""
+    if not team_id:
+        return None
+    if not unlocked(db, me):
+        raise TournamentError(f"O time do amistoso fica liberado quando você chegar ao Rank E ({MIN_XP} XP) "
+                              "em campeonatos.")
+    row = db.execute("SELECT id FROM teams WHERE id = ? AND is_active = 1", (team_id,)).fetchone()
+    if row is None:
+        raise TournamentError("Time não encontrado: escolha um time da lista.")
+    return row["id"]
 
 
 def _iso_content(db, iso_tournament_id, iso_catalog_id):
@@ -114,11 +142,14 @@ def confirmed_by_one(row):
     return row["status"] == "reported" and bool(row["first_confirmed_by"] or row["reported_by"])
 
 
-def invite(db, me, other_id, iso_choice=None, message="", aggregate=False, ranked=True):
+def invite(db, me, other_id, iso_choice=None, message="", aggregate=False, ranked=True, youtube=False,
+           team_id=None):
     """Convida um amigo, com a ISO escolhida (opcional - "t:<torneio>" ou
     "c:<cadastro>", iso_catalog.py), se no fim mostra o placar agregado
-    (a soma dos jogos) e se é "Rankeado" (vale para o Ranking - só fica
-    marcado com os dois liberados, unlocked); devolve o id do amistoso."""
+    (a soma dos jogos), se é "Rankeado" (vale para o Ranking - só fica
+    marcado com os dois liberados, unlocked), se é transmitido no YouTube e o
+    time de quem convida (os dois só com quem convida no Rank E); devolve o id
+    do amistoso."""
     if other_id == me:
         raise TournamentError("Escolha um amigo para o amistoso.")
     if not other_id or not are_friends(db, me, other_id):
@@ -133,20 +164,29 @@ def invite(db, me, other_id, iso_choice=None, message="", aggregate=False, ranke
             raise TournamentError("Vocês já têm um amistoso em aberto com essa ISO. Escolha outra ISO, ou "
                                   "termine (ou cancele) esse antes - com todos os jogos dele confirmados por um de "
                                   "vocês, já dá para convidar de novo.")
+    team_id = team_choice(db, me, team_id)
+    if youtube and not unlocked(db, me):
+        raise TournamentError(f"A transmissão com o YouTube fica liberada quando você chegar ao Rank E "
+                              f"({MIN_XP} XP) em campeonatos.")
     stamp = now()
     ranked = bool(ranked) and unlocked(db, me, other_id)
     return db.execute(
         "INSERT INTO friendly_matches (iso_tournament_id, iso_catalog_id, game_title_id, home_id, away_id, message, "
-        "aggregate, ranked_requested, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "aggregate, ranked_requested, youtube, home_team_id, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (iso_tournament_id, iso_catalog_id, game_id, me, other_id, (message or "").strip()[:300], int(bool(aggregate)),
-         int(ranked), stamp, stamp)).lastrowid
+         int(ranked), int(bool(youtube)), team_id, stamp, stamp)).lastrowid
 
 
-def respond(db, friendly_id, me, accept):
+def respond(db, friendly_id, me, accept, team_id=None):
+    """Aceita (com o time de quem foi convidado, opcional - Rank E) ou recusa o convite."""
     row = _mine(db, friendly_id, me)
     if row["status"] != "invited" or row["away_id"] != me:
         raise TournamentError("Não há convite de amistoso para você responder.")
-    _set(db, friendly_id, status="accepted" if accept else "declined")
+    if accept:
+        _set(db, friendly_id, status="accepted", away_team_id=team_choice(db, me, team_id))
+    else:
+        _set(db, friendly_id, status="declined")
     return row
 
 

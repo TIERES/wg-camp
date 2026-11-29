@@ -2,6 +2,8 @@
 <div class="page-title"><h1>Times dos campeonatos</h1><a class="button" href="{{ url_for('tournaments_admin.admin_team_edit') }}">Novo time</a></div>
 <p><a href="{{ url_for('tournaments_admin.admin_home') }}">← Campeonatos: administração</a></p>
 {% set loose = groups|selectattr('slug', 'equalto', 'avulsos')|first %}
+{% set players_group = groups|selectattr('slug', 'equalto', 'jogadores')|first %}
+{% if players_group %}<p class="notice">Os jogadores no Rank E podem cadastrar o próprio time (nome e escudo) no convite de amistoso. Eles ficam no grupo <a href="{{ url_for('tournaments_admin.admin_teams', grupo=players_group.id) }}">Times dos jogadores ({{ players_group.size }})</a>: clique no time para corrigir o nome, trocar o escudo, desativar ou excluir.</p>{% endif %}
 {% if loose %}<p class="notice">Os organizadores podem criar <strong>times avulsos</strong> (que não estão na base) ao criar um campeonato. Eles ficam no grupo <a href="{{ url_for('tournaments_admin.admin_teams', grupo=loose.id) }}">Times avulsos ({{ loose.size }})</a> com um escudo genérico: clique no time para corrigir o nome, enviar o escudo ou movê-lo para outro grupo.</p>{% endif %}
 <form method="get" class="live-filters">
   <label class="filter-wide">Nome<input type="search" name="q" value="{{ query }}" placeholder="Buscar pelo nome"></label>

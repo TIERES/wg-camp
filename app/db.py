@@ -300,6 +300,8 @@ CREATE TABLE IF NOT EXISTS teams (
     flag TEXT,
     source_key TEXT UNIQUE,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    -- Quem cadastrou (time do jogador, criado no convite de amistoso); NULL = base/admin.
+    created_by INTEGER REFERENCES players(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -606,6 +608,12 @@ CREATE TABLE IF NOT EXISTS friendly_matches (
     -- Ranking/XP (ranked, decidido na confirmação). Sem ele, conta só no card
     -- "Amistosos" do perfil (stats.py).
     ranked_requested INTEGER NOT NULL DEFAULT 1,
+    -- "Transmissão com o YouTube" (só quem convida no Rank E): as partidas ligadas ao
+    -- amistoso enquanto ele está aceito vão para o broadcaster (broadcaster.queue_matches).
+    youtube INTEGER NOT NULL DEFAULT 0,
+    -- O time que cada um vinculou (opcional, Rank E): aparece no card e no Ao vivo.
+    home_team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+    away_team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
     CHECK (home_id != away_id)
 );
 CREATE INDEX IF NOT EXISTS friendly_matches_home_idx ON friendly_matches(home_id, status);
@@ -701,6 +709,12 @@ def ensure_live_columns(database):
         # Os de antes da opção: rankeado = o que já valeu; os em aberto e os que
         # não valeram ficam sem (quem quiser que valha marca no próximo convite).
         database.execute("UPDATE friendly_matches SET ranked_requested = ranked")
+    if columns and "youtube" not in columns:
+        database.execute("ALTER TABLE friendly_matches ADD COLUMN youtube INTEGER NOT NULL DEFAULT 0")
+    for column in ("home_team_id", "away_team_id"):
+        if columns and column not in columns:
+            database.execute(f"ALTER TABLE friendly_matches ADD COLUMN {column} INTEGER "
+                             "REFERENCES teams(id) ON DELETE SET NULL")
     columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_matches)")}
     if columns and "quitter_id" not in columns:
         database.execute("ALTER TABLE tournament_matches ADD COLUMN quitter_id INTEGER "
@@ -740,6 +754,9 @@ def ensure_tournament_columns(database):
         database.execute("ALTER TABLE tournaments ADD COLUMN friends_only INTEGER NOT NULL DEFAULT 0")
     if "scorer_prize" not in columns:
         database.execute("ALTER TABLE tournaments ADD COLUMN scorer_prize INTEGER NOT NULL DEFAULT 0")
+    team_columns = {column["name"] for column in database.execute("PRAGMA table_info(teams)")}
+    if team_columns and "created_by" not in team_columns:
+        database.execute("ALTER TABLE teams ADD COLUMN created_by INTEGER REFERENCES players(id) ON DELETE SET NULL")
     match_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_matches)")}
     if match_columns and "bonus_cents" not in match_columns:
         database.execute("ALTER TABLE tournament_matches ADD COLUMN bonus_cents INTEGER NOT NULL DEFAULT 0")
@@ -1075,7 +1092,7 @@ CREATE TABLE IF NOT EXISTS broadcast_agents (
 CREATE TABLE IF NOT EXISTS broadcasts (
     id INTEGER PRIMARY KEY,
     live_match_id INTEGER NOT NULL UNIQUE REFERENCES live_matches(id) ON DELETE CASCADE,
-    reason TEXT NOT NULL CHECK (reason IN ('campeonato', 'admin')),
+    reason TEXT NOT NULL CHECK (reason IN ('campeonato', 'admin', 'amistoso')),
     -- 1 = reprise: a partida já encerrada, do replay do Stream ao vivo (o administrador
     -- pediu "Transmitir" num card encerrado).
     replay INTEGER NOT NULL DEFAULT 0,
@@ -1096,6 +1113,41 @@ CREATE TABLE IF NOT EXISTS broadcasts (
 );
 CREATE INDEX IF NOT EXISTS broadcasts_status_idx ON broadcasts(status, agent_id);
 """
+
+
+def allow_broadcast_reasons(database):
+    """Bancos de antes do amistoso com "Transmissão com o YouTube" têm o CHECK de
+    broadcasts.reason sem 'amistoso': a tabela é refeita (mesmos ids e colunas) com a
+    definição do BROADCAST_DDL, como em allow_tournament_formats. Nenhuma tabela aponta
+    para broadcasts."""
+    row = database.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'broadcasts'").fetchone()
+    if row is None or "'amistoso'" in row["sql"]:
+        return
+    start = BROADCAST_DDL.index("CREATE TABLE IF NOT EXISTS broadcasts (")
+    ddl = BROADCAST_DDL[start:BROADCAST_DDL.index(");", start) + 2]
+    ddl = ddl.replace("CREATE TABLE IF NOT EXISTS broadcasts (", "CREATE TABLE broadcasts_new (")
+    database.commit()
+    database.execute("PRAGMA foreign_keys = OFF")
+    try:
+        database.executescript("DROP TABLE IF EXISTS broadcasts_new;\n" + ddl)
+        new_columns = {c["name"] for c in database.execute("PRAGMA table_info(broadcasts_new)")}
+        columns = ", ".join(c["name"] for c in database.execute("PRAGMA table_info(broadcasts)")
+                            if c["name"] in new_columns)
+        database.executescript(f"""
+            BEGIN;
+            INSERT INTO broadcasts_new ({columns}) SELECT {columns} FROM broadcasts;
+            DROP TABLE broadcasts;
+            ALTER TABLE broadcasts_new RENAME TO broadcasts;
+            COMMIT;
+        """)
+    except Exception:
+        database.rollback()  # a tabela antiga fica como estava
+        raise
+    finally:
+        database.execute("PRAGMA foreign_keys = ON")
+    broken = database.execute("PRAGMA foreign_key_check(broadcasts)").fetchall()
+    if broken:
+        raise RuntimeError(f"broadcasts: {len(broken)} referência(s) quebrada(s) depois de refazer a tabela")
 
 
 SITE_SETTINGS_DDL = """
@@ -1244,6 +1296,8 @@ def migrate_db():
     database.executescript(BROADCAST_DDL)
     if "replay" not in {column["name"] for column in database.execute("PRAGMA table_info(broadcasts)")}:
         database.execute("ALTER TABLE broadcasts ADD COLUMN replay INTEGER NOT NULL DEFAULT 0")
+    allow_broadcast_reasons(database)
+    database.executescript(BROADCAST_DDL)  # o índice da tabela refeita
     # Jogos dos amistosos com placar lido do jogo de antes da tabela friendly_games.
     from .live import backfill_friendly_games
     backfill_friendly_games(database)

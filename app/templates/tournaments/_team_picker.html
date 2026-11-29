@@ -1,0 +1,43 @@
+{# O time do amistoso (Rank E - friendly.team_choice): autocomplete só com o nome e o
+   escudo, no padrão do user_picker (static/js/user-picker.js, strict + data-optional:
+   vazio vale, texto solto não). teams = friendly_team_options(). O id vai no campo
+   escondido `name`. "Cadastrar meu time" abre a janela team_create_dialog (uma por
+   página), e o time novo entra na lista já escolhido (static/js/team-picker.js). #}
+{% macro team_picker(teams, name='time', field_id='time-busca', label='Seu time (opcional)', hint='') -%}
+<div class="user-picker team-picker" data-user-picker="strict" data-optional data-invalid="Escolha um time da lista ou cadastre o seu.">
+  <label for="{{ field_id }}">{{ label }}</label>
+  <input type="hidden" name="{{ name }}" value="" data-user-id>
+  <div class="team-picker-row">
+    <input type="search" id="{{ field_id }}" role="combobox" aria-autocomplete="list" aria-expanded="false"
+           aria-controls="{{ field_id }}-lista" autocomplete="off" spellcheck="false" maxlength="60"
+           placeholder="Digite o nome do time...">
+    <button type="button" class="secondary" data-team-create="{{ field_id }}" aria-haspopup="dialog">Cadastrar meu time</button>
+  </div>
+  <ul class="user-options" id="{{ field_id }}-lista" role="listbox" aria-label="Times" hidden>
+    {% for t in teams %}
+    <li role="option" id="{{ field_id }}-op-{{ t.id }}" aria-selected="false" data-id="{{ t.id }}" data-nick="{{ t.name }}" data-order="{{ loop.index0 }}"><img class="crest" src="{{ t.image }}" alt="" loading="lazy"><span class="user-option-name">{{ t.name }}</span></li>
+    {% endfor %}
+    <li class="user-options-empty muted" hidden>Nenhum time com esse nome: cadastre o seu em "Cadastrar meu time".</li>
+  </ul>
+  {% if hint %}<small class="muted">{{ hint }}</small>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro team_create_dialog() -%}
+<dialog class="form-dialog team-create" id="team-create" aria-labelledby="team-create-title">
+  <form class="form-dialog-body" method="post" action="{{ url_for('tournaments.friendly_team_new') }}" enctype="multipart/form-data" data-team-create-form>
+    <h2 id="team-create-title">Cadastrar meu time</h2>
+    <p class="muted">O time fica na lista para você e os outros jogadores escolherem nos amistosos. A administração do WE Camp pode corrigir o nome e o escudo, ou excluir o time.</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Nome do time<input name="name" maxlength="60" minlength="2" required placeholder="Ex.: Tieres FC"></label>
+    <div class="team-create-logo">
+      <img class="crest crest-xl" id="team-create-preview" alt="" hidden>
+      <label>Escudo<input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required data-crop="96x96" data-crop-shape="square" data-preview="team-create-preview"></label>
+    </div>
+    <small class="muted">PNG, JPG ou WebP. Ao escolher, você ajusta o recorte: o escudo fica com 96 × 96 px, o tamanho dos escudos da lista. De preferência com fundo transparente.</small>
+    <p class="notice error" data-team-create-error hidden></p>
+    <div class="card-actions dialog-actions"><button type="button" class="secondary" data-team-create-cancel>Cancelar</button><button>Cadastrar time</button></div>
+  </form>
+</dialog>
+<script src="{{ url_for('static', filename='js/team-picker.js', v='20261129a') }}" defer></script>
+{%- endmacro %}

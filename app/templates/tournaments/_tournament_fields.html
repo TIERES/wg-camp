@@ -255,11 +255,15 @@
       </label>
     </div>
   </div>
-  <label class="check"><input type="checkbox" name="scorer_prize"{{ fa() }} {% if form.get('scorer_prize') %}checked{% endif %}> <span><strong>Premiação para artilheiro e assistência</strong> {{ info_button('ajuda-artilheiro', 'Sobre a Premiação para artilheiro e assistência') }}</span></label>
+  {# Só com time fixo: no "um time diferente a cada rodada" fica desligada e desmarcada (o script do modo dos times). #}
+  {% set no_scorer_prize = form.get('team_mode', 'free') == 'round' %}
+  <label class="check"><input type="checkbox" name="scorer_prize" id="scorer-prize"{{ fa() }} {% if form.get('scorer_prize') and not no_scorer_prize %}checked{% endif %}{% if no_scorer_prize %} disabled{% endif %}> <span><strong>Premiação para artilheiro e assistência</strong> {{ info_button('ajuda-artilheiro', 'Sobre a Premiação para artilheiro e assistência') }}
+    <small class="muted" id="scorer-prize-note"{% if not no_scorer_prize %} hidden{% endif %}>Só para campeonatos em que cada jogador fica com um time (não vale no "um time diferente a cada rodada").</small></span></label>
   {% call info_dialog('ajuda-artilheiro', 'Premiação para artilheiro e assistência') %}
     <p>O W$ de cada jogo não vai para os jogadores: o da vitória e o do empate (pagos pelo WE Camp) e o débito da derrota (tirado de quem perde, só até zerar o saldo) viram o bônus do campeonato.</p>
     <p>No fim, metade do bônus vai para o artilheiro e metade para o líder de assistências. Empatados dividem a parte em valores iguais; a sobra da divisão fica com quem foi mais longe no campeonato (as regras de desempate).</p>
     <p>Valem só os gols lidos do jogo pelo RetroArch TIERES, nas partidas com os dois jogadores logados no Kaillera com a conta do WE Camp. Quem joga sem eles fica fora da disputa: todos devem jogar logados.</p>
+    <p>Só vale nos campeonatos em que cada jogador fica com um time (Livre, Lista ou Sorteio). No "um time diferente a cada rodada" a opção fica desligada.</p>
   {% endcall %}
   {% call info_dialog('ajuda-premio', 'Inscrição e prêmio') %}
     <p>Todo o valor das inscrições vira o prêmio, dividido entre os 3 primeiros. Sem inscrição (W$ 0,00), não há prêmio para dividir.</p>

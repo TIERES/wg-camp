@@ -9,7 +9,8 @@
 // final, em WebP (que mantém a transparência; sem suporte, PNG), no lugar do arquivo escolhido;
 // data-preview mostra o resultado num <img> e data-hide esconde o que estava no lugar (a inicial
 // do nome). "Cancelar" (ou fechar a janela) volta ao que estava antes. Se algo falhar, vai o
-// arquivo original. data-crop-max: bytes no máximo (padrão 1,9 MB).
+// arquivo original. data-crop-max: bytes no máximo (padrão 1,9 MB). data-crop-shape="square": quadro
+// quadrado sem o círculo da foto do perfil (escudo do time, 96 x 96 como os da base).
 (function () {
   var counter = 0;
 
@@ -24,7 +25,7 @@
       '<div class="form-dialog-body">' +
       '<h2 id="' + id + '-title">Ajustar a imagem</h2>' +
       '<p class="muted crop-hint">Arraste a imagem para escolher o que fica dentro do quadro. Use o zoom para aproximar.</p>' +
-      '<div class="crop-frame' + (W === H ? ' round' : '') + '" tabindex="0" aria-label="Recorte da imagem: arraste ou use as setas para mover, + e - para o zoom"><img alt=""></div>' +
+      '<div class="crop-frame' + (W === H && input.dataset.cropShape !== 'square' ? ' round' : '') + '" tabindex="0" aria-label="Recorte da imagem: arraste ou use as setas para mover, + e - para o zoom"><img alt=""></div>' +
       '<label class="crop-zoom"><span>Zoom</span><input type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom"></label>' +
       '<p class="muted crop-size">Tamanho final: ' + W + ' × ' + H + ' px</p>' +
       '<div class="card-actions dialog-actions"><button type="button" class="secondary" data-crop-cancel>Cancelar</button>' +

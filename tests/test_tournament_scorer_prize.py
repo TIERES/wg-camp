@@ -251,6 +251,16 @@ class ScorerPrizeFormTest(unittest.TestCase):
     def test_default_off(self):
         self.assertEqual(self.create()["scorer_prize"], 0)
 
+    def test_off_with_a_different_team_each_round(self):
+        """Só com time fixo: no "um time diferente a cada rodada" a opção é desligada
+        (o servidor ignora a caixa) e a página já a mostra travada."""
+        t = self.create(scorer_prize="on", team_mode="round")
+        self.assertEqual((t["team_mode"], t["scorer_prize"]), ("round", 0))
+        page = self.client(self.players[0]).get(f"/torneios/{t['slug']}/gerenciar").get_data(as_text=True)
+        box = page.split('name="scorer_prize"')[1].split(">")[0]
+        self.assertIn("disabled", box)
+        self.assertNotIn("checked", box)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -634,6 +634,16 @@ def _entry_team(db, match, nick):
     return row["team_name"], team
 
 
+def _friendly_team(db, match, nick):
+    """Time vinculado ao amistoso por quem controla um lado (friendly.team_choice):
+    (nome, linha de teams) ou (None, None)."""
+    row = db.execute(
+        "SELECT t.* FROM friendly_matches f JOIN players p ON p.username = ? COLLATE NOCASE "
+        "JOIN teams t ON t.id = CASE WHEN p.id = f.home_id THEN f.home_team_id "
+        "WHEN p.id = f.away_id THEN f.away_team_id END WHERE f.id = ?", (nick, match["friendly_id"])).fetchone()
+    return (row["name"], row) if row else (None, None)
+
+
 def learn_slots(db, live_id):
     """Jogo de campeonato: o time inscrito de quem controla cada lado ensina o
     nome do slot desta ISO, e o campeonato ensina o jogo base e o campeonato
@@ -684,14 +694,17 @@ def reap(db):
 
 
 def _team_view(db, match, side, team_state, nicks):
-    """Time de um lado: o da inscrição (jogo de campeonato), o cadastrado para
-    o slot desta ISO ou o nome da tela de seleção de times (estado v2, ou o
-    último visto deste slot); sem nenhum, "Não identificado"."""
+    """Time de um lado: o da inscrição (jogo de campeonato), o vinculado ao
+    amistoso (Rank E - não ensina o slot), o cadastrado para o slot desta ISO
+    ou o nome da tela de seleção de times (estado v2, ou o último visto deste
+    slot); sem nenhum, "Não identificado"."""
     from .tournaments import team_image
     slot = team_state.get("id")
     name, team = (None, None)
     if match["tournament_match_id"] and len(nicks) == 1:
         name, team = _entry_team(db, match, nicks[0])
+    elif "friendly_id" in match.keys() and match["friendly_id"] and len(nicks) == 1:
+        name, team = _friendly_team(db, match, nicks[0])
     if not name:
         row = db.execute("SELECT s.*, t.name AS team_name FROM iso_team_slots s LEFT JOIN teams t ON t.id = s.team_id "
                          "WHERE s.content_id = ? AND s.slot = ?", (match["content_id"], slot)).fetchone()
