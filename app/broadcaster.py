@@ -595,5 +595,25 @@ def admin_page():
                    "when": format_local(row["created_at"], "%d/%m/%Y %H:%M"),
                    "status": STATUS_LABELS[row["status"]],
                    "reason": REASON_LABELS[row["reason"]] + (" (reprise)" if row["replay"] else "")} for row in rows]
+    from . import broadcaster_package
     return render_template("admin/broadcaster.html", agents=_agent_views(db), broadcasts=broadcasts,
-                           settings=settings(), privacy_options=PRIVACY, format_local=format_local)
+                           settings=settings(), privacy_options=PRIVACY, format_local=format_local,
+                           package=broadcaster_package.info())
+
+
+@bp.post("/admin/transmissoes/pacote")
+@login_required
+def package_upload():
+    """Envia o pacote do broadcaster (zip) para o archive.org - app/broadcaster_package.py."""
+    from . import broadcaster_package
+    validate_csrf()
+    ok, message = broadcaster_package.start_upload(request.files.get("pacote"), request.form.get("versao"))
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("broadcaster.admin_page"))
+
+
+@bp.get("/admin/transmissoes/pacote/status")
+@login_required
+def package_status():
+    from . import broadcaster_package
+    return jsonify(broadcaster_package.status())

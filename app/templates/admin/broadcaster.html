@@ -27,6 +27,27 @@
   <small class="muted">Com o nome de um broadcaster já cadastrado, gera um token novo (o antigo deixa de valer).</small>
 </form>
 
+<h3>Pacote do broadcaster</h3>
+<p class="muted">O zip com tudo que o PC do broadcaster precisa (RetroArch em modo broadcaster, DLL do Kaillera, core, FFmpeg, agente e vídeos). Para gerar uma versão nova, rode o <code>tools\broadcaster\atualizar-pacote.ps1</code> do kaillera-client (branch feature/wecamp-broadcaster): ele baixa a última versão, troca os arquivos compilados e cria o <code>WE-Camp-Broadcaster-&lt;versão&gt;.zip</code>. Enviado aqui, ele vai para o archive.org com o nome da versão e também substitui o <code>broadcaster.zip</code> (a última versão).</p>
+<p class="inline-form">
+  {% if package.version %}<span>Última versão: <strong>{{ package.version }}</strong> · enviada em {{ format_local(package.at, '%d/%m/%Y %H:%M') }}{% if package.size_mb %} · {{ package.size_mb }} MB{% endif %}</span>
+  <a class="button" href="{{ package.url }}">Baixar a última versão</a>
+  {% else %}<span>Última versão: <strong>broadcaster.zip</strong> (enviada direto no archive.org)</span>
+  <a class="button" href="{{ package.latest_url }}">Baixar a última versão</a>{% endif %}
+  <a href="{{ package.folder_url }}" target="_blank" rel="noopener">Todas as versões</a>
+</p>
+{% if package.busy %}<div class="archive-progress" data-archive-status="{{ url_for('broadcaster.package_status') }}" data-done-text="Pacote do broadcaster enviado para o archive.org!"></div>
+{% else %}
+{% if package.upload.state == 'error' %}<p class="error"><small>Último envio ({{ package.upload.version }}): {{ package.upload.error }}</small></p>{% endif %}
+<form method="post" action="{{ url_for('broadcaster.package_upload') }}" enctype="multipart/form-data" class="inline-form" data-upload="{{ config.MAX_CONTENT_LENGTH }}" data-upload-label="o pacote">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Zip do pacote<input type="file" name="pacote" accept=".zip" required></label>
+  <label>Versão<input name="versao" maxlength="40" size="12" placeholder="do nome do zip"></label>
+  {% if package.configured %}<button>Enviar para o archive.org</button>{% else %}<button disabled title="Configure ARENA17_IA_ACCESS_KEY / ARENA17_IA_SECRET_KEY no servidor">Enviar para o archive.org (não configurado)</button>{% endif %}
+  <div class="upload-progress" hidden><progress max="100" value="0"></progress><span>Enviando o pacote... 0%</span></div>
+</form>
+{% endif %}
+
 <h2>Ajustes</h2>
 <form method="post" class="inline-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="ajustes">
@@ -55,4 +76,6 @@
   </tbody>
 </table></div>
 {% else %}<p>Nenhuma transmissão ainda.</p>{% endif %}
+<script src="{{ url_for('static', filename='js/upload-progress.js') }}"></script>
+<script src="{{ url_for('static', filename='js/archive-progress.js') }}"></script>
 {% endblock %}
