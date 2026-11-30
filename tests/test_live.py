@@ -1553,6 +1553,141 @@ class LiveMatchesTest(unittest.TestCase):
                        ((datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat(), kickoff))
             db.commit()
 
+    def tiebreak_friendly(self, tiebreak=2):
+        """Amistoso aceito com placar agregado e regra do desempate: TIERES (1P, LOCAL) x ANDERSHOW."""
+        with self.app.app_context():
+            db = get_db()
+            fid = db.execute("INSERT INTO friendly_matches (home_id, away_id, status, aggregate, tiebreak, created_at, "
+                             "updated_at) VALUES (?, ?, 'accepted', 1, ?, ?, ?)",
+                             (self.tieres, self.anders, tiebreak, now(), now())).lastrowid
+            db.commit()
+        return fid
+
+    def play_with(self, kickoff, goals, settings=0, mode=None, pens=None, scorers=None, period=1):
+        """Uma partida inteira dos dois PCs com as opções do jogo (fork novo), terminada
+        há 2 minutos; devolve a resposta ao estado final (o aviso na tela, notice1...)."""
+        extra = {"settings": settings, **({"mode": mode} if mode else {})}
+        self.post(dict_state(state(kickoff=kickoff, goals=goals, scorers=scorers), **extra))
+        reply = self.post(dict_state(state(kickoff=kickoff, goals=goals, period=period, clock=0, final=True,
+                                           frame=kickoff + 89000, pens=pens, scorers=scorers), **extra))
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_matches SET finished_at = ? WHERE kickoff_frame = ? AND finished_at IS NOT NULL",
+                       ((datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat(), kickoff))
+            db.commit()
+        return reply.get_data(as_text=True)
+
+    def new_session(self):
+        """A sessão anterior acabou há tempo: a próxima só fecha com um end_session novo."""
+        with self.app.app_context():
+            get_db().execute("UPDATE live_sessions SET ended_at = '2000-01-01T00:00:00+00:00'")
+            get_db().commit()
+
+    def test_friendly_tiebreak_needs_a_winner(self):
+        """Placar agregado com regra do desempate (2: nova partida com pênaltis): a soma
+        empatada não fecha o amistoso; o próximo jogo é o desempate, conferido como no
+        mata-mata; os pênaltis dele decidem a soma que continua empatada."""
+        fid = self.tiebreak_friendly(2)
+        reply = self.play_with(1000, (1, 1))
+        self.assertIn("notice1=Amistoso empatado no agregado (1 x 1).\n"
+                      "notice2=Pela regra do amistoso, voltem ao menu e iniciem uma nova partida com:\n"
+                      "notice3=Prorrogacao OFF, Gol de ouro OFF, Penaltis ON.\n", reply)
+        self.assertIn("Empate no agregado (1 x 1): decisão por nova partida com pênaltis - no jogo: Prorrogação OFF, "
+                      "Gol de ouro OFF, Pênaltis ON.", self.cards())
+        self.end_session()
+        self.cards()
+        row = self.rows("SELECT * FROM friendly_matches WHERE id = ?", fid)[0]
+        self.assertEqual((row["status"], row["home_goals"]), ("accepted", None))  # esperando o desempate
+        self.assertEqual(self.rows("SELECT game_report FROM live_matches")[0]["game_report"],
+                         "empate no agregado: esperando o jogo de desempate")
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess["player_id"] = self.tieres
+        page = client.get("/torneios/amistosos/%d" % fid).get_data(as_text=True)
+        self.assertIn("Desempate: nova partida com pênaltis", page)
+        self.assertIn("Empate no agregado (1 x 1): decisão por nova partida com pênaltis", page)
+        # Outra sessão: o desempate jogado sem os pênaltis não vale; o certo, empatado, vai aos pênaltis.
+        self.new_session()
+        reply = self.play_with(40000, (2, 0))
+        self.assertIn("notice1=Este desempate NAO valeu: foi jogado de outro jeito.\n", reply)
+        reply = self.play_with(80000, (1, 1), settings=4, pens=(4, 3), period=4)
+        self.assertNotIn("notice", reply)
+        self.assertIn("Amistoso · Desempate", self.cards())
+        self.end_session()
+        self.cards()
+        row = self.rows("SELECT * FROM friendly_matches WHERE id = ?", fid)[0]
+        self.assertEqual((row["status"], row["home_goals"], row["away_goals"], row["home_pens"], row["away_pens"]),
+                         ("reported", 2, 2, 4, 3))
+        games = self.rows("SELECT * FROM friendly_games WHERE friendly_id = ? ORDER BY number", fid)
+        self.assertEqual([(g["number"], g["home_goals"], g["away_goals"], g["home_pens"], g["decider"]) for g in games],
+                         [(1, 1, 1, None, None), (3, 1, 1, 4, "match")])
+        notes = [r["game_report"] for r in self.rows("SELECT game_report FROM live_matches ORDER BY id")]
+        self.assertTrue(notes[1].startswith("Não valeu para o desempate: jogado com Prorrogação OFF, Gol de ouro OFF, "
+                                            "Pênaltis OFF"), notes)
+        page = client.get("/torneios/amistosos/%d" % fid).get_data(as_text=True)
+        self.assertIn("(pên. 4 x 3)", page)
+        self.assertIn('class="fg-decider"', page)
+        self.assertEqual(page.count('class="fg-row not-summed'), 1)
+
+    def test_friendly_tiebreak_counts_only_ninety_minutes_and_penalty_mode(self):
+        """Regra 1 (pênaltis direto): fora do desempate só os 90 minutos valem e o modo
+        Pênaltis não vale; com a soma empatada, a partida no modo Pênaltis decide (fora do XP)."""
+        fid = self.tiebreak_friendly(1)
+        # O 1º jogo foi à prorrogação: o gol dela (minuto 104) não vale - 1 x 1 na soma.
+        scorers = ([["S.Vryzas", 17, ""], ["S.Vryzas", 104, ""]], [["J.Leko", 20, ""]])
+        reply = self.play_with(1000, (2, 1), settings=5, scorers=scorers, period=3)
+        self.assertIn("notice1=Amistoso empatado no agregado (1 x 1) - so valem os 90 minutos.\n"
+                      "notice2=Pela regra do amistoso, voltem ao menu e iniciem a disputa de penaltis:\n", reply)
+        reply = self.play_with(40000, (0, 0), mode="pk", pens=(5, 4), period=4)
+        self.assertEqual(self.rows("SELECT friendly_id FROM live_matches ORDER BY id")[1]["friendly_id"], fid)
+        self.assertNotIn("notice", reply)
+        self.end_session()
+        self.cards()
+        row = self.rows("SELECT * FROM friendly_matches WHERE id = ?", fid)[0]
+        self.assertEqual((row["status"], row["home_goals"], row["away_goals"], row["home_pens"], row["away_pens"]),
+                         ("reported", 1, 1, 5, 4))
+        games = self.rows("SELECT * FROM friendly_games WHERE friendly_id = ? ORDER BY number", fid)
+        self.assertEqual([(g["home_goals"], g["away_goals"], g["decider"]) for g in games], [(1, 1, None), (0, 0, "pk")])
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE friendly_matches SET status = 'confirmed', ranked = 1, confirmed_at = ? WHERE id = ?",
+                       (now(), fid))
+            from app.tournament.xp import FRIENDLY_RESULTS
+            keys = [r["match_key"] for r in db.execute(FRIENDLY_RESULTS)]
+        self.assertEqual(keys, ["a%d-1" % fid])  # o desempate no modo Pênaltis fica fora do XP
+
+    def test_friendly_penalty_mode_outside_the_decider_does_not_count(self):
+        fid = self.tiebreak_friendly(1)
+        reply = self.play_with(1000, (0, 0), mode="pk", pens=(5, 4), period=4)  # sem empate antes: não é desempate
+        self.assertIn("notice1=Esta partida no modo Penaltis NAO valeu: ele so vale para o desempate.\n", reply)
+        self.play_with(40000, (2, 1))
+        self.end_session()
+        self.cards()
+        row = self.rows("SELECT * FROM friendly_matches WHERE id = ?", fid)[0]
+        self.assertEqual((row["status"], row["home_goals"], row["away_goals"], row["home_pens"]), ("reported", 2, 1, None))
+
+    def test_friendly_tiebreak_choice_on_the_invite(self):
+        from app.tournament import friendly
+        from app.tournament.store import TournamentError
+        from unittest import mock
+        with self.app.app_context():
+            db = get_db()
+            with mock.patch("app.tournament.friendly.are_friends", return_value=True):
+                plain = friendly.invite(db, self.tieres, self.anders)
+                db.execute("UPDATE friendly_matches SET status = 'cancelled' WHERE id = ?", (plain,))
+                summed = friendly.invite(db, self.tieres, self.anders, aggregate=True)
+                db.execute("UPDATE friendly_matches SET status = 'cancelled' WHERE id = ?", (summed,))
+                chosen = friendly.invite(db, self.tieres, self.anders, aggregate=True, tiebreak="5")
+                with self.assertRaises(TournamentError):
+                    friendly.invite(db, self.tieres, self.anders, aggregate=True, tiebreak="9")
+            rows = {r["id"]: r["tiebreak"] for r in db.execute("SELECT id, tiebreak FROM friendly_matches")}
+            self.assertEqual((rows[plain], rows[summed], rows[chosen]), (None, 2, 5))
+            # Placar informado à mão empatado: não fecha o amistoso com regra do desempate.
+            db.execute("UPDATE friendly_matches SET status = 'accepted' WHERE id = ?", (chosen,))
+            with self.assertRaises(TournamentError):
+                friendly.report(db, chosen, self.tieres, 1, 1)
+            friendly.report(db, chosen, self.tieres, 2, 1)
+
     def test_friendly_sums_the_games_of_the_session(self):
         t, group, entries = self.make_league()  # há jogo de campeonato em aberto entre os dois
         with self.app.app_context():

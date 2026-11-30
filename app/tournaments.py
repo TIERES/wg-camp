@@ -157,6 +157,29 @@ def history_url(row):
 
 
 @bp.app_template_global()
+def friendly_tiebreak(row):
+    """A regra do desempate do amistoso (formats.TIEBREAKS), ou None sem ela."""
+    return friendly.tiebreak_choice(row)
+
+
+@bp.app_template_global()
+def friendly_tie_notice(row, total):
+    """O amistoso aceito com a soma (`total`, de live.friendly_games) empatada
+    esperando o desempate: o aviso de como fica a decisão, ou None."""
+    from . import live
+    choice = friendly.tiebreak_choice(row)
+    if not choice or row["status"] != "accepted" or not total or total[0] != total[1]:
+        return None
+    games = live._friendly_pending_games(get_db(), row["id"])
+    if not games or any(g["status"] == "live" for g in games):
+        return None
+    nicks = (row["home_name"], row["away_name"])
+    scores, _ = live._friendly_game_scores(get_db(), nicks, games)
+    plan = live._friendly_plan(games, scores, nicks, choice)
+    return None if plan["decided"] or not plan["played"] else live.friendly_tie_notice(choice, plan["total"])
+
+
+@bp.app_template_global()
 def friendly_deadline(row):
     """Até quando o placar de amistoso lido do jogo espera os jogadores."""
     return friendly.deadline(get_db(), row)
@@ -746,6 +769,7 @@ def friendlies():  # noqa: C901 - a lista, os filtros e as partidas de cada amis
     ranked_ids = [p["id"] for p in my_friends if peaks.get(p["id"], 0) >= friendly.MIN_XP] if me_unlocked else []
     return render_template("tournaments/friendlies.html", pending=pending, respond=respond, friendly_games=games,
                            free_waiting=free.waiting_for(db, me), me_unlocked=me_unlocked, ranked_ids=ranked_ids,
+                           tiebreaks=formats.TIEBREAKS, default_tiebreak=formats.DEFAULT_TIEBREAK,
                            open_total=len(open_all), open_filters=open_filters,
                            done=done[:FRIENDLIES_HISTORY_LIMIT], done_total=len(done), has_history=bool(history),
                            filters=filters,
@@ -773,7 +797,8 @@ def friendly_new():
                                       request.form.get("mensagem"), aggregate=request.form.get("agregado") == "1",
                                       ranked=request.form.get("rankeado") == "1",
                                       youtube=request.form.get("youtube") == "1",
-                                      team_id=request.form.get("time", type=int))
+                                      team_id=request.form.get("time", type=int),
+                                      tiebreak=request.form.get("desempate"))
         db.commit()
     except TournamentError as error:
         db.rollback()
@@ -787,6 +812,8 @@ def friendly_new():
                              "do amistoso." if row["iso_title"] else "")
                           + ("\nPlacar agregado: no fim, os gols de todos os jogos são somados." if row["aggregate"]
                              else "")
+                          + (f"\nRegra do desempate: {friendly.tiebreak_choice(row)['label']} - a soma empatada "
+                             "pede o jogo de desempate." if friendly.tiebreak_choice(row) else "")
                           + ("\nRankeado: vale para o Ranking e o XP." if row["ranked_requested"] else "")
                           + ("\nTransmissão com o YouTube: as partidas de vocês vão ao vivo no canal do WE Camp."
                              if row["youtube"] else "")
