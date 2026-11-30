@@ -1604,7 +1604,7 @@ class LiveMatchesTest(unittest.TestCase):
         with client.session_transaction() as sess:
             sess["player_id"] = self.tieres
         page = client.get("/torneios/amistosos/%d" % fid).get_data(as_text=True)
-        self.assertIn("Desempate: nova partida com pênaltis", page)
+        self.assertIn('title="Regra do desempate: Decisão por nova partida com pênaltis', page)
         self.assertIn("Empate no agregado (1 x 1): decisão por nova partida com pênaltis", page)
         # Outra sessão: o desempate jogado sem os pênaltis não vale; o certo, empatado, vai aos pênaltis.
         self.new_session()

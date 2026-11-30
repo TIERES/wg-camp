@@ -674,6 +674,8 @@ header nav { align-items:center }
 .friendly-tag { display:inline-block; margin-left:.45rem; padding:.05rem .45rem; border-radius:999px; border:1px solid #4b5563; color:#d1d5db; font-size:.66rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; vertical-align:middle }
 .friendly-aggregate,.friendly-rank-choice,.friendly-youtube-choice { cursor:pointer }
 .friendly-aggregate small,.friendly-rank-choice small,.friendly-youtube-choice small { display:block }
+.friendly-tag { white-space:nowrap }
+.friendly-title { flex-wrap:wrap; row-gap:.3rem }
 /* "Regra do desempate": só com o "Placar agregado" marcado no convite. */
 .friendly-tiebreak { display:none; max-width:32rem; margin:.2rem 0 .6rem 1.7rem }
 form:has(input[name=agregado]:checked) .friendly-tiebreak { display:block }
