@@ -2690,6 +2690,57 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertIn("<span>Croácia</span><small>ANDERSHOW</small>", games)
         self.assertIn("<span>Grécia</span><small>TIERES</small>", games)
 
+    def test_round_mode_scorers_by_we_camp_player(self):
+        """Um time diferente a cada rodada: artilharia e assistências por jogador do WE Camp
+        (como os pontos), com a bola que abre os jogadores do jogo/times com que fez os gols."""
+        t, group, (tieres, anders, third) = self.make_league()
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE tournaments SET team_mode = 'round' WHERE id = ?", (t,))
+            db.execute("UPDATE tournament_entries SET team_name = '', team_id = NULL")
+            db.commit()
+        self.post(state(goals=(1, 0), v=2))  # a tela de seleção: GRECIA x CROACIA
+        self.finish_live(goals=(2, 1))  # TIERES (Grécia) 2 x 1 ANDERSHOW (Croácia)
+        html = self.app.test_client().get("/torneios/liga-1?aba=artilharia").get_data(as_text=True)
+        scorers, assists = html.split("<h2>Assistências</h2>")
+        self.assertIn("<th>Times</th>", scorers)
+        self.assertIn("<strong>TIERES</strong>", scorers)  # o nick, não o jogador do jogo
+        self.assertIn("<strong>ANDERSHOW</strong>", scorers)
+        self.assertNotIn("<strong>S.Vryzas</strong><small>TIERES</small>", scorers)
+        self.assertIn("<strong>S.Vryzas</strong><small>2 a confirmar</small>", scorers)  # na janela
+        self.assertIn('data-dialog="artilharia-goals-1"', scorers)
+        self.assertIn('id="artilharia-goals-1"', scorers)
+        self.assertIn("Gols de TIERES: 2", scorers)
+        self.assertRegex(scorers, r"(?s)id=\"artilharia-goals-1\".*?<strong>S\.Vryzas</strong>.*?Grécia.*?<strong>2</strong>")
+        self.assertIn("Assistências de TIERES: 2", assists)
+        self.assertIn("Um time diferente a cada rodada", html)
+        # Sem o modo: como antes, por jogador do jogo e sem a bola.
+        with self.app.app_context():
+            get_db().execute("UPDATE tournaments SET team_mode = 'choose'")
+            get_db().commit()
+        html = self.app.test_client().get("/torneios/liga-1?aba=artilharia").get_data(as_text=True)
+        self.assertIn("<strong>S.Vryzas</strong><small>TIERES</small>", html)
+        self.assertNotIn("scorer-ball", html)
+
+    def test_leaderboard_by_owner_sums_game_players_and_teams(self):
+        from app import live
+        base = {"assist": "", "pen": False, "nick": "TIERES", "image": "/x.png", "entry_id": 1, "side": 0}
+        events = [dict(base, name="Ronaldo", team="Brasil", match_id=1),
+                  dict(base, name="Ronaldo", team="Brasil", match_id=1, assist="Rivaldo"),
+                  dict(base, name="Batistuta", team="Argentina", match_id=2, pending=True),
+                  dict(base, name="Ronaldo", team="Brasil", match_id=3),
+                  dict(base, name="Overmars", team="Holanda", match_id=4, entry_id=2, nick="RICARDO"),
+                  dict(base, name="Kluivert", team="Holanda", match_id=4, entry_id=None, nick="SEM_INSCRICAO")]
+        board = live.leaderboard(events, {1: "TIERES", 2: "Ricardo_Naka"})
+        self.assertEqual([(r["position"], r["name"], r["goals"], r["pending_goals"]) for r in board["scorers"]],
+                         [(1, "TIERES", 4, 1), (2, "Ricardo_Naka", 1, 0), (2, "SEM_INSCRICAO", 1, 0)])
+        top = board["scorers"][0]
+        self.assertEqual([(p["name"], p["team"], p["count"], p["pending"]) for p in top["parts"]],
+                         [("Ronaldo", "Brasil", 3, 0), ("Batistuta", "Argentina", 1, 1)])
+        self.assertEqual([team["name"] for team in top["teams"]], ["Brasil", "Argentina"])
+        self.assertEqual([(r["name"], r["assists"], r["parts"][0]["name"]) for r in board["assists"]],
+                         [("TIERES", 1, "Rivaldo")])
+
     # --- "Selecionar placar" (Gerenciar e página do jogo) ---------------------------------
 
     def free_league_game(self, goals=(2, 1)):
