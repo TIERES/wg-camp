@@ -71,11 +71,8 @@ class TournamentStoreTest(unittest.TestCase):
                 return stage
             match = pending[0]
             hg, ag = (1, 1) if draws else (self.rng.randint(0, 3), self.rng.randint(0, 3))
-            try:
-                store.record_result(self.db, self.t(tid), match["id"], hg, ag)
-            except TournamentError:
-                self.db.rollback()
-                store.record_result(self.db, self.t(tid), match["id"], hg, ag, 4, 3)
+            # Os pênaltis só ficam no jogo de desempate empatado (store.record_result).
+            store.record_result(self.db, self.t(tid), match["id"], hg, ag, 4, 3)
             self.db.commit()
 
     def finish(self, tid):
@@ -356,16 +353,105 @@ class TournamentStoreTest(unittest.TestCase):
             store.record_result(self.db, self.t(tid), semi[0]["id"], 3, 0)
         self.db.rollback()
 
-    def test_draw_without_pens_is_refused(self):
+    # --- Empate no confronto do mata-mata (ko_tiebreak) ------------------------
+
+    def matches(self, tid):
+        return self.db.execute("SELECT m.* FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
+                               "WHERE s.tournament_id = ? ORDER BY m.leg, m.id", (tid,)).fetchall()
+
+    def winner(self):
+        return self.db.execute("SELECT winner_entry_id FROM tournament_ties").fetchone()[0]
+
+    def test_tied_single_game_gets_a_decider_and_its_pens_decide(self):
+        """Padrão (2, nova partida com pênaltis): o jogo único empatado não usa os
+        pênaltis dele - nasce o desempate; empatado, os pênaltis dele decidem."""
         tid = self.tournament("knockout", 2, fee=0)
-        match = self.db.execute("SELECT * FROM tournament_matches").fetchone()
-        with self.assertRaises(TournamentError):
-            store.record_result(self.db, self.t(tid), match["id"], 1, 1)
-        self.db.rollback()
+        (match,) = self.matches(tid)
         store.record_result(self.db, self.t(tid), match["id"], 1, 1, 5, 4)
-        self.assertEqual(self.finish(tid)[0],
-                         self.db.execute("SELECT player_id FROM tournament_entries WHERE id = ?",
-                                         (match["home_entry_id"],)).fetchone()[0])
+        self.db.commit()
+        first, decider = self.matches(tid)
+        self.assertEqual((first["home_pens"], first["away_pens"]), (None, None))
+        self.assertEqual((decider["decider"], decider["leg"], decider["status"]), ("match", 2, "scheduled"))
+        self.assertIsNone(self.winner())
+        self.assertTrue(store.needs_pens(self.db, decider))
+        self.assertFalse(store.needs_pens(self.db, first))
+        with self.assertRaises(TournamentError):  # pênaltis empatados
+            store.record_result(self.db, self.t(tid), decider["id"], 0, 0, 3, 3)
+        self.db.rollback()
+        store.record_result(self.db, self.t(tid), decider["id"], 2, 2, 3, 4)
+        self.assertEqual(self.winner(), decider["away_entry_id"])
+        self.assertEqual(len(self.matches(tid)), 2)
+
+    def test_two_legs_tied_on_aggregate_and_a_correction_removes_the_decider(self):
+        tid = self.tournament("knockout", 2, fee=0, ko_legs=2, final_legs=2)
+        ida, volta = self.matches(tid)
+        store.record_result(self.db, self.t(tid), ida["id"], 2, 3)
+        store.record_result(self.db, self.t(tid), volta["id"], 2, 3)  # 5 x 5 no agregado (o mandante troca)
+        decider = self.matches(tid)[2]
+        self.assertEqual((decider["leg"], decider["home_entry_id"]), (3, volta["home_entry_id"]))
+        # O organizador corrige a volta: sem empate, o desempate sai.
+        store.record_result(self.db, self.t(tid), volta["id"], 4, 2)
+        self.assertEqual(len(self.matches(tid)), 2)
+        self.assertEqual(self.winner(), volta["home_entry_id"])
+        # De novo empatado e o desempate com resultado: a volta não muda mais sem apagá-lo.
+        store.record_result(self.db, self.t(tid), volta["id"], 2, 3)
+        decider = self.matches(tid)[2]
+        store.record_result(self.db, self.t(tid), decider["id"], 1, 0)
+        self.db.commit()
+        self.assertEqual(self.winner(), decider["home_entry_id"])
+        with self.assertRaises(TournamentError):
+            store.record_result(self.db, self.t(tid), volta["id"], 4, 2)
+        self.db.rollback()
+        store.clear_result(self.db, self.t(tid), decider["id"])
+        self.assertIsNone(self.winner())
+        store.clear_result(self.db, self.t(tid), volta["id"])  # sem a volta, sem desempate
+        self.assertEqual(len(self.matches(tid)), 2)
+
+    def test_penalties_only_decider_is_not_a_game(self):
+        """1 - pênaltis direto: o desempate do modo Pênaltis vale só os pênaltis,
+        fica 0 x 0 e não paga W$ (não é um jogo)."""
+        tid = self.tournament("knockout", 2, fee=0, ko_tiebreak=1)
+        (match,) = self.matches(tid)
+        store.record_result(self.db, self.t(tid), match["id"], 0, 0)
+        self.db.commit()
+        decider = self.matches(tid)[1]
+        self.assertEqual(decider["decider"], "pk")
+        with self.assertRaises(TournamentError):  # sem os pênaltis
+            store.record_result(self.db, self.t(tid), decider["id"], 0, 0)
+        self.db.rollback()
+        paid = self.db.execute("SELECT COUNT(*) FROM wallet_entries WHERE match_id IS NOT NULL").fetchone()[0]
+        store.record_result(self.db, self.t(tid), decider["id"], 2, 1, 5, 4)  # os gols não valem
+        decider = self.matches(tid)[1]
+        self.assertEqual((decider["home_goals"], decider["away_goals"], decider["home_pens"]), (0, 0, 5))
+        self.assertEqual(self.winner(), decider["home_entry_id"])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM wallet_entries WHERE match_id IS NOT NULL")
+                         .fetchone()[0], paid)
+
+    def test_without_pens_a_tied_decider_brings_another(self):
+        """4/5 - nova partida (com gol de ouro ou não): empatou de novo, outra partida."""
+        for choice in (4, 5):
+            tid = self.tournament("knockout", 2, fee=0, ko_tiebreak=choice)
+            (match,) = self.matches(tid)
+            store.record_result(self.db, self.t(tid), match["id"], 1, 1)
+            decider = self.matches(tid)[1]
+            self.assertFalse(store.needs_pens(self.db, decider))
+            store.record_result(self.db, self.t(tid), decider["id"], 2, 2, 4, 3)  # pênaltis não valem
+            second = self.matches(tid)[2]
+            self.assertEqual((second["decider"], second["leg"]), ("match", 3))
+            self.assertIsNone(self.winner())
+            store.record_result(self.db, self.t(tid), second["id"], 0, 1)
+            self.assertEqual(self.winner(), second["away_entry_id"])
+            self.db.execute("DELETE FROM tournaments")
+            self.db.commit()
+
+    def test_walkover_in_the_decider(self):
+        tid = self.tournament("knockout", 2, fee=0)
+        (match,) = self.matches(tid)
+        store.record_result(self.db, self.t(tid), match["id"], 1, 1)
+        decider = self.matches(tid)[1]
+        entry = self.db.execute("SELECT * FROM tournament_entries WHERE id = ?", (decider["home_entry_id"],)).fetchone()
+        store.withdraw_running(self.db, self.t(tid), entry, "Não vou poder jogar o desempate, desculpem.")
+        self.assertEqual(self.winner(), decider["away_entry_id"])
 
 
 if __name__ == "__main__":

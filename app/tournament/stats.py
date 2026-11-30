@@ -61,7 +61,7 @@ WITH friendly_results AS ({FRIENDLY_RESULTS}), sides AS (
     JOIN tournament_stages s ON s.id = m.stage_id
     JOIN tournament_entries me ON me.id = m.home_entry_id
     JOIN tournament_entries op ON op.id = m.away_entry_id
-    WHERE m.status = 'confirmed'
+    WHERE m.status = 'confirmed' AND m.decider IS NOT 'pk'
     UNION ALL
     SELECT m.id, s.tournament_id, s.name, m.round, m.leg, m.tie_id, COALESCE(m.confirmed_at, m.updated_at),
            me.player_id, op.player_id, me.id, op.id,
@@ -70,7 +70,7 @@ WITH friendly_results AS ({FRIENDLY_RESULTS}), sides AS (
     JOIN tournament_stages s ON s.id = m.stage_id
     JOIN tournament_entries me ON me.id = m.away_entry_id
     JOIN tournament_entries op ON op.id = m.home_entry_id
-    WHERE m.status = 'confirmed'
+    WHERE m.status = 'confirmed' AND m.decider IS NOT 'pk'
 ), results AS (
     SELECT sides.*, 't' AS kind, sides.match_id AS match_key, t.slug, t.name AS tournament_name, t.game_title_id,
            NULL AS game_number

@@ -43,7 +43,7 @@ SELECT 'a' || f.id || '-' || fg.number AS match_key, f.id AS friendly_id, fg.num
        f.home_id, f.away_id, fg.home_goals, fg.away_goals, fg.home_pens, fg.away_pens,
        CASE WHEN fg.quit = 1 THEN f.quitter_id END AS quitter_id, f.confirmed_at, f.game_title_id
 FROM friendly_matches f JOIN friendly_games fg ON fg.friendly_id = f.id
-WHERE f.status = 'confirmed' AND f.ranked = {ranked} AND f.game_report = 1
+WHERE f.status = 'confirmed' AND f.ranked = {ranked} AND f.game_report = 1 AND fg.decider IS NOT 'pk'
 UNION ALL
 SELECT 'a' || f.id, f.id, NULL, f.home_id, f.away_id, f.home_goals, f.away_goals, NULL, NULL,
        f.quitter_id, f.confirmed_at, f.game_title_id
@@ -77,7 +77,7 @@ SELECT id, home, away, home_goals, away_goals, quitter FROM (
     JOIN tournaments t ON t.id = s.tournament_id
     JOIN tournament_entries he ON he.id = m.home_entry_id
     JOIN tournament_entries ae ON ae.id = m.away_entry_id
-    WHERE m.status = 'confirmed' AND t.status != 'cancelled'
+    WHERE m.status = 'confirmed' AND t.status != 'cancelled' AND m.decider IS NOT 'pk'
     UNION ALL
     SELECT r.match_key, r.home_id, r.away_id, r.home_goals, r.away_goals, r.quitter_id, r.confirmed_at, 1,
            r.friendly_id, COALESCE(r.game_number, 0)

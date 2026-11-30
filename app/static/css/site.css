@@ -674,6 +674,15 @@ header nav { align-items:center }
 .friendly-tag { display:inline-block; margin-left:.45rem; padding:.05rem .45rem; border-radius:999px; border:1px solid #4b5563; color:#d1d5db; font-size:.66rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; vertical-align:middle }
 .friendly-aggregate,.friendly-rank-choice,.friendly-youtube-choice { cursor:pointer }
 .friendly-aggregate small,.friendly-rank-choice small,.friendly-youtube-choice small { display:block }
+.friendly-tag { white-space:nowrap }
+.friendly-title { flex-wrap:wrap; row-gap:.3rem }
+/* "Regra do desempate": só com o "Placar agregado" marcado no convite. */
+.friendly-tiebreak { display:none; max-width:32rem; margin:.2rem 0 .6rem 1.7rem }
+form:has(input[name=agregado]:checked) .friendly-tiebreak { display:block }
+.friendly-tiebreak select { display:block; width:100%; margin:.3rem 0 .2rem }
+.friendly-tiebreak small { display:block }
+.friendly-tie-notice { margin:.5rem 0 0; color:#fcd34d; font-size:.88rem }
+.fg-decider { display:block; color:#fcd34d; font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em }
 .friendly-games-note { margin:.3rem 0 0; font-size:.8rem }
 .friendly-games-table tr.not-summed td { opacity:.6 }
 .friendly-warn { color:#fca5a5 }
@@ -820,6 +829,9 @@ button.small,.button.small { padding:.4rem .7rem; font-size:.78rem }
 .live-goals { display:flex; align-items:center; gap:1.25rem; font-size:2.6rem; font-weight:600; line-height:1 } .live-x { font-size:1.4rem; color:#9ca3af }
 .live-mid { display:grid; justify-items:center; gap:.35rem }
 .live-tie { display:grid; justify-items:center; gap:.15rem; margin-top:-.35rem; color:#d1d5db; font-size:.9rem; text-align:center } .live-tie small { color:#fdba74 }
+/* Confronto empatado: como fica a decisão (store.tie_notice), no card, na página do jogo e embaixo do confronto na chave. */
+.live-tie-notice { color:#fcd34d; font-size:.82rem; max-width:34rem } .tie-notice { margin:.5rem auto; max-width:40rem; text-align:center }
+.decider-note { color:#fcd34d } .pk-goals small { margin-left:.2rem }
 .live-card.ended .live-goals { color:#d1d5db }
 /* Disputa de pênaltis (live/_card.html): o placar dela embaixo do de cada lado e uma bola por
    cobrança, 3 por linha, cada grupo centrado embaixo do número do seu lado. Verde a convertida,

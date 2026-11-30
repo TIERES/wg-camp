@@ -36,6 +36,8 @@ def log(db, match_id, action, entry=None, user_id=None, score=(None, None, None,
         "home_pens, away_pens, comment, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (match_id, action, entry["id"] if entry else None, entry["player_id"] if entry else None, user_id,
          *score, (comment or "").strip()[:500], now()))
+    # Mata-mata: o desempate do confronto empatado nasce já com o placar reportado (e sai se ele mudar).
+    store.sync_reported_tie(db, match_id)
 
 
 def history(db, match_id):

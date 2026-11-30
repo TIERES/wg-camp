@@ -408,6 +408,10 @@ CREATE TABLE IF NOT EXISTS tournament_matches (
     -- Campeonato com Premiação para artilheiro e assistência: o que este jogo pôs
     -- no bônus (store._pay_match) - o W$ de vitória/empate e o débito da derrota.
     bonus_cents INTEGER NOT NULL DEFAULT 0,
+    -- Jogo de desempate do confronto de mata-mata empatado (store._sync_deciders,
+    -- leg depois dos da ida/volta): 'pk' = só pênaltis (modo Pênaltis do jogo -
+    -- não conta como jogo no W$, XP e estatísticas), 'match' = nova partida. NULL = jogo normal.
+    decider TEXT,
     -- Campeonato com um time diferente a cada rodada (team_mode 'round'): o time que cada um usou
     -- neste jogo - lido do jogo pelo Ao vivo ou informado no reporte (store.set_match_teams).
     -- '' = ainda sem. Nos outros modos o time é o da inscrição.
@@ -614,6 +618,12 @@ CREATE TABLE IF NOT EXISTS friendly_matches (
     -- O time que cada um vinculou (opcional, Rank E): aparece no card e no Ao vivo.
     home_team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
     away_team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+    -- "Regra do desempate" (com "Placar agregado"; formats.TIEBREAKS, NULL = sem):
+    -- tem que haver um vencedor - a soma empatada pede o jogo de desempate
+    -- (live._friendly_plan), e os pênaltis dele ficam em home_pens/away_pens.
+    tiebreak INTEGER,
+    home_pens INTEGER,
+    away_pens INTEGER,
     CHECK (home_id != away_id)
 );
 CREATE INDEX IF NOT EXISTS friendly_matches_home_idx ON friendly_matches(home_id, status);
@@ -634,6 +644,9 @@ CREATE TABLE IF NOT EXISTS friendly_games (
     home_pens INTEGER,
     away_pens INTEGER,
     quit INTEGER NOT NULL DEFAULT 0,
+    -- O jogo de desempate do amistoso com regra do desempate: 'pk' (modo
+    -- Pênaltis - 0 x 0, fora do XP e do V/E/D) ou 'match'; NULL = jogo normal.
+    decider TEXT,
     PRIMARY KEY (friendly_id, number)
 );
 
@@ -715,6 +728,12 @@ def ensure_live_columns(database):
         if columns and column not in columns:
             database.execute(f"ALTER TABLE friendly_matches ADD COLUMN {column} INTEGER "
                              "REFERENCES teams(id) ON DELETE SET NULL")
+    for column in ("tiebreak", "home_pens", "away_pens"):
+        if columns and column not in columns:
+            database.execute(f"ALTER TABLE friendly_matches ADD COLUMN {column} INTEGER")
+    columns = {column["name"] for column in database.execute("PRAGMA table_info(friendly_games)")}
+    if columns and "decider" not in columns:
+        database.execute("ALTER TABLE friendly_games ADD COLUMN decider TEXT")
     columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_matches)")}
     if columns and "quitter_id" not in columns:
         database.execute("ALTER TABLE tournament_matches ADD COLUMN quitter_id INTEGER "
@@ -760,6 +779,8 @@ def ensure_tournament_columns(database):
     match_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_matches)")}
     if match_columns and "bonus_cents" not in match_columns:
         database.execute("ALTER TABLE tournament_matches ADD COLUMN bonus_cents INTEGER NOT NULL DEFAULT 0")
+    if match_columns and "decider" not in match_columns:
+        database.execute("ALTER TABLE tournament_matches ADD COLUMN decider TEXT")
     stage_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_stages)")}
     if stage_columns and "all_played_at" not in stage_columns:
         database.execute("ALTER TABLE tournament_stages ADD COLUMN all_played_at TEXT")

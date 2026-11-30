@@ -28,6 +28,14 @@ PAIR_DAILY_LIMIT amistosos valendo nas últimas 24 h. Os que não valem
 continuam registrados como amistoso, com o motivo, e contam no card
 "Amistosos" do perfil (stats.SCOPES).
 
+"Regra do desempate" (tiebreak, com "Placar agregado" - formats.TIEBREAKS,
+como o "Empate no confronto do mata-mata" do campeonato): o amistoso tem que
+ter um vencedor. A soma empatada pede um jogo de desempate - o próximo jogo,
+no modo Pênaltis ou com as opções da regra (live._friendly_plan, que confere
+cada jogo como no mata-mata: fora o desempate, só os 90 minutos valem). Sem
+vencedor, a sessão não fecha o amistoso: ele continua aceito, esperando o
+desempate. Os pênaltis que decidiram ficam em home_pens/away_pens.
+
 Rank E (o mesmo MIN_XP em campeonatos, só de quem faz a escolha) libera
 também:
 - "Transmissão com o YouTube" (youtube, no convite - só quem convida): as
@@ -143,13 +151,24 @@ def confirmed_by_one(row):
 
 
 def invite(db, me, other_id, iso_choice=None, message="", aggregate=False, ranked=True, youtube=False,
-           team_id=None):
+           team_id=None, tiebreak=None):
     """Convida um amigo, com a ISO escolhida (opcional - "t:<torneio>" ou
     "c:<cadastro>", iso_catalog.py), se no fim mostra o placar agregado
-    (a soma dos jogos), se é "Rankeado" (vale para o Ranking - só fica
+    (a soma dos jogos) e, com ele, a regra do desempate (formats.TIEBREAKS;
+    None = a padrão), se é "Rankeado" (vale para o Ranking - só fica
     marcado com os dois liberados, unlocked), se é transmitido no YouTube e o
     time de quem convida (os dois só com quem convida no Rank E); devolve o id
     do amistoso."""
+    from .formats import DEFAULT_TIEBREAK, TIEBREAKS
+    if aggregate:
+        try:
+            tiebreak = int(tiebreak) if tiebreak not in (None, "") else DEFAULT_TIEBREAK
+        except (TypeError, ValueError):
+            tiebreak = 0
+        if tiebreak not in TIEBREAKS:
+            raise TournamentError("Escolha a regra do desempate do amistoso.")
+    else:
+        tiebreak = None
     if other_id == me:
         raise TournamentError("Escolha um amigo para o amistoso.")
     if not other_id or not are_friends(db, me, other_id):
@@ -172,10 +191,17 @@ def invite(db, me, other_id, iso_choice=None, message="", aggregate=False, ranke
     ranked = bool(ranked) and unlocked(db, me, other_id)
     return db.execute(
         "INSERT INTO friendly_matches (iso_tournament_id, iso_catalog_id, game_title_id, home_id, away_id, message, "
-        "aggregate, ranked_requested, youtube, home_team_id, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "aggregate, ranked_requested, youtube, home_team_id, tiebreak, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (iso_tournament_id, iso_catalog_id, game_id, me, other_id, (message or "").strip()[:300], int(bool(aggregate)),
-         int(ranked), int(bool(youtube)), team_id, stamp, stamp)).lastrowid
+         int(ranked), int(bool(youtube)), team_id, tiebreak, stamp, stamp)).lastrowid
+
+
+def tiebreak_choice(row):
+    """A regra do desempate do amistoso (formats.TIEBREAKS, com "choice"), ou None sem ela."""
+    from .formats import tiebreak
+    value = row["tiebreak"] if "tiebreak" in row.keys() else None
+    return tiebreak({"ko_tiebreak": value}) if value else None
 
 
 def respond(db, friendly_id, me, accept, team_id=None):
@@ -218,20 +244,28 @@ def report(db, friendly_id, me, home_goals, away_goals):
                               else "O adversário já informou o placar: confirme ou não aceite.")
     if row["status"] not in ("accepted", "suspended"):
         raise TournamentError("Este amistoso não está aberto para placar.")
-    _set(db, friendly_id, status="reported", home_goals=_goals(home_goals), away_goals=_goals(away_goals),
+    home, away = _goals(home_goals), _goals(away_goals)
+    choice = tiebreak_choice(row)
+    if choice and home == away:
+        raise TournamentError("Este amistoso tem regra do desempate (%s): o placar não pode terminar empatado - "
+                              "joguem o desempate." % choice["short"])
+    _set(db, friendly_id, status="reported", home_goals=home, away_goals=away, home_pens=None, away_pens=None,
          reported_by=me, reported_at=now(), game_report=0, first_confirmed_by=None, quitter_id=None)
     return row
 
 
-def report_from_game(db, friendly_id, home_goals, away_goals, at, quitter_id=None):
+def report_from_game(db, friendly_id, home_goals, away_goals, at, quitter_id=None, pens=None):
     """O placar que o RetroArch TIERES leu do jogo (app/live.py), como um
     placar reportado sem jogador: os dois confirmam, ou ele vale sozinho no
     prazo contado de `at` (o fim do jogo). Só com o amistoso esperando placar.
-    quitter_id: quem saiu da sessão no meio de um jogo (perde o triplo de XP)."""
+    quitter_id: quem saiu da sessão no meio de um jogo (perde o triplo de XP).
+    pens: (mandante, visitante) do desempate que decidiu a soma empatada."""
     row = get(db, friendly_id)
     if row is None or row["status"] != "accepted":
         raise TournamentError("O amistoso não está esperando placar.")
+    pens = pens or (None, None)
     _set(db, friendly_id, status="reported", home_goals=_goals(home_goals), away_goals=_goals(away_goals),
+         home_pens=pens[0], away_pens=pens[1],
          reported_by=None, reported_at=at, game_report=1, first_confirmed_by=None, quitter_id=quitter_id)
     return get(db, friendly_id)
 
@@ -239,14 +273,15 @@ def report_from_game(db, friendly_id, home_goals, away_goals, at, quitter_id=Non
 def set_games(db, friendly_id, games):
     """Grava os jogos lidos do jogo que formam o placar (cada um vale sozinho
     no XP e no V/E/D): dicts com number, live_match_id, home_goals,
-    away_goals, home_pens, away_pens e quit (o jogo de que quem saiu no meio
-    saiu)."""
+    away_goals, home_pens, away_pens, quit (o jogo de que quem saiu no meio
+    saiu) e decider (o desempate: 'pk' fica fora do XP e do V/E/D)."""
     db.execute("DELETE FROM friendly_games WHERE friendly_id = ?", (friendly_id,))
     db.executemany(
         "INSERT INTO friendly_games (friendly_id, number, live_match_id, home_goals, away_goals, home_pens, away_pens, "
-        "quit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "quit, decider) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [(friendly_id, game["number"], game["live_match_id"], game["home_goals"], game["away_goals"],
-          game.get("home_pens"), game.get("away_pens"), int(bool(game.get("quit")))) for game in games])
+          game.get("home_pens"), game.get("away_pens"), int(bool(game.get("quit"))), game.get("decider"))
+         for game in games])
 
 
 def per_game(row):
@@ -330,7 +365,9 @@ def score_text(row):
     """O placar do amistoso para os e-mails: "A 2 x 1 B", ou só os jogadores
     quando o placar agregado não aparece."""
     if shows_total(row):
-        return f"{row['home_name']} {row['home_goals']} x {row['away_goals']} {row['away_name']}"
+        pens = (f" (pênaltis do desempate {row['home_pens']} x {row['away_pens']})"
+                if "home_pens" in row.keys() and row["home_pens"] is not None else "")
+        return f"{row['home_name']} {row['home_goals']} x {row['away_goals']} {row['away_name']}{pens}"
     return f"{row['home_name']} x {row['away_name']} (os placares dos jogos lidos pelo RetroArch TIERES)"
 
 

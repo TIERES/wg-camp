@@ -2,7 +2,9 @@
 {% block title %}Jogo · {{ t.name }}{% endblock %}{% block content %}
 <p><a href="{{ url_for('tournaments.show', slug=t.slug, aba='jogos') }}">← {{ t.name }}</a></p>
 <section class="match-head">
-  <p class="muted">{{ m.stage_name }} · {% if m.tie_id %}{% if m.leg == 2 %}jogo de volta{% else %}jogo {{ m.leg }}{% endif %}{% else %}rodada {{ m.round }}{% endif %}</p>
+  <p class="muted">{{ m.stage_name }} · {% if m.decider %}{{ 'desempate por pênaltis' if m.decider == 'pk' else 'jogo de desempate' }}{% elif m.tie_id %}{% if m.leg == 2 %}jogo de volta{% else %}jogo {{ m.leg }}{% endif %}{% else %}rodada {{ m.round }}{% endif %}</p>
+  {# Confronto empatado: como fica a decisão (store.tie_notice) e o link para o desempate. #}
+  {% if tie_notice %}<p class="notice tie-notice">{{ tie_notice.text }}{% if tie_notice.decider and tie_notice.decider.id != m.id %} <a href="{{ url_for('tournaments.match', slug=t.slug, match_id=tie_notice.decider.id) }}">Abrir o desempate</a>{% endif %}</p>{% endif %}
   <div class="match-big">
     <div>{{ side_name(names, m, 'home') }}</div>
     <div class="big-score">{{ score(m, live_now.score if live_now else none) }}</div>

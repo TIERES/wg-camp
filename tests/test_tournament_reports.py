@@ -121,20 +121,26 @@ class ReportsTest(unittest.TestCase):
         self.assertEqual(reports.history(self.db, m["id"])[-1]["action"], "auto_confirm")
         self.assertEqual(balance(self.db, away), 100025)
 
-    def test_knockout_report_checks_pens_without_side_effects(self):
+    def test_knockout_tie_gets_the_decider_from_the_reported_score(self):
+        """Empate no confronto: o desempate nasce já com o placar reportado (os dois
+        o jogam logo depois), sem pagar nada nem decidir; sai se o reporte for retirado."""
         tid = self.tournament("knockout", players=2, ko_legs=1, final_legs=1)
         m, home, away = self.sides(self.db.execute("SELECT id FROM tournament_matches").fetchone()[0])
-        with self.assertRaises(TournamentError):
-            reports.report(self.db, self.t(tid), m["id"], home, (1, 1, None, None))
-        self.db.rollback()
+        deciders = lambda: self.db.execute("SELECT * FROM tournament_matches WHERE decider IS NOT NULL").fetchall()
+        reports.report(self.db, self.t(tid), m["id"], home, (1, 1, 4, 2))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM wallet_entries WHERE kind != 'bonus_inicial'")
                          .fetchone()[0], 0)
-        self.assertEqual(self.status(m["id"]), "scheduled")
-        reports.report(self.db, self.t(tid), m["id"], home, (1, 1, 4, 2))
-        self.assertIsNone(self.db.execute("SELECT winner_entry_id FROM tournament_ties").fetchone()[0])
+        self.assertEqual([(d["decider"], d["status"]) for d in deciders()], [("match", "scheduled")])
+        reports.clear(self.db, self.t(tid), m["id"])  # o organizador libera um novo reporte
+        self.assertEqual(deciders(), [])
+        reports.report(self.db, self.t(tid), m["id"], home, (1, 1, None, None))
         reports.confirm(self.db, self.t(tid), m["id"], away)
+        self.assertIsNone(self.db.execute("SELECT winner_entry_id FROM tournament_ties").fetchone()[0])
+        (decider,) = deciders()
+        reports.report(self.db, self.t(tid), decider["id"], home, (2, 2, 4, 2))
+        reports.confirm(self.db, self.t(tid), decider["id"], away)
         self.assertEqual(self.db.execute("SELECT winner_entry_id FROM tournament_ties").fetchone()[0],
-                         m["home_entry_id"])
+                         decider["home_entry_id"])
 
     def test_auto_confirm_that_no_longer_fits_becomes_dispute(self):
         tid = self.tournament(legs=1)
@@ -145,7 +151,81 @@ class ReportsTest(unittest.TestCase):
         reports.auto_confirm(self.db, datetime.now(timezone.utc) + timedelta(days=2))
         self.assertEqual(self.status(m["id"]), "disputed")
 
+    def test_disputed_leg_keeps_the_decider_until_the_organizer_decides(self):
+        tid = self.tournament("knockout", players=2, ko_legs=1, final_legs=1)
+        m, home, away = self.sides(self.db.execute("SELECT id FROM tournament_matches").fetchone()[0])
+        reports.report(self.db, self.t(tid), m["id"], home, (1, 1, None, None))
+        reports.dispute(self.db, self.t(tid), m["id"], away, "Foi 2 x 1 para mim", (1, 2, None, None))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM tournament_matches WHERE decider IS NOT NULL")
+                         .fetchone()[0], 1)
+        reports.resolve(self.db, self.t(tid), m["id"], (1, 2, None, None), user_id=1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM tournament_matches WHERE decider IS NOT NULL")
+                         .fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT winner_entry_id FROM tournament_ties").fetchone()[0],
+                         m["away_entry_id"])
+
     # --- web --------------------------------------------------------------
+
+    def test_tied_tie_shows_the_decider_everywhere(self):
+        """Ida e volta empatada no agregado: o desempate embaixo do confronto na chave,
+        num bloco próprio na aba Jogos, o aviso na página da volta (com as opções do
+        jogo) e, no modo Pênaltis, só os campos dos pênaltis no reporte."""
+        from app import live
+        tid = self.tournament("knockout", players=2, ko_legs=2, final_legs=2)
+        slug = self.t(tid)["slug"]
+        ida, volta = self.db.execute("SELECT * FROM tournament_matches ORDER BY leg").fetchall()
+        store.record_result(self.db, self.t(tid), ida["id"], 2, 3)
+        store.record_result(self.db, self.t(tid), volta["id"], 2, 3)  # 5 x 5
+        self.db.commit()
+        decider = self.db.execute("SELECT * FROM tournament_matches WHERE decider IS NOT NULL").fetchone()
+        client = self.client()
+        table = client.get(f"/torneios/{slug}?aba=tabela").get_data(as_text=True)
+        self.assertIn('<div class="tie-note decider-note">Desempate: a jogar</div>', table)
+        games = client.get(f"/torneios/{slug}?aba=jogos").get_data(as_text=True)
+        self.assertIn("Final · Desempate", games)
+        self.assertIn(f'id="jogo-{decider["id"]}"', games)
+        page = client.get(f"/torneios/{slug}/jogos/{volta['id']}").get_data(as_text=True)
+        self.assertIn("Empate no agregado (5 x 5): decisão por nova partida com pênaltis - no jogo: "
+                      "Prorrogação OFF, Gol de ouro OFF, Pênaltis ON.", page)
+        self.assertIn(f'href="/torneios/{slug}/jogos/{decider["id"]}">Abrir o desempate</a>', page)
+        self.assertIn("jogo de desempate", client.get(f"/torneios/{slug}/jogos/{decider['id']}").get_data(as_text=True))
+        # O card do Ao vivo da volta e o do desempate levam o aviso.
+        view = live._tie_view(self.db, {"tournament_match_id": volta["id"]}, (["p0"], ["p1"]), (2, 3))
+        self.assertIn("Empate no agregado (5 x 5)", view["notice"])
+        view = live._tie_view(self.db, {"tournament_match_id": decider["id"]}, (["p0"], ["p1"]), (0, 0))
+        self.assertEqual(view["label"], "Mata-mata · Desempate")
+        # Desempate decidido: na chave, o placar dele; sem mais aviso de "a jogar".
+        store.record_result(self.db, self.t(tid), decider["id"], 1, 1, 4, 3)
+        self.db.commit()
+        table = client.get(f"/torneios/{slug}?aba=tabela").get_data(as_text=True)
+        self.assertIn("Desempate: ", table)
+        self.assertIn("(4 x 3 pên.)", table)
+        page = client.get(f"/torneios/{slug}/jogos/{volta['id']}").get_data(as_text=True)
+        self.assertIn("Empate no agregado (5 x 5): decisão por nova partida com pênaltis</p>", page)
+
+        # Modo Pênaltis: o jogador só informa os pênaltis.
+        tid = self.tournament("knockout", players=2, ko_legs=1, final_legs=1, ko_tiebreak=1)
+        slug = self.t(tid)["slug"]
+        m, home, away = self.sides(self.db.execute("SELECT m.id FROM tournament_matches m JOIN tournament_stages s "
+                                                   "ON s.id = m.stage_id WHERE s.tournament_id = ?", (tid,)).fetchone()[0])
+        store.record_result(self.db, self.t(tid), m["id"], 0, 0)
+        self.db.commit()
+        decider = self.db.execute("SELECT * FROM tournament_matches WHERE tie_id = ? AND decider = 'pk'",
+                                  (m["tie_id"],)).fetchone()
+        page = self.client(home).get(f"/torneios/{slug}/jogos/{decider['id']}").get_data(as_text=True)
+        self.assertIn("desempate por pênaltis", page)
+        self.assertIn('class="goals pk-goals"', page)
+        self.assertIn("decisão por pênaltis direto - no jogo, a 2ª opção da partida", page)
+        self.client(home).post(f"/torneios/{slug}/jogos/{decider['id']}/reportar", data={
+            "csrf_token": CSRF, "home_goals": "0", "away_goals": "0", "home_pens": "5", "away_pens": "4"})
+        reported = reports.last_report(self.db, decider["id"])
+        self.assertEqual((reported["home_pens"], reported["away_pens"]), (5, 4))
+
+    def test_form_has_the_tiebreak_option(self):
+        page = self.client(self.players[0]).get("/torneios/novo").get_data(as_text=True)
+        self.assertIn('<select name="ko_tiebreak">', page)
+        self.assertIn('<option value="2" selected>2 - Decisão por nova partida com pênaltis (padrão)</option>', page)
+        self.assertIn("1 - Decisão por pênaltis direto", page)
 
     def client(self, player=None, admin=False):
         client = self.app.test_client()

@@ -4,9 +4,13 @@
     <form method="post" action="{{ url_for('tournaments.result', slug=t.slug, match_id=m.id) }}" class="result-form{% if m.status == 'confirmed' %} done{% endif %}" id="jogo-{{ m.id }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <span class="home">{{ side_name(names, m, 'home') }}</span>
+      {% if m.decider == 'pk' %}{# Desempate só de pênaltis (modo Pênaltis do jogo): o placar fica 0 x 0. #}
+      <span class="goals pk-goals"><input type="hidden" name="home_goals" value="0"><input type="hidden" name="away_goals" value="0"><input type="number" name="home_pens" min="0" max="99" value="{{ shown.home_pens if shown and shown.home_pens is not none }}" required aria-label="Pênaltis do mandante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> x <input type="number" name="away_pens" min="0" max="99" value="{{ shown.away_pens if shown and shown.away_pens is not none }}" required aria-label="Pênaltis do visitante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> <small class="muted">pên.</small></span>
+      {% else %}
       <span class="goals"><input type="number" name="home_goals" min="0" max="99" value="{{ shown.home_goals if shown and shown.home_goals is not none }}" required aria-label="Gols do mandante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> x <input type="number" name="away_goals" min="0" max="99" value="{{ shown.away_goals if shown and shown.away_goals is not none }}" required aria-label="Gols do visitante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"></span>
+      {% endif %}
       <span class="away">{{ side_name(names, m, 'away') }}</span>
-      {% if m.id in decisive %}<span class="pens" data-agg="{{ decisive[m.id]|join(',') }}">{{ 'Empate no agregado' if decisive[m.id] != (0, 0) else 'Empate' }}, pênaltis: <input type="number" name="home_pens" min="0" max="99" value="{{ m.home_pens if m.home_pens is not none }}" aria-label="Pênaltis mandante"> x <input type="number" name="away_pens" min="0" max="99" value="{{ m.away_pens if m.away_pens is not none }}" aria-label="Pênaltis visitante"></span>{% endif %}
+      {% if m.id in decisive and m.decider != 'pk' %}<span class="pens" data-agg="{{ decisive[m.id]|join(',') }}">{{ 'Empate no agregado' if decisive[m.id] != (0, 0) else 'Empate' }}, pênaltis: <input type="number" name="home_pens" min="0" max="99" value="{{ m.home_pens if m.home_pens is not none }}" aria-label="Pênaltis mandante"> x <input type="number" name="away_pens" min="0" max="99" value="{{ m.away_pens if m.away_pens is not none }}" aria-label="Pênaltis visitante"></span>{% endif %}
       {# Antes do Salvar: "Ver placar" (o card do jogo no Ao vivo - live.linked_cards) ou, sem ele,
          "Selecionar placar" (a janela com os cards ainda sem jogo - _pick_dialog.html). #}
       {% set card_url = live_cards.get(m.id) %}

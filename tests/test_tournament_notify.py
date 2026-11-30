@@ -91,7 +91,7 @@ class TournamentNotifyTest(unittest.TestCase):
 
         # O organizador decide: era o último jogo -> aviso para encerrar (uma vez só).
         owner.post(f"/torneios/{slug}/partidas/{match['id']}", data={
-            "csrf_token": CSRF, "home_goals": "1", "away_goals": "1", "home_pens": "3", "away_pens": "4"})
+            "csrf_token": CSRF, "home_goals": "1", "away_goals": "2"})
         (done,) = self.mails()
         self.assertEqual(done[0], "jog0@x.com")
         self.assertIn("encerre", done[1].lower())
@@ -102,7 +102,7 @@ class TournamentNotifyTest(unittest.TestCase):
         owner.post(f"/torneios/{slug}/partidas/{match['id']}", data={"csrf_token": CSRF, "acao": "apagar"})
         self.assertIsNone(self.query("SELECT all_played_at FROM tournaments")[0][0])
         owner.post(f"/torneios/{slug}/partidas/{match['id']}", data={
-            "csrf_token": CSRF, "home_goals": "1", "away_goals": "1", "home_pens": "3", "away_pens": "4"})
+            "csrf_token": CSRF, "home_goals": "1", "away_goals": "2"})
         self.assertEqual([m[0] for m in self.mails()], ["jog0@x.com"])
         with self.app.test_request_context():
             notify.sweep(get_db())

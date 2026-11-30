@@ -14,6 +14,12 @@
     <li>No Rank {{ rules.rank }}, cada um também pode <strong>vincular o seu time</strong> (opcional): quem convida no convite, quem é chamado ao aceitar. Escolha na lista ou cadastre o seu time com o escudo. O time aparece no card do amistoso e no Ao vivo.</li>
   </ul>
 {% endcall %}
+{% call info_dialog('ajuda-desempate-amistoso', 'Regra do desempate') %}
+  <p>Com o <strong>Placar agregado</strong>, o amistoso tem que ter um vencedor. Se a soma dos jogos fica empatada, o próximo jogo é o <strong>desempate</strong>, como no mata-mata dos campeonatos:</p>
+  <ul>{% for key, item in tiebreaks.items() %}<li><strong>{{ key }} - {{ item.label }}:</strong> {{ item.detail }}.</li>{% endfor %}</ul>
+  <p>Fora do desempate só valem os 90 minutos: a prorrogação e os pênaltis ligados no menu do jogo não contam. O desempate jogado com outras opções (ou fora do modo Pênaltis, na regra 1) não vale, e o RetroArch TIERES avisa na tela o que jogar.</p>
+  <p>Se alguém sai da sala com a soma empatada, o amistoso continua esperando o desempate na próxima partida de vocês. O desempate só de pênaltis não conta como jogo no XP e no V/E/D.</p>
+{% endcall %}
 
 {# Filtros escondidos de uma lista no formulário da outra: filtrar uma não limpa a outra. #}
 {% macro keep_filters(prefix, values) -%}
@@ -68,6 +74,11 @@
     {# Só o que aparece no fim: o XP é sempre jogo a jogo (friendly.py). #}
     <label class="check friendly-aggregate"><input type="checkbox" name="agregado" value="1">
       <span>Placar agregado <small class="muted">No fim, soma os gols de todos os jogos e mostra o resultado. Desmarcado, mostra só os jogadores. O XP é sempre jogo a jogo.</small></span></label>
+    {# Com "Placar agregado": tem que haver um vencedor - a regra do desempate (friendly.invite),
+       como no mata-mata dos campeonatos. A caixa aparece só com o agregado marcado (CSS :has). #}
+    <label class="friendly-tiebreak">Regra do desempate {{ info_button('ajuda-desempate-amistoso', 'Sobre a regra do desempate') }}
+      <select name="desempate">{% for key, item in tiebreaks.items() %}<option value="{{ key }}"{% if key == default_tiebreak %} selected{% endif %}>{{ key }} - {{ item.label }}{% if key == default_tiebreak %} (padrão){% endif %}</option>{% endfor %}</select>
+      <small class="muted">Com o placar agregado tem que haver um vencedor: se a soma dos jogos terminar empatada, vocês jogam o desempate.</small></label>
     {# "Rankeado": liberado só com os dois no Rank E em campeonatos (friendly.unlocked);
        o amigo escolhido liga ou desliga a caixa (script no fim da página). #}
     {% set ranked_on = me_unlocked and chosen_friend and chosen_friend.id in ranked_ids %}
