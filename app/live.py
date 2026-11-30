@@ -2191,20 +2191,31 @@ def goal_events(db, match):
     return events
 
 
-def leaderboard(events):
+def leaderboard(events, owners=None):
     """Artilharia e assistências dos gols (goal_events, em ordem dos jogos):
     por jogador do jogo e quem o controlou, com o time do último gol; empate
     no número fica na mesma posição. Os gols de jogo ainda não confirmado
     (pending) somam e ficam contados à parte (pending_goals/pending_assists).
-    Devolve {"scorers": [...], "assists": [...]}."""
+    Com `owners` ({inscrição: nick}, campeonato "um time diferente a cada
+    rodada"), uma linha por jogador do WE Camp, como os pontos: name = o nick
+    dele e "parts" = os jogadores do jogo/times com que fez os gols (ou as
+    assistências), do que mais fez para o que menos fez; "teams" = os times,
+    na mesma ordem. Devolve {"scorers": [...], "assists": [...]}."""
     tables = ({}, {})
     for e in events:
         for table, name, field in ((tables[0], e["name"], "goals"), (tables[1], e["assist"], "assists")):
             if not name:
                 continue
-            row = table.setdefault((name.casefold(), e["nick"].casefold()),
-                                   {"name": name, "nick": e["nick"], "goals": 0, "assists": 0, "pens": 0,
-                                    "pending_goals": 0, "pending_assists": 0, "games": set()})
+            owner = owners.get(e.get("entry_id")) if owners is not None else None
+            if owners is not None:
+                owner = owner or e["nick"]  # lado sem inscrição conhecida: o nick do Kaillera
+                key = ("entry", e.get("entry_id")) if e.get("entry_id") in owners else ("nick", owner.casefold())
+                fresh = {"name": owner, "nick": ""}
+            else:
+                key = (name.casefold(), e["nick"].casefold())
+                fresh = {"name": name, "nick": e["nick"]}
+            row = table.setdefault(key, dict(fresh, goals=0, assists=0, pens=0, pending_goals=0,
+                                             pending_assists=0, games=set(), parts={}))
             row.update(team=e["team"], image=e["image"])
             if e.get("entry_id"):
                 row["entry_id"] = e["entry_id"]  # a inscrição de quem controlou (campeonato)
@@ -2213,6 +2224,10 @@ def leaderboard(events):
             row["games"].add(e["match_id"])
             if field == "goals" and e["pen"]:
                 row["pens"] += 1
+            part = row["parts"].setdefault((name.casefold(), e["team"]), {
+                "name": name, "team": e["team"], "image": e["image"], "count": 0, "pending": 0})
+            part["count"] += 1
+            part["pending"] += int(bool(e.get("pending")))
 
     def ranked(table, field):
         rows = sorted(table.values(), key=lambda r: (-r[field], r["pens"] if field == "goals" else 0,
@@ -2221,26 +2236,34 @@ def leaderboard(events):
         for index, row in enumerate(rows, 1):
             if row[field] != last:
                 position, last = index, row[field]
-            row.update(position=position, games=len(row["games"]))
+            parts = sorted(row["parts"].values(), key=lambda p: (-p["count"], p["name"].casefold()))
+            teams = {}
+            for part in parts:
+                team = teams.setdefault(part["team"], {"name": part["team"], "image": part["image"], "count": 0})
+                team["count"] += part["count"]
+            row.update(position=position, games=len(row["games"]), parts=parts,
+                       teams=sorted(teams.values(), key=lambda t: (-t["count"], (t["name"] or "").casefold())))
         return rows
     return {"scorers": ranked(tables[0], "goals"), "assists": ranked(tables[1], "assists")}
 
 
-def tournament_scorers(db, tournament_id):
+def tournament_scorers(db, tournament_id, by_player=False):
     """Artilharia do campeonato: os jogos confirmados cuja partida lida do jogo
     (a mais recente desse jogo, se jogaram de novo) tem o mesmo placar do
     resultado oficial - um placar corrigido à mão não traz gols de outro jogo.
     Os reportados/contestados ainda sem confirmação entram pelo placar
     reportado, com os gols marcados como a confirmar (pending). Simulações
-    nunca. Devolve o leaderboard com "games" (confirmados que contaram) e
-    "pending_games"."""
+    nunca. by_player (campeonato "um time diferente a cada rodada"): uma linha
+    por inscrito, como os pontos (leaderboard com owners). Devolve o
+    leaderboard com "games" (confirmados que contaram) e "pending_games"."""
     rows = db.execute(
         "SELECT m.*, tm.status AS tm_status, tm.home_goals AS official_home, tm.away_goals AS official_away, "
         "(SELECT r.home_goals FROM match_reports r WHERE r.match_id = tm.id AND r.action = 'report' "
         "ORDER BY r.id DESC LIMIT 1) AS reported_home, "
         "(SELECT r.away_goals FROM match_reports r WHERE r.match_id = tm.id AND r.action = 'report' "
         "ORDER BY r.id DESC LIMIT 1) AS reported_away, hp.username AS home_nick, ap.username AS away_nick, "
-        "tm.home_entry_id, tm.away_entry_id FROM live_matches m "
+        "tm.home_entry_id, tm.away_entry_id, tm.home_team_name, tm.home_team_id, tm.away_team_name, "
+        "tm.away_team_id FROM live_matches m "
         "JOIN tournament_matches tm ON tm.id = m.tournament_match_id "
         "JOIN tournament_stages s ON s.id = tm.stage_id "
         "JOIN tournament_entries he ON he.id = tm.home_entry_id JOIN players hp ON hp.id = he.player_id "
@@ -2258,11 +2281,37 @@ def tournament_scorers(db, tournament_id):
             seen.add(row["tournament_match_id"])
             counted.append((row, not confirmed))
     counted.reverse()
-    board = leaderboard([dict(e, pending=pending, entry_id=_side_entry(row, e["side"]))
-                         for row, pending in counted for e in goal_events(db, row)])
+    owners = None
+    if by_player:
+        owners = {row["id"]: row["username"] for row in db.execute(
+            "SELECT e.id, p.username FROM tournament_entries e JOIN players p ON p.id = e.player_id "
+            "WHERE e.tournament_id = ?", (tournament_id,))}
+    events = []
+    for row, pending in counted:
+        for e in goal_events(db, row):
+            e.update(pending=pending, entry_id=_side_entry(row, e["side"]))
+            if by_player:
+                e.update(_round_team(db, row, e["entry_id"]) or {})
+            events.append(e)
+    board = leaderboard(events, owners)
     board["pending_games"] = sum(1 for _, pending in counted if pending)
     board["games"] = len(counted) - board["pending_games"]
     return board
+
+
+def _round_team(db, row, entry_id):
+    """O time que a inscrição usou no jogo ("um time diferente a cada rodada":
+    tournament_matches.home/away_team_*, o da base com a bandeira ou o que o
+    organizador escreveu): {"team", "image"}, ou None sem ele (fica o do card)."""
+    from .tournaments import team_image
+    if not entry_id:
+        return None
+    prefix = "home" if entry_id == row["home_entry_id"] else "away"
+    name, team_id = row[prefix + "_team_name"], row[prefix + "_team_id"]
+    if not name:
+        return None
+    team = db.execute("SELECT * FROM teams WHERE id = ?", (team_id,)).fetchone() if team_id else None
+    return {"team": name, "image": team_image(team) if team else generated_badge(name)}
 
 
 def _side_entry(row, side):

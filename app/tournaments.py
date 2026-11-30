@@ -1503,7 +1503,8 @@ def show(slug):
     scorers = None
     if tab == "artilharia":
         from . import live
-        scorers = live.tournament_scorers(db, tournament["id"])
+        # "Um time diferente a cada rodada": por jogador do WE Camp, como os pontos.
+        scorers = live.tournament_scorers(db, tournament["id"], by_player=tournament["team_mode"] == "round")
     # Premiação para artilheiro e assistência: o bônus acumulado e quem leva (ou
     # levaria, com o campeonato em andamento) - store.scorer_prize_plan.
     scorer_prize = None

@@ -256,7 +256,7 @@
     Artilheiro{% if sp.goals %} ({{ sp.goals }} gol{{ 's' if sp.goals != 1 }}){% endif %}: {% for name, amount in sp.scorers %}{{ name }} ({{ amount|wcash }}){% if not loop.last %} · {% endif %}{% else %}ninguém ainda{% endfor %}<br>
     Assistências{% if sp.assist_count %} ({{ sp.assist_count }}){% endif %}: {% for name, amount in sp.assists %}{{ name }} ({{ amount|wcash }}){% if not loop.last %} · {% endif %}{% else %}ninguém ainda{% endfor %}</p>
   {% endif %}
-  {{ scorer_boards(scorers, 'do campeonato') }}
+  {{ scorer_boards(scorers, 'do campeonato', t.team_mode == 'round') }}
 
 {% else %}
   {% if stages and entries %}{% from '_user_picker.html' import entry_picker %}

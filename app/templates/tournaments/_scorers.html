@@ -1,40 +1,71 @@
 {# Artilharia e assistências (live.tournament_scorers / live.friendly_scorers):
    os gols lidos do jogo pelo RetroArch TIERES nos jogos que contam. Os de
    jogo ainda não confirmado somam e deixam a linha em laranja. #}
-{# Só a quantidade de gols/assistências (sem o "de pênalti"). #}
-{% macro scorer_table(rows, field, title, empty) -%}
+{# Só a quantidade de gols/assistências (sem o "de pênalti").
+   per_player (campeonato "um time diferente a cada rodada"): uma linha por
+   jogador do WE Camp, com os times que usou; a bola abre a janela com os
+   jogadores do jogo/times com que ele fez os gols (static/js/dialogs.js). #}
+{% macro ball() %}<svg class="live-ball" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 4 3-1.5 4.5h-5L8 10z"/><path d="M12 3v4M21 10h-5M3 10h5M7 20l2.5-5.5M17 20l-2.5-5.5"/></svg>{% endmacro %}
+{% macro scorer_table(rows, field, title, empty, per_player=false) -%}
 {% set noun = ('gol a ser confirmado', 'gols a serem confirmados') if field == 'goals' else ('assistência a ser confirmada', 'assistências a serem confirmadas') %}
+{% set count_label = 'Gols' if field == 'goals' else 'Assist.' %}
 <section class="scorer-board">
   <h2>{{ title }}</h2>
   {% if rows %}
   <div class="table-scroll">
   <table class="ledger scorers">
-    <thead><tr><th class="num">#</th><th>Jogador</th><th>Time</th><th class="num">{{ 'Gols' if field == 'goals' else 'Assist.' }}</th></tr></thead>
-    <tbody>{% for r in rows %}{% set pend = r['pending_' ~ field] %}
+    <thead><tr><th class="num">#</th><th>Jogador</th><th>{{ 'Times' if per_player else 'Time' }}</th><th class="num">{{ count_label }}</th></tr></thead>
+    <tbody>{% for r in rows %}{% set pend = r['pending_' ~ field] %}{% set label = r.name if per_player else r.name|player %}
       <tr class="{{ ['scorer-more' if loop.index > 10 else '', 'scorer-pending' if pend else '']|select|join(' ') }}"{% if loop.index > 10 %} hidden{% endif %}>
         <td class="num">{% if loop.first or r.position != loop.previtem.position %}{{ r.position }}º{% endif %}</td>
-        <td><span class="entry-name"><strong>{{ r.name|player }}</strong>{% if r.nick %}<small>{{ r.nick }}</small>{% endif %}</span></td>
+        <td><span class="entry-name"><strong>{{ label }}</strong>{% if r.nick %}<small>{{ r.nick }}</small>{% endif %}</span></td>
+        {% if per_player %}
+        <td><span class="scorer-teams">{% for team in r.teams[:4] %}<img class="crest" src="{{ team.image }}" alt="{{ team.name }}" title="{{ team.name }}" loading="lazy">{% endfor %}{% if r.teams|length > 4 %}<small>+{{ r.teams|length - 4 }}</small>{% endif %}{% if r.teams|length == 1 %}<span>{{ r.teams[0].name }}</span>{% endif %}</span></td>
+        {% else %}
         <td><span class="entry"><img class="crest" src="{{ r.image }}" alt="" loading="lazy"><span>{{ r.team }}</span></span></td>
-        <td class="num">{% if pend %}{% set tip = '%s possui %d %s' % (r.name|player, pend, noun[0] if pend == 1 else noun[1]) %}<span class="tip-badge" tabindex="0" role="note" aria-label="{{ tip }}" data-tip="{{ tip }}">i</span> {% endif -%}
+        {% endif %}
+        <td class="num">{% if pend %}{% set tip = '%s possui %d %s' % (label, pend, noun[0] if pend == 1 else noun[1]) %}<span class="tip-badge" tabindex="0" role="note" aria-label="{{ tip }}" data-tip="{{ tip }}">i</span> {% endif -%}
+          {% if per_player %}{% set what = ('Gols de ' if field == 'goals' else 'Assistências de ') ~ label %}<button type="button" class="flip-ball scorer-ball" data-dialog="artilharia-{{ field }}-{{ loop.index }}" aria-haspopup="dialog" aria-label="{{ what }} por jogador/time" title="{{ what }} por jogador/time">{{ ball() }}</button>{% endif -%}
           <strong>{{ r[field] }}</strong></td>
       </tr>
     {% endfor %}</tbody>
   </table>
   </div>
   {% if rows|length > 10 %}<button type="button" class="secondary scorer-toggle" onclick="this.closest('.scorer-board').querySelectorAll('.scorer-more').forEach(function (r) { r.hidden = false }); this.remove()">Ver todos ({{ rows|length }})</button>{% endif %}
+  {% if per_player %}{% for r in rows %}
+  <dialog class="form-dialog info-dialog scorer-parts" id="artilharia-{{ field }}-{{ loop.index }}" aria-labelledby="artilharia-{{ field }}-{{ loop.index }}-title">
+    <div class="form-dialog-body">
+      <h2 id="artilharia-{{ field }}-{{ loop.index }}-title">{{ 'Gols de ' if field == 'goals' else 'Assistências de ' }}{{ r.name }}: {{ r[field] }}</h2>
+      <div class="table-scroll">
+      <table class="ledger scorers">
+        <thead><tr><th>Jogador</th><th>Time</th><th class="num">{{ count_label }}</th></tr></thead>
+        <tbody>{% for p in r.parts %}
+          <tr{% if p.pending %} class="scorer-pending"{% endif %}>
+            <td><span class="entry-name"><strong>{{ p.name|player }}</strong>{% if p.pending %}<small>{{ p.pending }} a confirmar</small>{% endif %}</span></td>
+            <td><span class="entry"><img class="crest" src="{{ p.image }}" alt="" loading="lazy"><span>{{ p.team }}</span></span></td>
+            <td class="num"><strong>{{ p.count }}</strong></td>
+          </tr>
+        {% endfor %}</tbody>
+      </table>
+      </div>
+      <div class="card-actions dialog-actions"><button type="button" data-dialog-close>Fechar</button></div>
+    </div>
+  </dialog>
+  {% endfor %}{% endif %}
   {% else %}<p class="muted">{{ empty }}</p>{% endif %}
 </section>
 {%- endmacro %}
 
 {# where: "do campeonato" / "deste amistoso". #}
-{% macro scorer_boards(board, where) -%}
+{% macro scorer_boards(board, where, per_player=false) -%}
 <div class="scorer-boards">
-  {{ scorer_table(board.scorers, 'goals', 'Artilharia', 'Nenhum gol ainda.') }}
-  {{ scorer_table(board.assists, 'assists', 'Assistências', 'Nenhuma assistência ainda.') }}
+  {{ scorer_table(board.scorers, 'goals', 'Artilharia', 'Nenhum gol ainda.', per_player) }}
+  {{ scorer_table(board.assists, 'assists', 'Assistências', 'Nenhuma assistência ainda.', per_player) }}
 </div>
 {% if board.scorers|selectattr('pending_goals')|list or board.assists|selectattr('pending_assists')|list %}
 <p class="legend provisional-legend"><span class="provisional-dot"></span> em laranja: jogador com gols ou assistências de jogos que ainda precisam ser confirmados entre os jogadores (o (i) mostra quantos). Eles já entram na soma; se o placar mudar, saem.</p>
 {% endif %}
+{% if per_player %}<p class="muted scorer-note">Um time diferente a cada rodada: a artilharia e as assistências são de cada jogador do WE Camp, como os pontos. A bola mostra com quais jogadores e times ele fez.</p>{% endif %}
 {% set parts = [] %}
 {% if board.games %}{% set _ = parts.append('%d jogo%s confirmado%s' % (board.games, 's' if board.games > 1 else '', 's' if board.games > 1 else '')) %}{% endif %}
 {% if board.pending_games %}{% set _ = parts.append('%d a confirmar' % board.pending_games) %}{% endif %}
