@@ -185,7 +185,7 @@ class ReportsTest(unittest.TestCase):
         self.assertIn("Final · Desempate", games)
         self.assertIn(f'id="jogo-{decider["id"]}"', games)
         page = client.get(f"/torneios/{slug}/jogos/{volta['id']}").get_data(as_text=True)
-        self.assertIn("Empate no agregado (5 x 5): decisão por nova partida com pênaltis - nova partida com "
+        self.assertIn("Empate no agregado (5 x 5): decisão por nova partida com pênaltis - no jogo: "
                       "Prorrogação OFF, Gol de ouro OFF, Pênaltis ON.", page)
         self.assertIn(f'href="/torneios/{slug}/jogos/{decider["id"]}">Abrir o desempate</a>', page)
         self.assertIn("jogo de desempate", client.get(f"/torneios/{slug}/jogos/{decider['id']}").get_data(as_text=True))
@@ -215,7 +215,7 @@ class ReportsTest(unittest.TestCase):
         page = self.client(home).get(f"/torneios/{slug}/jogos/{decider['id']}").get_data(as_text=True)
         self.assertIn("desempate por pênaltis", page)
         self.assertIn('class="goals pk-goals"', page)
-        self.assertIn("partida só de pênaltis: no jogo, a 2ª opção da partida", page)
+        self.assertIn("decisão por pênaltis direto - no jogo, a 2ª opção da partida", page)
         self.client(home).post(f"/torneios/{slug}/jogos/{decider['id']}/reportar", data={
             "csrf_token": CSRF, "home_goals": "0", "away_goals": "0", "home_pens": "5", "away_pens": "4"})
         reported = reports.last_report(self.db, decider["id"])

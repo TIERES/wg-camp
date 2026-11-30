@@ -1126,8 +1126,8 @@ def decider_instructions(choice):
     """Como jogar o desempate (formats.TIEBREAKS), em uma frase: o modo Pênaltis
     do jogo ou as opções da nova partida."""
     if choice["pk"]:
-        return "partida só de pênaltis: " + PK_MENU
-    return "nova partida com " + formats.settings_text(choice["settings"])
+        return PK_MENU
+    return "no jogo: " + formats.settings_text(choice["settings"])
 
 
 def tie_notice(db, match):
