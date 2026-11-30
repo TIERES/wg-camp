@@ -79,7 +79,7 @@
        Aparecem só com o agregado marcado (CSS :has); desmarcado, ficam desativadas (script). #}
     <div class="friendly-tiebreak">
       <label><span>Quantidade de jogos</span>
-        <select name="jogos" required disabled data-aggregate-only><option value="">Escolha...</option>{% for n in range(1, max_games + 1) %}<option value="{{ n }}">{{ n }} jogo{{ 's' if n > 1 }}</option>{% endfor %}</select>
+        <select name="jogos" required disabled data-aggregate-only>{% for n in range(1, max_games + 1) %}<option value="{{ n }}"{% if n == default_games %} selected{% endif %}>{{ n }} jogo{{ 's' if n > 1 }}{% if n == default_games %} (padrão){% endif %}</option>{% endfor %}</select>
         <small class="muted">Os gols desses jogos são somados; depois deles, a soma decide o amistoso.</small></label>
       <label><span>Regra do desempate {{ info_button('ajuda-desempate-amistoso', 'Sobre a regra do desempate') }}</span>
         <select name="desempate" disabled data-aggregate-only>{% for key, item in tiebreaks.items() %}<option value="{{ key }}"{% if key == default_tiebreak %} selected{% endif %}>{{ key }} - {{ item.label }}{% if key == default_tiebreak %} (padrão){% endif %}</option>{% endfor %}</select>

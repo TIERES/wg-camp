@@ -363,7 +363,7 @@ class TournamentStoreTest(unittest.TestCase):
         return self.db.execute("SELECT winner_entry_id FROM tournament_ties").fetchone()[0]
 
     def test_tied_single_game_gets_a_decider_and_its_pens_decide(self):
-        """Padrão (2, nova partida com acréscimos e pênaltis): o jogo único empatado não usa os
+        """Padrão (2, nova partida com prorrogação e pênaltis): o jogo único empatado não usa os
         pênaltis dele - nasce o desempate; empatado, os pênaltis dele decidem."""
         tid = self.tournament("knockout", 2, fee=0)
         (match,) = self.matches(tid)

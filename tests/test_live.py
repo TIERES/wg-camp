@@ -1654,7 +1654,7 @@ class LiveMatchesTest(unittest.TestCase):
             get_db().commit()
 
     def test_friendly_tiebreak_needs_a_winner(self):
-        """Placar agregado com regra do desempate (2: nova partida com acréscimos e pênaltis): a soma
+        """Placar agregado com regra do desempate (2: nova partida com prorrogação e pênaltis): a soma
         empatada não fecha o amistoso; o próximo jogo é o desempate, conferido como no
         mata-mata; os pênaltis dele decidem a soma que continua empatada."""
         fid = self.tiebreak_friendly(2)
@@ -1662,7 +1662,7 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertIn("notice1=Amistoso empatado no agregado (1 x 1).\n"
                       "notice2=Pela regra do amistoso, voltem ao menu e iniciem uma nova partida com:\n"
                       "notice3=Prorrogacao ON, Gol de ouro OFF, Penaltis ON.\n", reply)
-        self.assertIn("Empate no agregado (1 x 1): decisão por nova partida, com acréscimos e pênaltis - no jogo: Prorrogação ON, "
+        self.assertIn("Empate no agregado (1 x 1): decisão por nova partida, com prorrogação e pênaltis - no jogo: Prorrogação ON, "
                       "Gol de ouro OFF, Pênaltis ON.", self.cards())
         self.end_session()
         self.cards()
@@ -1674,8 +1674,8 @@ class LiveMatchesTest(unittest.TestCase):
         with client.session_transaction() as sess:
             sess["player_id"] = self.tieres
         page = client.get("/torneios/amistosos/%d" % fid).get_data(as_text=True)
-        self.assertIn('title="Regra do desempate: Decisão por nova partida, com acréscimos e pênaltis', page)
-        self.assertIn("Empate no agregado (1 x 1): decisão por nova partida, com acréscimos e pênaltis", page)
+        self.assertIn('title="Regra do desempate: Decisão por nova partida, com prorrogação e pênaltis', page)
+        self.assertIn("Empate no agregado (1 x 1): decisão por nova partida, com prorrogação e pênaltis", page)
         # Outra sessão: o desempate jogado sem os pênaltis não vale; o certo, empatado, vai aos pênaltis.
         self.new_session()
         reply = self.play_with(40000, (2, 0))

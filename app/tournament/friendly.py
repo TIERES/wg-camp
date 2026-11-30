@@ -57,6 +57,7 @@ from .store import TournamentError, are_friends
 
 MIN_XP = 100            # os dois precisam ter chegado ao Rank E em torneios (uma vez basta)
 MAX_GAMES = 5           # jogos que somam no amistoso com placar agregado (1 a 5, escolhido no convite)
+DEFAULT_GAMES = 2       # ... já marcado no convite
 PAIR_DAILY_LIMIT = 3    # amistosos valendo por dupla a cada 24 h
 OPEN = ("invited", "accepted", "reported", "suspended")
 

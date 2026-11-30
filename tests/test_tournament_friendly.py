@@ -268,8 +268,8 @@ class FriendlyTest(unittest.TestCase):
         c0 = self.client(p0)
         self.assertIn('<input type="checkbox" name="agregado" value="1">', c0.get("/torneios/amistosos").data.decode())
         page = c0.get("/torneios/amistosos").data.decode()
-        self.assertIn('<select name="jogos" required disabled data-aggregate-only><option value="">Escolha...</option>',
-                      page)
+        self.assertIn('<select name="jogos" required disabled data-aggregate-only><option value="1">1 jogo</option>'
+                      '<option value="2" selected>2 jogos (padrão)</option>', page)
         self.assertIn('<option value="5">5 jogos</option>', page)
         c0.post("/torneios/amistosos/novo", data={"csrf_token": CSRF, "amigo": p1})
         # Com o placar agregado, a quantidade de jogos é obrigatória.

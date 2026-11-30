@@ -777,7 +777,7 @@ def friendlies():  # noqa: C901 - a lista, os filtros e as partidas de cada amis
     return render_template("tournaments/friendlies.html", pending=pending, respond=respond, friendly_games=games,
                            free_waiting=free.waiting_for(db, me), me_unlocked=me_unlocked, ranked_ids=ranked_ids,
                            tiebreaks=formats.TIEBREAKS, default_tiebreak=formats.DEFAULT_TIEBREAK,
-                           max_games=friendly.MAX_GAMES,
+                           max_games=friendly.MAX_GAMES, default_games=friendly.DEFAULT_GAMES,
                            open_total=len(open_all), open_filters=open_filters,
                            done=done[:FRIENDLIES_HISTORY_LIMIT], done_total=len(done), has_history=bool(history),
                            filters=filters,
