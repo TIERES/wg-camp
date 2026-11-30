@@ -205,7 +205,8 @@ def is_early(state):
     if state.get("waiting"):
         return True
     goals = [team.get("goals") or 0 for team in state.get("teams", [])[:2]]
-    if any(goals):
+    # (O modo Pênaltis do jogo fica 0x0 nos gols: um pênalti convertido já vale.)
+    if any(goals) or any(state.get("pens") or []):
         return False
     whistle = state.get("whistle") or 0
     return not whistle or (state.get("frame") or 0) - whistle < EARLY_FRAMES
