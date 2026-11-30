@@ -412,7 +412,17 @@ def _can_reopen(db, match):
         return db.execute("SELECT 1 FROM live_matches WHERE tournament_match_id = ? AND is_test = 0 AND id > ?",
                           (match["tournament_match_id"], match["id"])).fetchone() is None
     if match["friendly_id"]:
-        return match["status"] == "live" or not match["game_report"]
+        # Ainda fora do placar do amistoso - ou só esperando os outros jogos / o
+        # desempate dele (_report_friendlies, quando a sessão acaba): o amistoso
+        # segue aberto e a partida retomada continua este jogo. Sem isso, o jogo 1
+        # interrompido de um amistoso de 2 jogos virava o jogo 2 no Reconectar
+        # depois de os dois saírem da sala (TIERES x JeffersonCoimbra, 30/11/2026).
+        if match["status"] == "live" or not match["game_report"]:
+            return True
+        if match["game_report"] not in (FRIENDLY_WAITING_NOTE, FRIENDLY_PENDING_NOTE):
+            return False
+        friendly = db.execute("SELECT status FROM friendly_matches WHERE id = ?", (match["friendly_id"],)).fetchone()
+        return friendly is not None and friendly["status"] == "accepted"
     return True
 
 
@@ -433,6 +443,11 @@ def reopen(db, match, session_id):
         if (match["game_report"] or "").startswith("reportado"):
             reports.withdraw_interrupted(db, match["tournament_match_id"], RECONNECT_NOTE % match["id"])
         clear = True  # sem placar no jogo: a partida retomada reporta no fim (ou ao parar de novo)
+    elif match["friendly_id"] and match["game_report"]:
+        # Esperando os outros jogos do amistoso (_can_reopen): volta a ser um jogo da
+        # sessão, e o fim da partida retomada (ou ela parada de novo) entra na soma
+        # quando a sessão acabar (_report_friendlies só olha jogos sem game_report).
+        clear = True
     db.execute("UPDATE live_matches SET status = 'live', reconnecting_at = ?, reconnect_session = ?, "
                "game_report = CASE WHEN ? THEN NULL ELSE game_report END WHERE id = ?",
                (now(), session_id, int(clear), match["id"]))

@@ -2460,6 +2460,50 @@ class LiveMatchesTest(unittest.TestCase):
         live = self.rows("SELECT * FROM live_matches")
         self.assertEqual([(r["id"], r["status"], r["friendly_id"]) for r in live], [(live_id, "live", fid)])
 
+    def test_reconnect_a_friendly_game_after_the_session_ended(self):
+        """Amistoso de 2 jogos: o 1º parou e a sessão acabou - ele fica esperando
+        os outros jogos. O Reconectar continua o mesmo card (é o jogo 1, não o 2º)
+        e o fim dele entra na soma (TIERES x JeffersonCoimbra, 30/11/2026)."""
+        fid = self.tiebreak_friendly(5, games=2)
+        self.post(state(kickoff=1000, frame=5000, goals=(0, 1)))
+        self.abandon(1000)
+        self.stream([("TIERES", 5400)])  # o replay t0, a sessão acabou
+        self.cards()
+        live_id = self.rows("SELECT id FROM live_matches")[0]["id"]
+        self.assertEqual(self.rows("SELECT game_report FROM live_matches")[0]["game_report"],
+                         "esperando os outros jogos do amistoso")
+        self.assertIn("id=%d" % live_id, self.reconnect("t0").get_data(as_text=True))
+        self.assertIn("Reconectando", self.cards())
+        resumed = dict(kickoff=0, clock=6000)
+        self.post(state(frame=30, goals=(0, 1), **resumed), resume="t0")
+        live = self.rows("SELECT * FROM live_matches")
+        self.assertEqual([(r["id"], r["status"], r["game_report"]) for r in live], [(live_id, "live", None)])
+        self.assertIn("Amistoso · Jogo 1 de 2", self.cards())
+        # O fim da partida retomada nos 2 PCs: o jogo 1 vale 3 x 2, e o amistoso espera o 2º.
+        self.post(state(frame=90000, goals=(3, 2), period=1, final=True, **dict(resumed, clock=0)), resume="t0")
+        self.settle()
+        self.end_session()
+        self.cards()
+        self.assertEqual(self.rows("SELECT status FROM friendly_matches WHERE id = ?", fid)[0]["status"], "accepted")
+        self.assertEqual(self.rows("SELECT game_report FROM live_matches")[0]["game_report"],
+                         "esperando os outros jogos do amistoso")
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess["player_id"] = self.tieres
+        self.assertIn("Jogos: 1 de 2 (soma 3 x 2) - falta 1 jogo.",
+                      client.get("/torneios/amistosos/%d" % fid).get_data(as_text=True))
+
+    def test_reconnect_does_not_reopen_a_friendly_game_already_summed(self):
+        """O amistoso já fechou com a soma dos jogos: o jogo interrompido não volta."""
+        fid = self.tiebreak_friendly(5, games=1)
+        self.post(state(kickoff=1000, frame=5000, goals=(0, 1)))
+        self.abandon(1000)
+        self.stream([("TIERES", 5400)])
+        self.cards()
+        self.assertEqual(self.rows("SELECT status FROM friendly_matches WHERE id = ?", fid)[0]["status"], "reported")
+        self.assertIn("id=0", self.reconnect("t0").get_data(as_text=True))
+        self.assertEqual(self.rows("SELECT status FROM live_matches")[0]["status"], "abandoned")
+
     def test_old_pending_interrupted_reports_lose_the_deadline(self):
         from app.db import ensure_live_columns
         self.make_league()
