@@ -69,11 +69,8 @@ class WithdrawStoreTest(unittest.TestCase):
             if not pending:
                 return stage
             hg, ag = self.rng.randint(0, 3), self.rng.randint(0, 3)
-            try:
-                store.record_result(self.db, self.t(tid), pending[0]["id"], hg, ag)
-            except TournamentError:
-                self.db.rollback()
-                store.record_result(self.db, self.t(tid), pending[0]["id"], hg, ag, 4, 3)
+            # Os pênaltis só ficam no jogo de desempate empatado (store.record_result).
+            store.record_result(self.db, self.t(tid), pending[0]["id"], hg, ag, 4, 3)
             self.db.commit()
 
     def withdraw(self, tid, entry_id, reason=REASON):

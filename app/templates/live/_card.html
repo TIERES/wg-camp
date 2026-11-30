@@ -64,8 +64,9 @@
       <div class="live-pk" data-live-pk="{{ c.id }}">{% for side in c.pk %}{% set team = c.teams[loop.index0].name %}<span class="live-pk-side">{% for kick in side %}<svg class="live-pk-ball {{ kick }}" viewBox="0 0 24 24" role="img" aria-label="{{ team }}: {{ loop.index }}ª cobrança {{ kick_label[kick] }}"><title>{{ team }}: {{ loop.index }}ª cobrança {{ kick_label[kick] }}</title><circle cx="12" cy="12" r="9"/><path class="live-pk-patch" d="m12 7 4 3-1.5 4.5h-5L8 10z"/><path d="M12 3v4M21 10h-5M3 10h5M7 20l2.5-5.5M17 20l-2.5-5.5"/></svg>{% endfor %}</span>{% endfor %}</div>{% endif %}{% endif %}</div>{% endif %}
     {% endfor %}
   </div>
+  {% if c.wrong %}<div class="live-tie live-wrong" role="alert">{{ 'Não valeu para o desempate' if c.status != 'live' else 'Atenção: assim não vale para o desempate' }}<span class="live-tie-notice">{{ c.wrong[0]|upper }}{{ c.wrong[1:] }}.{% if c.status != 'live' %} Joguem de novo como o campeonato pede.{% endif %}</span></div>{% endif %}
   {% if c.tie %}
-  <div class="live-tie">{{ c.tie.label }}{% if c.tie.aggregate %}<span>Total com jogo de ida: {{ c.tie.aggregate[0] }} - {{ c.tie.aggregate[1] }}{% if c.tie.provisional %} <small title="O placar do jogo de ida ainda não foi confirmado pelos jogadores">(ida não confirmada)</small>{% endif %}</span>{% endif %}</div>
+  <div class="live-tie">{{ c.tie.label }}{% if c.tie.aggregate %}<span>Total com jogo de ida: {{ c.tie.aggregate[0] }} - {{ c.tie.aggregate[1] }}{% if c.tie.provisional %} <small title="O placar do jogo de ida ainda não foi confirmado pelos jogadores">(ida não confirmada)</small>{% endif %}</span>{% endif %}{% if c.tie.notice %}<span class="live-tie-notice">{{ c.tie.notice }}</span>{% endif %}</div>
   {% endif %}
   {# Os botões de quem joga a partida, numa linha embaixo do placar, todos do mesmo
      tamanho, só com o texto (no celular, um embaixo do outro):

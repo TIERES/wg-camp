@@ -8,6 +8,12 @@ A configuração fica em tournaments.settings_json. Chaves usadas:
                 ko_arrange
   ucl:          pots, per_pot, direct, ko_legs, final_legs, third_place, ko_arrange
   knockout:     ko_legs, final_legs, third_place, ko_arrange
+  (todos os que têm mata-mata têm também ko_tiebreak)
+
+ko_tiebreak (Empate no confronto do mata-mata - TIEBREAKS): o confronto
+empatado (no agregado da ida e volta, ou o jogo único) não usa os pênaltis do
+último jogo: nasce um jogo de desempate no confronto (store._sync_deciders),
+pênaltis direto (o modo Pênaltis do jogo) ou uma nova partida, até alguém vencer.
 
 ko_arrange (Ordem dinâmica do mata-mata): o mata-mata sorteado/montado fica em
 rascunho, sem jogos, e o organizador arrasta os jogadores nas chaves iniciais
@@ -39,15 +45,55 @@ FORMATS = {
 DEFAULTS = {
     "league": {"legs": 2},
     "league_knockout": {"legs": 1, "playoff_qualifiers": 4, "ko_legs": 1, "final_legs": 1, "third_place": False,
-                        "ko_arrange": False},
+                        "ko_arrange": False, "ko_tiebreak": 2},
     "world_cup": {"groups": 2, "group_legs": 1, "group_matchups": "within", "qualifiers": 2, "ko_legs": 1,
-                  "final_legs": 1, "third_place": True, "ko_arrange": False},
+                  "final_legs": 1, "third_place": True, "ko_arrange": False, "ko_tiebreak": 2},
     "dynamic_groups": {"groups": 2, "group_names": [], "group_legs": 1, "group_matchups": "within", "qualifiers": 2,
-                       "ko_legs": 1, "final_legs": 1, "third_place": True, "ko_arrange": False},
+                       "ko_legs": 1, "final_legs": 1, "third_place": True, "ko_arrange": False, "ko_tiebreak": 2},
     "ucl": {"pots": 4, "per_pot": 1, "direct": 2, "ko_legs": 2, "final_legs": 1, "third_place": False,
-            "ko_arrange": False},
-    "knockout": {"ko_legs": 1, "final_legs": 1, "third_place": False, "ko_arrange": False},
+            "ko_arrange": False, "ko_tiebreak": 2},
+    "knockout": {"ko_legs": 1, "final_legs": 1, "third_place": False, "ko_arrange": False, "ko_tiebreak": 2},
 }
+
+# Empate no confronto do mata-mata (ko_tiebreak): (rótulo, o que os jogadores
+# fazem, as opções do jogo na partida de desempate). settings = os bits do jogo
+# (Prorrogação 1, Gol de ouro 2, Pênaltis 4 - o byte de opções que o RetroArch
+# TIERES lê); None no modo Pênaltis, que não tem essas opções. pens: os
+# pênaltis decidem o desempate empatado; sem eles, nasce outro desempate.
+TIEBREAKS = {
+    1: {"label": "Decisão por pênaltis direto",
+        "detail": "uma nova partida só de pênaltis entre as duas equipes (modo Pênaltis do jogo)",
+        "short": "pênaltis direto", "pk": True, "pens": True, "settings": None},
+    2: {"label": "Decisão por nova partida com pênaltis",
+        "detail": "uma nova partida de 2 tempos; se empatar de novo, pênaltis",
+        "short": "nova partida com pênaltis", "pk": False, "pens": True, "settings": 4},
+    3: {"label": "Decisão por nova partida com gol de ouro e pênaltis",
+        "detail": "uma nova partida com prorrogação com gol de ouro e pênaltis",
+        "short": "nova partida com gol de ouro e pênaltis", "pk": False, "pens": True, "settings": 7},
+    4: {"label": "Decisão por nova partida com gol de ouro",
+        "detail": "uma nova partida com prorrogação com gol de ouro; se empatar de novo, outra partida",
+        "short": "nova partida com gol de ouro", "pk": False, "pens": False, "settings": 3},
+    5: {"label": "Decisão por nova partida",
+        "detail": "uma nova partida, e outra sempre que terminar empatada, até desempatar",
+        "short": "nova partida", "pk": False, "pens": False, "settings": 0},
+}
+DEFAULT_TIEBREAK = 2
+# As opções do jogo (o byte do RetroArch TIERES) em palavras.
+GAME_SETTINGS = ((1, "Prorrogação"), (2, "Gol de ouro"), (4, "Pênaltis"))
+
+
+def tiebreak(config):
+    """A opção de desempate do mata-mata (TIEBREAKS) da configuração; campeonato
+    de antes da opção = DEFAULT_TIEBREAK."""
+    choice = _int((config or {}).get("ko_tiebreak"), DEFAULT_TIEBREAK)
+    return dict(TIEBREAKS.get(choice) or TIEBREAKS[DEFAULT_TIEBREAK], choice=choice if choice in TIEBREAKS
+                else DEFAULT_TIEBREAK)
+
+
+def settings_text(bits):
+    """As opções do jogo em palavras: "Prorrogação OFF, Gol de ouro OFF, Pênaltis ON"."""
+    return ", ".join("%s %s" % (name, "ON" if bits & bit else "OFF") for bit, name in GAME_SETTINGS)
+
 
 MIN_PLAYERS, MAX_PLAYERS = 2, 64
 # Grupos dinâmicos: quantos grupos e o tamanho do nome de cada um.
@@ -119,6 +165,8 @@ def config_error(fmt, config, players):
     for key in ("legs", "group_legs", "ko_legs", "final_legs"):
         if key in config and config[key] not in (1, 2):
             return "Os jogos devem ser de ida (1) ou ida e volta (2)."
+    if "ko_tiebreak" in config and config["ko_tiebreak"] not in TIEBREAKS:
+        return "Escolha como fica o empate no confronto do mata-mata."
     if fmt == "league_knockout":
         qualifiers = config["playoff_qualifiers"]
         if not 2 <= qualifiers < players:
@@ -168,6 +216,8 @@ def describe(fmt, config):
     third = "; com disputa de 3º lugar" if config.get("third_place") else ""
     if config.get("ko_arrange"):
         third += "; chaves iniciais do mata-mata definidas pelo organizador"
+    if fmt != "league":
+        third += "; empate no confronto: " + tiebreak(config)["label"][0].lower() + tiebreak(config)["label"][1:]
     if fmt == "league":
         return f"Pontos corridos em {turns(config['legs'])}."
     if fmt == "league_knockout":

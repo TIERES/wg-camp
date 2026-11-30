@@ -516,8 +516,10 @@ def _walkover_tie(db, tie):
     loser = gone[0] if len(gone) == 1 else tie["entry_b"]
     tournament = db.execute("SELECT t.* FROM tournaments t JOIN tournament_stages s ON s.tournament_id = t.id "
                             "WHERE s.id = ?", (tie["stage_id"],)).fetchone()
-    for match in tie_matches(db, tie["id"]):
-        if match["status"] != "confirmed":
+    for row in tie_matches(db, tie["id"]):
+        # Um WO decide o confronto e apaga os desempates (_sync_deciders): relê o jogo.
+        match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (row["id"],)).fetchone()
+        if match is not None and match["status"] != "confirmed":
             _record_walkover(db, tournament, match, loser)
 
 
@@ -685,11 +687,11 @@ def _new_group(db, stage_id, seq, name, members):
     return group_id
 
 
-def _new_match(db, stage_id, round_no, home, away, group_id=None, tie_id=None, leg=1):
+def _new_match(db, stage_id, round_no, home, away, group_id=None, tie_id=None, leg=1, decider=None):
     db.execute(
         "INSERT INTO tournament_matches (stage_id, group_id, tie_id, round, leg, home_entry_id, away_entry_id, "
-        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (stage_id, group_id, tie_id, round_no, leg, home, away, now(), now()))
+        "decider, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (stage_id, group_id, tie_id, round_no, leg, home, away, decider, now(), now()))
 
 
 def _round_robin_stage(db, tournament, seq, kind, name, groups, legs, names=None):
@@ -1059,33 +1061,174 @@ def tie_matches(db, tie_id):
     return db.execute("SELECT * FROM tournament_matches WHERE tie_id = ? ORDER BY leg", (tie_id,)).fetchall()
 
 
+def stage_tiebreak(db, stage_id):
+    """A opção de desempate do mata-mata (formats.TIEBREAKS) do campeonato da fase."""
+    row = db.execute("SELECT t.settings_json FROM tournaments t JOIN tournament_stages s ON s.tournament_id = t.id "
+                     "WHERE s.id = ?", (stage_id,)).fetchone()
+    return formats.tiebreak(settings_of(row) if row else {})
+
+
 def needs_pens(db, match):
-    """Último jogo de um confronto de mata-mata empatado no agregado (contando
-    este placar)? Então os pênaltis decidem."""
-    if not match["tie_id"]:
+    """O jogo tem pênaltis? Só o jogo de desempate do confronto (decider): o
+    do modo Pênaltis sempre, a nova partida quando a opção do campeonato tem
+    pênaltis (e o placar dela empatar). O confronto empatado não usa mais os
+    pênaltis do último jogo - nasce o desempate (_sync_deciders)."""
+    if not match["tie_id"] or not match["decider"]:
         return False
-    tie = _tie(db, match["tie_id"])
-    return match["leg"] == tie["legs"]
+    return match["decider"] == "pk" or stage_tiebreak(db, match["stage_id"])["pens"]
 
 
 def other_legs_goals(db, match):
     """Gols já confirmados nos outros jogos do confronto, como (mandante, visitante)
-    deste jogo: a tela só mostra os pênaltis se o agregado com este placar empatar."""
+    deste jogo: a tela só mostra os pênaltis se o agregado com este placar empatar.
+    No jogo de desempate, só o placar dele conta: (0, 0)."""
     home = away = 0
+    if match["tie_id"] and match["decider"]:
+        return home, away
     for other in tie_matches(db, match["tie_id"]) if match["tie_id"] else ():
-        if other["id"] != match["id"] and other["status"] == "confirmed":
+        if other["id"] != match["id"] and other["status"] == "confirmed" and not other["decider"]:
             same = other["home_entry_id"] == match["home_entry_id"]
             home += other["home_goals"] if same else other["away_goals"]
             away += other["away_goals"] if same else other["home_goals"]
     return home, away
 
 
-def _tie_outcome(db, tie):
+# --- Mata-mata: desempate (formats.TIEBREAKS) ---------------------------------
+#
+# O confronto que termina empatado (o agregado da ida e volta, ou o jogo único)
+# ganha um jogo de desempate (tournament_matches.decider, leg depois dos do
+# confronto): no modo Pênaltis do jogo ('pk' - só os pênaltis valem) ou uma nova
+# partida ('match' - vence quem fizer mais gols e, empatada, os pênaltis quando a
+# opção os tem). Desempate empatado sem vencedor = outro desempate, até alguém
+# vencer. Um placar corrigido que desfaz o empate apaga os desempates sem resultado.
+
+def deciders_of(matches):
+    """Os jogos de desempate do confronto (de tie_matches), na ordem."""
+    return [m for m in matches if m["decider"]]
+
+
+def decider_winner(match):
+    """Quem venceu o jogo de desempate confirmado (inscrição), ou None (empatou
+    sem pênaltis: vem outro desempate)."""
+    if match["walkover_entry_id"]:
+        return match["away_entry_id"] if match["walkover_entry_id"] == match["home_entry_id"] else match["home_entry_id"]
+    if match["decider"] != "pk" and match["home_goals"] != match["away_goals"]:
+        return match["home_entry_id"] if match["home_goals"] > match["away_goals"] else match["away_entry_id"]
+    if match["home_pens"] is not None and match["away_pens"] is not None and match["home_pens"] != match["away_pens"]:
+        return match["home_entry_id"] if match["home_pens"] > match["away_pens"] else match["away_entry_id"]
+    return None
+
+
+PK_MENU = "no jogo, a 2ª opção da partida (Pênaltis / Penales / Penalti)"
+
+
+def decider_instructions(choice):
+    """Como jogar o desempate (formats.TIEBREAKS), em uma frase: o modo Pênaltis
+    do jogo ou as opções da nova partida."""
+    if choice["pk"]:
+        return "partida só de pênaltis: " + PK_MENU
+    return "nova partida com " + formats.settings_text(choice["settings"])
+
+
+def tie_notice(db, match):
+    """O confronto do jogo terminou empatado e ganhou desempate: {"text": o aviso
+    ("Empate no agregado (5 x 5): decisão por ... - ..."), "aggregate": os gols do
+    confronto do ponto de vista do jogo (mandante, visitante), "decider": o jogo de
+    desempate ainda sem resultado (ou None), "count": quantos desempates}. None sem desempate."""
+    if not match["tie_id"]:
+        return None
+    matches = tie_matches(db, match["tie_id"])
+    deciders = deciders_of(matches)
+    if not deciders:
+        return None
+    home = away = 0
+    regular = [m for m in matches if not m["decider"]]
+    for m in regular:
+        same = m["home_entry_id"] == match["home_entry_id"]
+        home += (m["home_goals"] if same else m["away_goals"]) or 0
+        away += (m["away_goals"] if same else m["home_goals"]) or 0
+    choice = stage_tiebreak(db, match["stage_id"])
+    label = choice["label"][0].lower() + choice["label"][1:]
+    where = "Empate no agregado" if len(regular) > 1 else "Empate no jogo"
+    pending = next((d for d in deciders if d["status"] != "confirmed"), None)
+    text = f"{where} ({home} x {away}): {label}"
+    if pending is not None:
+        text += f" - {decider_instructions(choice)}."
+    return {"text": text, "aggregate": (home, away), "decider": pending, "count": len(deciders)}
+
+
+def sync_reported_tie(db, match_id):
+    """Um placar do jogo foi reportado, contestado ou retirado (reports.log): o
+    desempate do confronto nasce (ou sai) já com os placares reportados."""
+    row = db.execute("SELECT tie_id FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
+    if row is not None and row["tie_id"]:
+        _sync_deciders(db, _tie(db, row["tie_id"]), strict=False)
+
+
+def _effective(db, match):
+    """O placar que vale para o desempate nascer: o confirmado ou, ainda sem
+    confirmação, o reportado (o lido do jogo ou o de um jogador) - os dois
+    jogam o desempate logo depois, sem esperar as 24 h. Result, ou None sem
+    placar; "disputed" se está contestado (o organizador decide: nada muda)."""
+    if match["status"] == "confirmed":
+        return _results([match])[0]
+    if match["status"] == "disputed":
+        return "disputed"
+    if match["status"] == "reported":
+        row = db.execute("SELECT home_goals, away_goals FROM match_reports WHERE match_id = ? AND action = 'report' "
+                         "ORDER BY id DESC LIMIT 1", (match["id"],)).fetchone()
+        if row is not None and row["home_goals"] is not None:
+            return engine.Result(match["home_entry_id"], match["away_entry_id"], row["home_goals"], row["away_goals"])
+    return None
+
+
+def _sync_deciders(db, tie, strict=True):
+    """Quem venceu o confronto (ou None) e os jogos de desempate certos para ele:
+    o confronto com os jogos todos com placar (confirmado ou reportado -
+    _effective) e empatado ganha o próximo desempate; os que sobram (um placar
+    corrigido desfez o empate ou decidiu um desempate anterior) saem. O vencedor
+    só sai dos placares confirmados. Desempate que sobra com resultado: strict
+    (o organizador mudou um placar) = TournamentError; sem strict (um reporte
+    mudou - sync_reported_tie) ele fica."""
     matches = tie_matches(db, tie["id"])
-    confirmed = [m for m in matches if m["status"] == "confirmed"]
-    last = matches[-1] if matches else None
-    pens = (last["home_pens"], last["away_pens"]) if last is not None and last["status"] == "confirmed" else None
-    return engine.tie_outcome(tie["entry_a"], tie["entry_b"], tie["legs"], _results(confirmed), pens), len(confirmed)
+    regular = [m for m in matches if not m["decider"]]
+    deciders = deciders_of(matches)
+    effective = [_effective(db, m) for m in regular]
+    if "disputed" in effective:
+        return None
+    all_confirmed = all(m["status"] == "confirmed" for m in regular)
+    winner, needed = None, 0
+    if regular and None not in effective:
+        # Pênaltis no último jogo: os de antes do desempate (placar já gravado assim).
+        last = regular[-1]
+        pens = (last["home_pens"], last["away_pens"]) if all_confirmed and last["home_pens"] is not None else None
+        leader = engine.tie_outcome(tie["entry_a"], tie["entry_b"], tie["legs"], effective, pens)
+        if leader is not None:
+            winner = leader if all_confirmed else None
+        else:
+            needed = len(deciders) + 1
+            for index, decider in enumerate(deciders):
+                if decider["status"] != "confirmed":
+                    needed = index + 1
+                    break
+                if decider_winner(decider) is not None:
+                    winner = decider_winner(decider) if all_confirmed else None
+                    needed = index + 1
+                    break
+    for index, decider in enumerate(deciders[needed:], needed + 1):
+        if decider["status"] == "confirmed":
+            if not strict:
+                continue
+            raise TournamentError(f"Esse resultado muda o desempate do confronto, mas o desempate {index} já tem "
+                                  "resultado. Apague primeiro o resultado dele.")
+        db.execute("DELETE FROM tournament_matches WHERE id = ?", (decider["id"],))
+    if needed > len(deciders):
+        choice = stage_tiebreak(db, tie["stage_id"])
+        last_leg = max(m["leg"] for m in matches)
+        # O melhor colocado (entry_a) é o mandante do desempate, como na volta.
+        _new_match(db, tie["stage_id"], tie["round"], tie["entry_a"], tie["entry_b"], tie_id=tie["id"],
+                   leg=last_leg + 1, decider="pk" if choice["pk"] else "match")
+    return winner
 
 
 # --- Resultados e W$ por jogo -------------------------------------------------
@@ -1102,7 +1245,8 @@ def _pay_match(db, tournament, match):
     # jogador, e o débito da derrota sai dele para o bônus do campeonato (bonus_cents).
     to_bonus = bool(tournament["scorer_prize"])
     bonus = 0
-    if match["status"] == "confirmed":
+    # O desempate só de pênaltis (decider 'pk') não é um jogo: sem W$ (como os pênaltis).
+    if match["status"] == "confirmed" and match["decider"] != "pk":
         for entry_id, scored, conceded in ((match["home_entry_id"], match["home_goals"], match["away_goals"]),
                                            (match["away_entry_id"], match["away_goals"], match["home_goals"])):
             kind = "vitoria" if scored > conceded else "empate" if scored == conceded else "derrota"
@@ -1149,6 +1293,16 @@ def record_result(db, tournament, match_id, home_goals, away_goals, home_pens=No
             raise TournamentError("Placar inválido.")
     if not needs_pens(db, match) or walkover is not None:
         home_pens = away_pens = None
+    elif match["decider"] == "pk":
+        # Desempate no modo Pênaltis: só os pênaltis valem (o placar fica 0 x 0).
+        home_goals = away_goals = 0
+        if home_pens is None or away_pens is None:
+            raise TournamentError("Desempate por pênaltis: informe o placar dos pênaltis.")
+    elif home_goals != away_goals or home_pens is None or away_pens is None:
+        # Nova partida decidida no tempo de jogo (ou empatada sem pênaltis: vem outro desempate).
+        home_pens = away_pens = None
+    if home_pens is not None and home_pens == away_pens:
+        raise TournamentError("Os pênaltis não podem terminar empatados.")
     db.execute(
         "UPDATE tournament_matches SET home_goals = ?, away_goals = ?, home_pens = ?, away_pens = ?, "
         "status = 'confirmed', result_version = result_version + 1, confirmed_at = ?, updated_at = ?, "
@@ -1157,21 +1311,17 @@ def record_result(db, tournament, match_id, home_goals, away_goals, home_pens=No
     _pay_match(db, tournament, db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone())
     if match["tie_id"]:
         tie = _tie(db, match["tie_id"])
-        legs = tie_matches(db, tie["id"])
+        legs = [m for m in tie_matches(db, tie["id"]) if not m["decider"]]
         if all(m["status"] == "confirmed" for m in legs):
             goals = {tie["entry_a"]: 0, tie["entry_b"]: 0}
             for m in legs:
                 goals[m["home_entry_id"]] += m["home_goals"]
                 goals[m["away_entry_id"]] += m["away_goals"]
             if goals[tie["entry_a"]] != goals[tie["entry_b"]]:
-                # Decidido no tempo normal: pênaltis não valem.
-                db.execute("UPDATE tournament_matches SET home_pens = NULL, away_pens = NULL WHERE tie_id = ?",
-                           (tie["id"],))
-        winner, confirmed = _tie_outcome(db, tie)
-        if winner is None and confirmed == tie["legs"]:
-            raise TournamentError("Empate no agregado: informe os pênaltis do último jogo do confronto "
-                                  "(e eles não podem terminar empatados).")
-        _set_winner(db, tie, winner)
+                # Decidido no tempo normal: pênaltis gravados antes do desempate não valem.
+                db.execute("UPDATE tournament_matches SET home_pens = NULL, away_pens = NULL WHERE tie_id = ? "
+                           "AND decider IS NULL", (tie["id"],))
+        _set_winner(db, tie, _sync_deciders(db, _tie(db, tie["id"])))
     db.execute("UPDATE tournaments SET updated_at = ? WHERE id = ?", (now(), tournament["id"]))
 
 
@@ -1190,6 +1340,9 @@ def clear_result(db, tournament, match_id):
                "away_pens = NULL, status = 'scheduled', result_version = result_version + 1, confirmed_at = NULL, "
                "walkover_entry_id = NULL, updated_at = ? WHERE id = ?", (now(), match_id))
     _pay_match(db, tournament, db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone())
+    if match["tie_id"]:
+        # Sem esse placar, o confronto não está mais empatado: saem os desempates seguintes.
+        _sync_deciders(db, _tie(db, match["tie_id"]))
 
 
 # --- Classificação, avanço de fase e encerramento ----------------------------

@@ -2690,6 +2690,75 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertIn("<span>Croácia</span><small>ANDERSHOW</small>", games)
         self.assertIn("<span>Grécia</span><small>TIERES</small>", games)
 
+    def decider_league(self, settings_json='{"legs": 1, "ko_tiebreak": 2}'):
+        """O jogo da liga feito de desempate de um confronto (store._sync_deciders): o
+        RetroArch TIERES manda as opções do jogo e o campeonato pede Pênaltis ON (opção 2)."""
+        t, group, entries = self.make_league()
+        with self.app.app_context():
+            db = get_db()
+            stage = db.execute("SELECT stage_id FROM tournament_matches").fetchone()[0]
+            tie = db.execute("INSERT INTO tournament_ties (stage_id, round, position, legs, entry_a, entry_b) "
+                             "VALUES (?, 1, 1, 1, ?, ?)", (stage, entries[1], entries[0])).lastrowid
+            db.execute("UPDATE tournament_matches SET tie_id = ?, leg = 2, decider = 'match'", (tie,))
+            # O jogo do confronto, confirmado e empatado (1 x 1), antes do desempate.
+            db.execute("INSERT INTO tournament_matches (stage_id, tie_id, round, leg, home_entry_id, away_entry_id, "
+                       "home_goals, away_goals, status, created_at, updated_at) "
+                       "VALUES (?, ?, 1, 1, ?, ?, 1, 1, 'confirmed', ?, ?)", (stage, tie, entries[1], entries[0], now(), now()))
+            db.execute("UPDATE tournaments SET settings_json = ?", (settings_json,))
+            db.commit()
+        return t
+
+    def test_decider_played_with_other_game_settings_does_not_count(self):
+        self.decider_league()
+        wrong = dict_state(state(goals=(1, 0)), settings=0)
+        self.post(wrong)
+        cards = self.cards()
+        self.assertIn("Atenção: assim não vale para o desempate", cards)
+        self.assertIn("Jogado com Prorrogação OFF, Gol de ouro OFF, Pênaltis OFF; o desempate pede "
+                      "Prorrogação OFF, Gol de ouro OFF, Pênaltis ON.", cards)
+        self.post(dict_state(state(goals=(2, 1), period=1, clock=0, final=True, frame=90000), settings=0))
+        self.post(dict_state(state(goals=(2, 1), period=1, clock=0, final=True, frame=90000), settings=0),
+                  reporter="ANDERSHOW")
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_matches SET finished_at = ?",
+                       ((datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat(),))
+            db.commit()
+        cards = self.cards()
+        self.assertIn("Não valeu para o desempate", cards)
+        self.assertEqual(self.rows("SELECT status FROM tournament_matches WHERE decider IS NOT NULL")[0]["status"], "scheduled")
+        self.assertIsNone(self.rows("SELECT tournament_match_id FROM live_matches")[0]["tournament_match_id"])
+        # Jogado de novo com Pênaltis ON: vale.
+        right = lambda **kw: dict_state(state(kickoff=5000, **kw), settings=4)
+        self.post(right(goals=(1, 0)))
+        self.post(right(goals=(2, 1), period=1, clock=0, final=True, frame=90000))
+        self.post(right(goals=(2, 1), period=1, clock=0, final=True, frame=90000), reporter="ANDERSHOW")
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_matches SET finished_at = ?",
+                       ((datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat(),))
+            db.commit()
+        self.cards()
+        self.assertEqual(self.rows("SELECT status FROM tournament_matches WHERE decider IS NOT NULL")[0]["status"], "reported")
+
+    def test_penalty_mode_only_counts_for_the_penalties_decider(self):
+        self.decider_league('{"legs": 1, "ko_tiebreak": 1}')
+        with self.app.app_context():
+            get_db().execute("UPDATE tournament_matches SET decider = 'pk' WHERE leg = 2")
+            get_db().commit()
+        self.post(dict_state(state(goals=(0, 0)), settings=0))  # partida normal, não o modo Pênaltis
+        self.assertIn("desempate é só de pênaltis", self.cards())
+        with self.app.app_context():
+            from app import live
+            get_db().execute("UPDATE live_matches SET state_json = ?",
+                             (json.dumps(dict(json.loads(state(goals=(0, 0))), mode="pk")),))
+            get_db().commit()
+            match = get_db().execute("SELECT * FROM live_matches").fetchone()
+            self.assertIsNone(live._decider_mismatch(get_db(), match))
+            # O modo Pênaltis num jogo que não é o desempate por pênaltis não vale.
+            get_db().execute("UPDATE tournament_matches SET decider = NULL WHERE leg = 2")
+            self.assertIn("só vale para o desempate por pênaltis", live._decider_mismatch(get_db(), match))
+
     def test_round_mode_scorers_by_we_camp_player(self):
         """Um time diferente a cada rodada: artilharia e assistências por jogador do WE Camp
         (como os pontos), com a bola que abre os jogadores do jogo/times com que fez os gols."""

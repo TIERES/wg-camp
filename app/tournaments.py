@@ -426,7 +426,9 @@ def _stage_views(db, tournament, provisional=None):
                 name = engine.round_name(len(main), view["settings"].get("first_round_name"), round_no == 1)
                 items = []
                 for tie in per_round[round_no]:
-                    legs = [m for m in matches if m["tie_id"] == tie["id"]]
+                    # Os jogos de desempate (store._sync_deciders) ficam à parte, abaixo do confronto.
+                    legs = [m for m in matches if m["tie_id"] == tie["id"] and not m["decider"]]
+                    deciders = [m for m in matches if m["tie_id"] == tie["id"] and m["decider"]]
                     aggregate = None
                     if tie["legs"] == 2 and legs and all(m["status"] == "confirmed" for m in legs):
                         aggregate = {tie["entry_a"]: 0, tie["entry_b"]: 0}
@@ -435,7 +437,7 @@ def _stage_views(db, tournament, provisional=None):
                             aggregate[m["away_entry_id"]] += m["away_goals"]
                     feeder = None if tie["is_third_place"] else feeders.get(tie["id"])
                     alone = [e for e in (tie["entry_a"], tie["entry_b"]) if e]
-                    items.append({"tie": tie, "legs": legs, "aggregate": aggregate,
+                    items.append({"tie": tie, "legs": legs, "aggregate": aggregate, "deciders": deciders,
                                   "passes": usernames.get(alone[0]) if tie["is_bye"] and len(alone) == 1 else None,
                                   "empty_slots": empty_slots.get(tie["id"], set()),
                                   "label": "Disputa de 3º lugar" if tie["is_third_place"] else
@@ -454,6 +456,15 @@ def _stage_views(db, tournament, provisional=None):
                     names[round_no + 0.5] = "Repescagem"
                     if not rounds[round_no]:
                         del rounds[round_no]
+            # Os jogos de desempate num bloco próprio, logo depois da rodada (ou da repescagem) deles.
+            for round_no in list(rounds):
+                extra = [m for m in rounds[round_no] if m["decider"]]
+                if extra:
+                    rounds[round_no] = [m for m in rounds[round_no] if not m["decider"]]
+                    rounds[round_no + 0.1] = extra
+                    names[round_no + 0.1] = names.get(round_no, f"Rodada {round_no}") + " · Desempate"
+                    if not rounds[round_no]:
+                        del rounds[round_no]
             # A disputa de 3º lugar num bloco próprio, logo antes da final: o bloco "Final" só com a final.
             third = {t["id"] for t in ties if t["is_third_place"]}
             for round_no in list(rounds):
@@ -461,7 +472,7 @@ def _stage_views(db, tournament, provisional=None):
                 if playoff:
                     rounds[round_no] = [m for m in rounds[round_no] if m["tie_id"] not in third]
                     rounds[round_no - 0.25] = playoff
-                    names[round_no - 0.25] = "Disputa de 3º lugar"
+                    names[round_no - 0.25] = "Disputa de 3º lugar" + (" · Desempate" if playoff[0]["decider"] else "")
                     if not rounds[round_no]:
                         del rounds[round_no]
         else:
@@ -492,7 +503,7 @@ def _stage_views(db, tournament, provisional=None):
             tie_legs = {t["id"]: t["legs"] for t in ties}
             for rnd in view["rounds"]:
                 ms = rnd["matches"]
-                if ms and all(tie_legs.get(m["tie_id"]) == 2 for m in ms):
+                if ms and all(tie_legs.get(m["tie_id"]) == 2 and not m["decider"] for m in ms):
                     rnd["legs"] = [[m for m in ms if m["leg"] == 1], [m for m in ms if m["leg"] == 2]]
         elif names.get(1) == "Ida" and len(view["rounds"]) == 2:
             ida, volta = view["rounds"]
@@ -1885,7 +1896,7 @@ def new():
     selected = {int(v) for v in form.getlist("team_ids") if v.isdigit()} if form else set()
     return render_template("tournaments/new.html", games=games, form=form, max_fee=max_fee,
                            format_labels=formats.FORMATS, defaults=formats.DEFAULTS, splits=PRIZE_SPLITS,
-                           matchup_labels=formats.MATCHUPS,
+                           matchup_labels=formats.MATCHUPS, tiebreaks=formats.TIEBREAKS,
                            min_players=formats.MIN_PLAYERS, max_players=formats.MAX_PLAYERS,
                            team_modes=TEAM_MODES, catalog=_team_catalog(db), selected=selected,
                            friends=friends.friends(db, session["player_id"]), max_helpers=editors.MAX_HELPERS,
@@ -2083,12 +2094,15 @@ def manage(slug):
     full = can_manage(tournament)
     stages = _stage_views(db, tournament)
     current = stages[-1] if stages else None
-    decisive = {}  # último jogo de cada confronto -> gols dos outros jogos (pênaltis só com empate)
+    # Jogos com pênaltis -> gols dos outros jogos (os campos só aparecem com empate): o jogo
+    # de desempate (store.needs_pens), que conta sozinho - (0, 0).
+    decisive = {}
     if current and current["stage"]["kind"] == "knockout":
         for rnd in current["bracket"]:
             for item in rnd["items"]:
-                if item["legs"]:
-                    decisive[item["legs"][-1]["id"]] = store.other_legs_goals(db, item["legs"][-1])
+                for decider in item["deciders"]:
+                    if store.needs_pens(db, decider):
+                        decisive[decider["id"]] = (0, 0)
     can_advance = can_finish = False
     if current and tournament["status"] == "running":
         complete = store.stage_complete(db, current["stage"])
@@ -2193,7 +2207,7 @@ def manage(slug):
                            full=full, helpers=helpers, helper_options=helper_options,
                            max_helpers=editors.MAX_HELPERS, change=change_view, basic=basic,
                            needs_confirmation=_needs_confirmation(db, tournament),
-                           format_labels=formats.FORMATS, matchup_labels=formats.MATCHUPS,
+                           format_labels=formats.FORMATS, matchup_labels=formats.MATCHUPS, tiebreaks=formats.TIEBREAKS,
                            defaults=formats.DEFAULTS, splits=PRIZE_SPLITS, min_players=formats.MIN_PLAYERS,
                            max_players=formats.MAX_PLAYERS, team_modes=TEAM_MODES,
                            open_reports=open_reports, my_entry_id=None if is_admin() or not my_entry else my_entry[0],
@@ -2884,6 +2898,8 @@ def match(slug, match_id):
         dispute=reports.last_dispute(db, match_id) if m["status"] == "disputed" else None,
         deadline=reports.deadline(db, m) if m["status"] == "reported" else None,
         decisive=store.needs_pens(db, m), pens_agg=store.other_legs_goals(db, m), open=open_,
+        # Confronto do mata-mata empatado: o aviso do desempate (store.tie_notice).
+        tie_notice=store.tie_notice(db, m),
         # Um time diferente a cada rodada: os campos "Time de ..." no reporte e no resultado do organizador.
         round_teams=[row["name"] for row in db.execute(
             "SELECT name FROM teams WHERE is_active = 1 ORDER BY name COLLATE NOCASE")]

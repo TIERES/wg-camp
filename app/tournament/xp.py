@@ -77,7 +77,7 @@ SELECT id, home, away, home_goals, away_goals, quitter FROM (
     JOIN tournaments t ON t.id = s.tournament_id
     JOIN tournament_entries he ON he.id = m.home_entry_id
     JOIN tournament_entries ae ON ae.id = m.away_entry_id
-    WHERE m.status = 'confirmed' AND t.status != 'cancelled'
+    WHERE m.status = 'confirmed' AND t.status != 'cancelled' AND m.decider IS NOT 'pk'
     UNION ALL
     SELECT r.match_key, r.home_id, r.away_id, r.home_goals, r.away_goals, r.quitter_id, r.confirmed_at, 1,
            r.friendly_id, COALESCE(r.game_number, 0)

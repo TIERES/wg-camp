@@ -5,7 +5,7 @@
 {% macro score(m, live_score=none) -%}
 {% set r = m if m.status == 'confirmed' else reported_score(m) %}
 {% if live_score and m.status != 'confirmed' %}<span class="score-val score-reported score-live" title="{{ score_tips.live }}" tabindex="0"><strong>{{ live_score[0] }} x {{ live_score[1] }}</strong></span>
-{%- elif r and r.home_goals is not none %}<span class="score-val score-{{ m.status }}" title="{{ 'Vitória por WO: o adversário desistiu do campeonato' if m.status == 'confirmed' and m.walkover_entry_id else score_tips[m.status] }}" tabindex="0"><strong>{{ r.home_goals }} x {{ r.away_goals }}</strong>{% if r.home_pens is not none %} <small>({{ r.home_pens }} x {{ r.away_pens }} pên.)</small>{% endif %}{% if m.status == 'confirmed' and m.walkover_entry_id %} <small class="wo-mark">WO</small>{% endif %}</span>{% else %}<span class="muted" title="{{ score_tips.scheduled }}">x</span>{% endif %}
+{%- elif r and r.home_goals is not none %}<span class="score-val score-{{ m.status }}" title="{{ 'Vitória por WO: o adversário desistiu do campeonato' if m.status == 'confirmed' and m.walkover_entry_id else score_tips[m.status] }}" tabindex="0">{% if m.decider == 'pk' and r.home_pens is not none %}<strong>{{ r.home_pens }} x {{ r.away_pens }}</strong> <small>pên.</small>{% else %}<strong>{{ r.home_goals }} x {{ r.away_goals }}</strong>{% if r.home_pens is not none %} <small>({{ r.home_pens }} x {{ r.away_pens }} pên.)</small>{% endif %}{% endif %}{% if m.status == 'confirmed' and m.walkover_entry_id %} <small class="wo-mark">WO</small>{% endif %}</span>{% else %}<span class="muted" title="{{ score_tips.scheduled }}">x</span>{% endif %}
 {%- endmacro %}
 
 {% macro status_chip(m) -%}
@@ -72,6 +72,12 @@
 {% if view.groups %}<p class="legend tiebreak-legend muted">Desempate: vitórias, saldo, gols pró, confronto direto, cartões (amarelo 1 ponto, expulsão por 2 amarelos 3, vermelho direto 4: menos pontos fica à frente) e sorteio.</p>{% endif %}
 {%- endmacro %}
 
+{# Os jogos de desempate do confronto empatado (store._sync_deciders), embaixo dele: o placar
+   do mandante (o time de cima da chave) x o visitante, ou "a jogar". #}
+{% macro decider_notes(item) -%}
+{% for d in item.deciders or [] %}<div class="tie-note decider-note">{{ 'Desempate por pênaltis' if d.decider == 'pk' else 'Desempate' }}{% if item.deciders|length > 1 %} {{ loop.index }}{% endif %}: {% if d.status == 'scheduled' %}a jogar{% else %}{{ score(d) }}{% endif %}</div>{% endfor %}
+{%- endmacro %}
+
 {# Chave do mata-mata. Jogo único: o placar ao lado de cada time, na cor do
    status. Ida e volta: botões Ida/Volta giram o card entre os dois jogos (placar
    do jogo ao lado do time) e o agregado fica à direita, verde com os 2 jogos
@@ -88,7 +94,7 @@
        vazio (sem ninguém) fica de fora. #}
     {% for item in rnd['items'] if not item.tie.is_bye or item.passes %}{% set tie = item.tie %}
     {% set mine = slug and my_entry and my_entry in (tie.entry_a, tie.entry_b) and item.legs %}
-    {% set target = (item.legs|selectattr('status', 'ne', 'confirmed')|first or item.legs|last) if mine else none %}
+    {% set games = item.legs + (item.deciders or []) %}{% set target = (games|selectattr('status', 'ne', 'confirmed')|first or games|last) if mine else none %}
     {# Por time: gols de cada jogo (none sem placar), pênaltis e quantos confirmados. #}
     {% set slots = [] %}
     {% for slot in ('a', 'b') %}{% set entry = tie['entry_' ~ slot] %}
@@ -128,6 +134,7 @@
           </{{ 'a' if mine else 'div' }}>
         {% endfor %}
         </div>
+        {{ decider_notes(item) }}
       </div>
     {% else %}
     {% set only = item.legs|first if item.legs|length == 1 else none %}
@@ -141,6 +148,7 @@
       </div>
       {% endfor %}
       {% if item.passes %}<div class="tie-note">{{ item.passes }} passa direto para a fase seguinte.</div>{% endif %}
+      {{ decider_notes(item) }}
     {% if target %}</a>{% else %}</div>{% endif %}
     {% endif %}
     {% endfor %}

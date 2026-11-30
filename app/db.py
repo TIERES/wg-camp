@@ -408,6 +408,10 @@ CREATE TABLE IF NOT EXISTS tournament_matches (
     -- Campeonato com Premiação para artilheiro e assistência: o que este jogo pôs
     -- no bônus (store._pay_match) - o W$ de vitória/empate e o débito da derrota.
     bonus_cents INTEGER NOT NULL DEFAULT 0,
+    -- Jogo de desempate do confronto de mata-mata empatado (store._sync_deciders,
+    -- leg depois dos da ida/volta): 'pk' = só pênaltis (modo Pênaltis do jogo -
+    -- não conta como jogo no W$, XP e estatísticas), 'match' = nova partida. NULL = jogo normal.
+    decider TEXT,
     -- Campeonato com um time diferente a cada rodada (team_mode 'round'): o time que cada um usou
     -- neste jogo - lido do jogo pelo Ao vivo ou informado no reporte (store.set_match_teams).
     -- '' = ainda sem. Nos outros modos o time é o da inscrição.
@@ -760,6 +764,8 @@ def ensure_tournament_columns(database):
     match_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_matches)")}
     if match_columns and "bonus_cents" not in match_columns:
         database.execute("ALTER TABLE tournament_matches ADD COLUMN bonus_cents INTEGER NOT NULL DEFAULT 0")
+    if match_columns and "decider" not in match_columns:
+        database.execute("ALTER TABLE tournament_matches ADD COLUMN decider TEXT")
     stage_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_stages)")}
     if stage_columns and "all_played_at" not in stage_columns:
         database.execute("ALTER TABLE tournament_stages ADD COLUMN all_played_at TEXT")

@@ -172,6 +172,10 @@ def parse_state(raw):
         "waiting": _int(data.get("waiting") or 0, 0, 2),
         "whistle": _int(data.get("whistle") or 0, 0, 2 ** 31),
         "cancel": bool(data.get("cancel")),
+        # Fork novo: as opções da partida no jogo (Prorrogação 1, Gol de ouro 2, Pênaltis 4)
+        # e o modo Pênaltis ("pk") - o desempate do mata-mata (_decider_mismatch).
+        **({"settings": _int(data["settings"], 0, 255)} if "settings" in data else {}),
+        **({"mode": "pk"} if data.get("mode") == "pk" else {}),
     }
 
 
@@ -579,9 +583,12 @@ def detect_context(db, match, local_nick, visita_nick):
     if not a or not b or a == b:
         return
     content = match["content_id"]
+    # A partida do modo Pênaltis do jogo ("mode": "pk") só vale para o desempate por
+    # pênaltis do mata-mata (tournament_matches.decider 'pk'): nem amistoso, nem outro jogo.
+    pk_game = _match_state(match).get("mode") == "pk"
     # Amistoso: a ISO escolhida no convite (a de um campeonato ou uma do
     # cadastro) tem que bater; sem ISO escolhida ou sem identificação, vale.
-    row = db.execute(
+    row = None if pk_game else db.execute(
         "SELECT f.id FROM friendly_matches f LEFT JOIN tournament_isos ti ON ti.tournament_id = f.iso_tournament_id "
         "LEFT JOIN catalog_isos ci ON ci.id = f.iso_catalog_id "
         "WHERE f.status = 'accepted' "
@@ -617,7 +624,8 @@ def detect_context(db, match, local_nick, visita_nick):
         "AND ((he.player_id = ? AND ae.player_id = ?) OR (he.player_id = ? AND ae.player_id = ?)) "
         "AND (ti.content_id IS NULL OR ti.content_id = ? COLLATE NOCASE OR t.id IN "
         "(SELECT tournament_id FROM iso_profiles WHERE content_id = ? COLLATE NOCASE)) "
-        f"AND m.id NOT IN ({taken}) ORDER BY s.seq, m.round, m.leg, m.id LIMIT 1",
+        + ("AND m.decider = 'pk' " if pk_game else "")
+        + f"AND m.id NOT IN ({taken}) ORDER BY s.seq, m.round, m.leg, m.id LIMIT 1",
         (a, b, b, a, content, content, match["id"], match["is_test"])).fetchone()
     if row:
         db.execute("UPDATE live_matches SET tournament_match_id = ? WHERE id = ?", (row["id"], match["id"]))
@@ -844,7 +852,8 @@ def _context(db, match):
     o campeonato numa linha e, na outra, a fase com a rodada e a ida/volta."""
     if match["tournament_match_id"]:
         row = db.execute(
-            "SELECT m.round, m.leg, m.id, s.name AS stage_name, s.kind, t.name, t.slug, tie.legs FROM tournament_matches m "
+            "SELECT m.round, m.leg, m.id, m.decider, s.name AS stage_name, s.kind, t.name, t.slug, tie.legs "
+            "FROM tournament_matches m "
             "JOIN tournament_stages s ON s.id = m.stage_id JOIN tournaments t ON t.id = s.tournament_id "
             "LEFT JOIN tournament_ties tie ON tie.id = m.tie_id WHERE m.id = ?", (match["tournament_match_id"],)).fetchone()
         if row:
@@ -852,7 +861,10 @@ def _context(db, match):
             detail = []
             if row["kind"] != "knockout":
                 detail.append("Rodada %d" % row["round"])
-            if row["legs"] == 2:
+            if row["decider"]:
+                # O jogo de desempate do confronto empatado (store._sync_deciders).
+                detail.append("Desempate por pênaltis" if row["decider"] == "pk" else "Desempate")
+            elif row["legs"] == 2:
                 detail.append("Ida" if row["leg"] == 1 else "Volta")
             stage = row["stage_name"] or ""
             second = "%s: %s" % (stage, " · ".join(detail)) if stage and detail else stage or " · ".join(detail)
@@ -868,19 +880,32 @@ def _context(db, match):
 def _tie_view(db, match, sides, goals):
     """Mata-mata de ida e volta: "Final · Jogo 2 de 2" e, no jogo de volta, o
     total somando o jogo de ida, na ordem do card (LOCAL, VISITA). O placar da
-    ida vale confirmado ou, enquanto não, o reportado (provisional)."""
+    ida vale confirmado ou, enquanto não, o reportado (provisional).
+    Confronto empatado que ganhou desempate: "notice" = como fica a decisão
+    (store.tie_notice), no card da volta (ou do jogo único) e no do desempate,
+    que tem o rótulo "Final · Desempate"."""
     if not match["tournament_match_id"]:
         return None
+    from .tournament import store
     row = db.execute(
-        "SELECT m.leg, m.tie_id, m.home_entry_id, m.away_entry_id, s.name AS stage_name, tie.legs, "
+        "SELECT m.*, s.name AS stage_name, tie.legs, "
         "hp.username AS home_nick, ap.username AS away_nick FROM tournament_matches m "
         "JOIN tournament_stages s ON s.id = m.stage_id LEFT JOIN tournament_ties tie ON tie.id = m.tie_id "
         "JOIN tournament_entries he ON he.id = m.home_entry_id JOIN players hp ON hp.id = he.player_id "
         "JOIN tournament_entries ae ON ae.id = m.away_entry_id JOIN players ap ON ap.id = ae.player_id "
         "WHERE m.id = ?", (match["tournament_match_id"],)).fetchone()
-    if row is None or not row["tie_id"] or row["legs"] != 2:
+    if row is None or not row["tie_id"]:
         return None
-    view = {"label": "%s · Jogo %d de 2" % (row["stage_name"], row["leg"]), "aggregate": None, "provisional": False}
+    notice = store.tie_notice(db, row)
+    if row["decider"]:
+        return {"label": "%s · %s" % (row["stage_name"], "Desempate por pênaltis" if row["decider"] == "pk"
+                                      else "Desempate"),
+                "aggregate": None, "provisional": False, "notice": notice["text"] if notice else None}
+    if row["legs"] != 2:
+        return {"label": row["stage_name"], "aggregate": None, "provisional": False,
+                "notice": notice["text"]} if notice else None
+    view = {"label": "%s · Jogo %d de 2" % (row["stage_name"], row["leg"]), "aggregate": None, "provisional": False,
+            "notice": notice["text"] if notice and row["leg"] == 2 else None}
     if row["leg"] != 2:
         return view
     first = db.execute("SELECT * FROM tournament_matches WHERE tie_id = ? AND leg = 1", (row["tie_id"],)).fetchone()
@@ -1168,6 +1193,10 @@ def card(db, match):
             "pens": state.get("pens"), "pk": _shootout_view(state), "pk_winner": _shootout_winner(match, state),
             "teams": views, "stats": _stats_view(match, teams),
             "tie": _tie_view(db, match, sides, (views[0]["goals"], views[1]["goals"])),
+            # Desempate jogado com outras opções do jogo: o aviso enquanto rola e, no fim, que não valeu.
+            "wrong": (match["game_report"] or "")[len(WRONG_SETTINGS_PREFIX):]
+            if (match["game_report"] or "").startswith(WRONG_SETTINGS_PREFIX)
+            else _decider_mismatch(db, match) if match["status"] == "live" else None,
             "final": _free_final(db, match)}
 
 
@@ -1768,6 +1797,40 @@ def linked_cards(db, match_ids):
     return {row["tournament_match_id"]: url_for("live.index", partida=row["id"]) for row in rows}
 
 
+# O desempate do mata-mata (tournament_matches.decider) jogado como o campeonato
+# pede (formats.TIEBREAKS): o RetroArch TIERES manda as opções do jogo no estado
+# ("settings": Prorrogação 1, Gol de ouro 2, Pênaltis 4) e "mode": "pk" na partida
+# do modo Pênaltis. Fork sem elas: não confere.
+WRONG_SETTINGS_PREFIX = "Não valeu para o desempate: "
+
+
+def _decider_mismatch(db, match):
+    """Por que a partida (ligada a um jogo de campeonato) não vale como foi
+    jogada, ou None: o desempate com outras opções do jogo ou fora do modo
+    Pênaltis pedido, ou a partida do modo Pênaltis ligada a um jogo que não é
+    o desempate por pênaltis."""
+    from .tournament import formats, store
+    state = _match_state(match)
+    if not match["tournament_match_id"] or ("settings" not in state and "mode" not in state):
+        return None
+    game = db.execute("SELECT decider, stage_id FROM tournament_matches WHERE id = ?",
+                      (match["tournament_match_id"],)).fetchone()
+    if game is None:
+        return None
+    pk_game = state.get("mode") == "pk"
+    if game["decider"] == "pk":
+        return None if pk_game else "o desempate é só de pênaltis (no jogo, a opção Pênaltis), e a partida foi normal"
+    if pk_game:
+        return ("a partida foi no modo Pênaltis, e o desempate é uma nova partida" if game["decider"]
+                else "a partida foi no modo Pênaltis, que só vale para o desempate por pênaltis")
+    if not game["decider"] or "settings" not in state:
+        return None
+    want, got = store.stage_tiebreak(db, game["stage_id"])["settings"], int(state.get("settings") or 0) & 7
+    if got != want:
+        return "jogado com %s; o desempate pede %s" % (formats.settings_text(got), formats.settings_text(want))
+    return None
+
+
 # O 2º PC manda o fim logo depois do 1º: espera isso antes de reportar.
 REPORT_SETTLE = timedelta(minutes=1)
 GAME_REPORT_NOTE = "Placar lido do jogo pelo RetroArch TIERES (Ao vivo nº %d)."
@@ -1793,6 +1856,12 @@ def report_finished(db):
         outcome = ("sem o fim mandado pelos PCs" if not finals else "os PCs discordam do placar" if len(finals) > 1
                    else "não deu para saber quem é o mandante" if score is None else None)
         tournament = store.get_tournament(db, row["tournament_id"])
+        wrong = _decider_mismatch(db, row) if outcome is None else None
+        if wrong:
+            # Desempate jogado de outro jeito (ou o modo Pênaltis fora do desempate): não
+            # reporta e solta o jogo, para a próxima partida dos dois valer.
+            outcome = WRONG_SETTINGS_PREFIX + wrong
+            db.execute("UPDATE live_matches SET tournament_match_id = NULL WHERE id = ?", (row["id"],))
         if outcome is None:
             # Modo Server: quem ficou segue jogando e o PC dele manda o fim sozinho.
             outcome = _report_game(db, tournament, row, (*score, *pens), GAME_REPORT_NOTE % row["id"])
