@@ -2803,7 +2803,7 @@ def pick_scores(tournament, match_id):
     m = _match_or_404(db, tournament, match_id)
     home, away = _match_nicks(db, m)
     from . import live
-    cards, scores = live.pick_cards(db, tournament["id"], home, away, limit=20)
+    cards, scores = live.pick_cards(db, tournament["id"], home, away, limit=20, ninety=not m["decider"])
     return render_template("tournaments/_pick_cards.html", t=tournament, m=m, cards=cards, scores=scores,
                            home=home, away=away, back=request.args.get("voltar") == "jogo")
 

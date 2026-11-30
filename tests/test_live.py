@@ -786,7 +786,9 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertIn("Final · Jogo 1 de 2", html)
         self.assertNotIn("Total com jogo de ida", html)
 
-    def test_penalties_go_into_the_report_of_the_deciding_leg(self):
+    def test_penalties_of_the_second_leg_do_not_decide_the_tie(self):
+        """Pênaltis ligados no menu do jogo na volta: não entram no reporte (só os 90
+        minutos valem); o confronto empatado ganha o jogo de desempate."""
         from app.tournament import store
         ida, volta = self.make_tournament()
         with self.app.app_context():
@@ -802,9 +804,13 @@ class LiveMatchesTest(unittest.TestCase):
             db.execute("UPDATE live_matches SET finished_at = ?",
                        ((datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat(),))
             db.commit()
-        self.assertIn('title="Disputa de pênaltis: 4 × 3"', self.cards())
+        cards = self.cards()
+        self.assertIn('title="Disputa de pênaltis: 4 × 3"', cards)
+        self.assertIn("Vale o placar dos 90 minutos: 2 x 2", cards)
         report = self.rows("SELECT * FROM match_reports WHERE match_id = ? AND action = 'report'", volta)[0]
-        self.assertEqual((report["home_goals"], report["away_goals"], report["home_pens"], report["away_pens"]), (2, 2, 4, 3))
+        self.assertEqual((report["home_goals"], report["away_goals"], report["home_pens"], report["away_pens"]),
+                         (2, 2, None, None))
+        self.assertEqual(len(self.rows("SELECT id FROM tournament_matches WHERE decider IS NOT NULL")), 1)
 
     def test_profile_from_iso_file_name(self):
         with self.app.app_context():
@@ -2740,6 +2746,58 @@ class LiveMatchesTest(unittest.TestCase):
             db.commit()
         self.cards()
         self.assertEqual(self.rows("SELECT status FROM tournament_matches WHERE decider IS NOT NULL")[0]["status"], "reported")
+
+    def test_only_the_ninety_minutes_count_outside_the_decider(self):
+        """Prorrogação e pênaltis ligados no menu do jogo num jogo de campeonato que
+        não é o desempate: vale o placar dos 90 minutos (o gol da prorrogação, no
+        minuto 90+ da lista do fork, sai do placar, da artilharia e da página do jogo)."""
+        self.make_league()
+        scorers = ([["S.Vryzas", 17, "Karagounis"], ["S.Vryzas", 104, ""]], [["J.Leko", 20, ""]])
+        extra = lambda **kw: dict_state(state(**kw), settings=5)
+        self.post(extra(goals=(1, 1), period=2, clock=6000, scorers=(scorers[0][:1], scorers[1])))
+        cards = self.cards()
+        self.assertIn("Vale o placar dos 90 minutos: 1 x 1", cards)
+        self.assertIn("A prorrogação e os pênaltis não contam neste jogo do campeonato.", cards)
+        for reporter in ("TIERES", "ANDERSHOW"):
+            self.post(extra(goals=(2, 1), period=3, clock=0, final=True, frame=90000, scorers=scorers), reporter=reporter)
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_matches SET finished_at = ?",
+                       ((datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat(),))
+            db.commit()
+        cards = self.cards()
+        self.assertIn("Vale o placar dos 90 minutos: 1 x 1", cards)
+        match = self.rows("SELECT * FROM tournament_matches")[0]
+        report = self.rows("SELECT * FROM match_reports WHERE action = 'report'")[0]
+        self.assertEqual((match["status"], report["home_goals"], report["away_goals"]), ("reported", 1, 1))
+        tournament_id = self.rows("SELECT id FROM tournaments")[0]["id"]
+        with self.app.test_request_context():
+            from app import live
+            db = get_db()
+            board = live.tournament_scorers(db, tournament_id)
+            self.assertEqual([(r["name"], r["goals"]) for r in board["scorers"]], [("J.Leko", 1), ("S.Vryzas", 1)])
+            tm = db.execute("SELECT * FROM tournament_matches").fetchone()
+            goals = live.match_goals(db, tm, (1, 1))
+            self.assertEqual((goals["home"], goals["away"]), ([["J.Leko", 20, ""]], [["S.Vryzas", 17, "Karagounis"]]))
+
+    def test_golden_goal_counts_in_the_decider(self):
+        """No desempate com gol de ouro (opção 3: Prorrogação, Gol de ouro e Pênaltis ON),
+        o gol da prorrogação vale."""
+        self.decider_league('{"legs": 1, "ko_tiebreak": 3}')
+        scorers = ([["S.Vryzas", 17, "Karagounis"], ["S.Vryzas", 96, ""]], [["J.Leko", 20, ""]])
+        for reporter in ("TIERES", "ANDERSHOW"):
+            self.post(dict_state(state(scorers=scorers, goals=(2, 1), period=2, clock=4000, final=True, frame=90000),
+                                 settings=7), reporter=reporter)
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_matches SET finished_at = ?",
+                       ((datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat(),))
+            db.commit()
+        self.assertNotIn("Vale o placar dos 90 minutos", self.cards())
+        decider = self.rows("SELECT * FROM tournament_matches WHERE decider IS NOT NULL")[0]
+        report = self.rows("SELECT * FROM match_reports WHERE action = 'report' AND match_id = ?", decider["id"])[0]
+        # Mandante no campeonato = ANDERSHOW (VISITA no jogo): 1 x 2.
+        self.assertEqual((decider["status"], report["home_goals"], report["away_goals"]), ("reported", 1, 2))
 
     def test_penalty_mode_only_counts_for_the_penalties_decider(self):
         self.decider_league('{"legs": 1, "ko_tiebreak": 1}')

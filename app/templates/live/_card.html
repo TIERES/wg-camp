@@ -65,6 +65,7 @@
     {% endfor %}
   </div>
   {% if c.wrong %}<div class="live-tie live-wrong" role="alert">{{ 'Não valeu para o desempate' if c.status != 'live' else 'Atenção: assim não vale para o desempate' }}<span class="live-tie-notice">{{ c.wrong[0]|upper }}{{ c.wrong[1:] }}.{% if c.status != 'live' %} Joguem de novo como o campeonato pede.{% endif %}</span></div>{% endif %}
+  {% if c.ninety %}<div class="live-tie">{{ c.ninety.label }}<span class="live-tie-notice">{{ c.ninety.notice }}</span></div>{% endif %}
   {% if c.tie %}
   <div class="live-tie">{{ c.tie.label }}{% if c.tie.aggregate %}<span>Total com jogo de ida: {{ c.tie.aggregate[0] }} - {{ c.tie.aggregate[1] }}{% if c.tie.provisional %} <small title="O placar do jogo de ida ainda não foi confirmado pelos jogadores">(ida não confirmada)</small>{% endif %}</span>{% endif %}{% if c.tie.notice %}<span class="live-tie-notice">{{ c.tie.notice }}</span>{% endif %}</div>
   {% endif %}

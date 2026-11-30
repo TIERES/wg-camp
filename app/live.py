@@ -790,6 +790,60 @@ def _match_state(match):
         return {}
 
 
+# Jogo de campeonato (fora o desempate do mata-mata): só os 90 minutos valem. A
+# prorrogação e os pênaltis ligados no menu do jogo não contam - o confronto
+# empatado ganha o jogo de desempate (store._sync_deciders), e na liga o empate
+# vale. Os gols da prorrogação vêm na lista do fork com o minuto 90-119 (no
+# tempo normal, 0-89: os gols dos acréscimos ficam no 44/89).
+EXTRA_TIME_MINUTE = 90
+
+
+def extra_time_goals(state):
+    """Gols da prorrogação de cada lado (LOCAL, VISITA) no estado do jogo."""
+    teams = state.get("teams") or []
+    return tuple(sum(1 for item in (teams[side].get("scorers") or []) if len(item) > 1
+                     and (item[1] or 0) >= EXTRA_TIME_MINUTE) if side < len(teams) else 0 for side in (0, 1))
+
+
+def regulation_goals(goals, state):
+    """(LOCAL, VISITA) dos 90 minutos: `goals` sem os gols da prorrogação do estado."""
+    extra = extra_time_goals(state)
+    return tuple(max(0, (goals[side] or 0) - extra[side]) for side in (0, 1))
+
+
+def ninety_only(db, match):
+    """A partida está ligada a um jogo de campeonato que não é o desempate do
+    mata-mata: só os 90 minutos valem nele."""
+    if not match["tournament_match_id"]:
+        return False
+    row = db.execute("SELECT decider FROM tournament_matches WHERE id = ?", (match["tournament_match_id"],)).fetchone()
+    return row is not None and not row["decider"]
+
+
+def counted_goals(db, match, ninety=None):
+    """(LOCAL, VISITA) da partida que vale no jogo de campeonato: o placar dela
+    ou, no jogo que não é o desempate (ninety_only, ou `ninety` dado), o dos
+    90 minutos."""
+    goals = (match["local_goals"] or 0, match["visita_goals"] or 0)
+    if ninety is None:
+        ninety = ninety_only(db, match)
+    return regulation_goals(goals, _match_state(match)) if ninety else goals
+
+
+def _ninety_view(db, match, state):
+    """O aviso do card do jogo de campeonato que foi além dos 90 minutos
+    (prorrogação ou pênaltis ligados no menu do jogo) sem ser o desempate:
+    {"label": "Vale o placar dos 90 minutos: 1 x 1", "notice": ...}, ou None.
+    A partida do modo Pênaltis fora do desempate já tem o aviso dela (wrong)."""
+    if state.get("mode") == "pk" or not ninety_only(db, match):
+        return None
+    if (match["period"] or 0) < 2 and not any(extra_time_goals(state)) and not state.get("pens"):
+        return None
+    goals = counted_goals(db, match, ninety=True)
+    return {"label": "Vale o placar dos 90 minutos: %d x %d" % goals,
+            "notice": "A prorrogação e os pênaltis não contam neste jogo do campeonato."}
+
+
 def _interval(match):
     """Entre dois tempos: o juiz apitou o fim do 1º tempo (ou do 1º da
     prorrogação) ou o seguinte ainda não começou (relógio cheio), até o fork
@@ -1042,7 +1096,7 @@ def _confirmation(db, match, views):
         else:
             score = (row["home_goals"], row["away_goals"])
         sides = dict(match, home_nick=row["home_nick"], away_nick=row["away_nick"])
-        if score is None or _home_away(sides, (match["local_goals"] or 0, match["visita_goals"] or 0)) != score:
+        if score is None or _home_away(sides, counted_goals(db, match)) != score:
             return None  # outra partida do mesmo jogo (jogaram de novo): o placar é de outra
         # Quem confirmou o último placar reportado (ou o informou ele mesmo), na ordem.
         # (Partida interrompida: a confirmação de um já libera o placar - nunca fica esperando o outro.)
@@ -1193,7 +1247,9 @@ def card(db, match):
             "target": tournament_url or iso_url,
             "pens": state.get("pens"), "pk": _shootout_view(state), "pk_winner": _shootout_winner(match, state),
             "teams": views, "stats": _stats_view(match, teams),
-            "tie": _tie_view(db, match, sides, (views[0]["goals"], views[1]["goals"])),
+            # O agregado do mata-mata soma o placar que vale no jogo (o dos 90 minutos: counted_goals).
+            "tie": _tie_view(db, match, sides, counted_goals(db, match)),
+            "ninety": _ninety_view(db, match, state),
             # Desempate jogado com outras opções do jogo: o aviso enquanto rola e, no fim, que não valeu.
             "wrong": (match["game_report"] or "")[len(WRONG_SETTINGS_PREFIX):]
             if (match["game_report"] or "").startswith(WRONG_SETTINGS_PREFIX)
@@ -1361,7 +1417,7 @@ def _deletion(db, match):
     done = deletion_requests(db, match["id"])
     score = quitter = None
     if _pending_score(db, match):
-        score = "%d x %d" % (match["local_goals"] or 0, match["visita_goals"] or 0)
+        score = "%d x %d" % counted_goals(db, match)
         # Quem saiu (pela queda ou pelo menu do jogo) deixa de perder o triplo de XP.
         row = db.execute("SELECT p.username FROM tournament_matches m JOIN players p ON p.id = m.quitter_id "
                          "WHERE m.id = ?", (match["tournament_match_id"],)).fetchone()
@@ -1654,7 +1710,7 @@ def tournament_live(db, tournament_id):
         + ("" if _is_admin() else " AND m.is_test = 0 AND m.hidden = 0"), (tournament_id, _ago(STALE))).fetchall()
     groups, entries, matches, match_urls, live_ids = set(), {}, {}, {}, {}
     for row in rows:
-        score = _home_away(row, (row["local_goals"] or 0, row["visita_goals"] or 0))
+        score = _home_away(row, counted_goals(db, row))
         if score is None:
             continue
         matches[row["tournament_match_id"]] = score
@@ -1690,22 +1746,23 @@ PICKED_NOTE = "Placar do card nº %d do Ao vivo, escolhido pelo organizador."
 PICKED_OUTCOME = "reportado: card escolhido pelo organizador"
 
 
-def picked_score(db, row):
+def picked_score(db, row, ninety=False):
     """(gols do mandante, do visitante, pênaltis do mandante, do visitante) que
     o card `row` (com home_nick e away_nick do jogo) dá ao jogo de campeonato,
     ou None se os dois do jogo não estão um de cada lado dele. Na partida
     interrompida com o placar final combinado pelos dois (free.py), vale ele;
-    os pênaltis, só da partida que terminou."""
+    os pênaltis, só da partida que terminou. ninety: o jogo não é o desempate
+    do mata-mata - vale o placar dos 90 minutos, sem pênaltis (counted_goals)."""
     sides = _home_side(row)
     if sides is None:
         return None
-    goals = (row["local_goals"] or 0, row["visita_goals"] or 0)
+    goals = counted_goals(db, row, ninety=ninety)
     if row["status"] == "abandoned":
         agreed = db.execute("SELECT local_goals, visita_goals FROM free_match_scores WHERE live_match_id = ? "
                             "AND status = 'confirmed'", (row["id"],)).fetchone()
         if agreed is not None:
             goals = (agreed["local_goals"], agreed["visita_goals"])
-    pens = _match_state(row).get("pens") or ()
+    pens = () if ninety else _match_state(row).get("pens") or ()
     pens = (pens[sides[0]], pens[sides[1]]) if row["status"] == "finished" and len(pens) == 2 else (None, None)
     return (goals[sides[0]], goals[sides[1]], *pens)
 
@@ -1727,17 +1784,18 @@ def tournament_iso_where(db, tournament_id):
     return _iso_where(catalog, ",".join(tournaments))
 
 
-def pick_cards(db, tournament_id, home_nick, away_nick, limit=CARDS_LIMIT):
+def pick_cards(db, tournament_id, home_nick, away_nick, limit=CARDS_LIMIT, ninety=False):
     """Os cards que o organizador pode escolher para o jogo entre home_nick e
     away_nick (_PICKABLE): as partidas entre os dois (em qualquer lado) com a
     ISO do campeonato (sem ISO, qualquer uma), e o placar que cada uma dá ao
-    jogo: (cards, {id do card: picked_score ou None})."""
+    jogo: (cards, {id do card: picked_score ou None}). ninety: o jogo não é o
+    desempate do mata-mata (picked_score)."""
     cards = list_cards(db, player=home_nick, player2=away_nick, pickable=True,
                        iso_sql=tournament_iso_where(db, tournament_id), limit=limit)
     scores = {}
     for c in cards:
         row = db.execute("SELECT * FROM live_matches WHERE id = ?", (c["id"],)).fetchone()
-        scores[c["id"]] = picked_score(db, dict(row, home_nick=home_nick, away_nick=away_nick))
+        scores[c["id"]] = picked_score(db, dict(row, home_nick=home_nick, away_nick=away_nick), ninety=ninety)
     return cards, scores
 
 
@@ -1756,14 +1814,15 @@ def pick_card(db, tournament, match_id, live_id, user_id=None, entry=None):
         raise TournamentError("Este card não pode ser escolhido: só o de uma partida livre que já terminou "
                               "(sem campeonato nem amistoso).")
     game = db.execute(
-        "SELECT m.id, s.tournament_id, hp.username AS home_nick, ap.username AS away_nick FROM tournament_matches m "
-        "JOIN tournament_stages s ON s.id = m.stage_id "
+        "SELECT m.id, m.decider, s.tournament_id, hp.username AS home_nick, ap.username AS away_nick "
+        "FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
         "JOIN tournament_entries he ON he.id = m.home_entry_id JOIN players hp ON hp.id = he.player_id "
         "JOIN tournament_entries ae ON ae.id = m.away_entry_id JOIN players ap ON ap.id = ae.player_id "
         "WHERE m.id = ?", (match_id,)).fetchone()
     if game is None or game["tournament_id"] != tournament["id"]:
         raise TournamentError("Jogo não encontrado.")
-    score = picked_score(db, dict(row, home_nick=game["home_nick"], away_nick=game["away_nick"]))
+    score = picked_score(db, dict(row, home_nick=game["home_nick"], away_nick=game["away_nick"]),
+                         ninety=not game["decider"])
     if score is None:
         raise TournamentError("%s e %s precisam estar um de cada lado no card escolhido."
                               % (game["home_nick"], game["away_nick"]))
@@ -1848,7 +1907,11 @@ def report_finished(db):
     rows = db.execute(_TOURNAMENT_LIVE_SQL + "WHERE m.status = 'finished' AND m.is_test = 0 AND m.verified = 1 "
                       "AND m.game_report IS NULL AND m.finished_at <= ?", (_ago(REPORT_SETTLE),)).fetchall()
     for row in rows:
-        finals = {(s["teams"][0]["goals"], s["teams"][1]["goals"], tuple(s.get("pens") or ())) for s in (
+        # Jogo que não é o desempate do mata-mata: o placar dos 90 minutos, sem pênaltis (ninety_only).
+        ninety = ninety_only(db, row)
+        finals = {(*(regulation_goals((s["teams"][0]["goals"], s["teams"][1]["goals"]), s) if ninety
+                     else (s["teams"][0]["goals"], s["teams"][1]["goals"])),
+                   () if ninety else tuple(s.get("pens") or ())) for s in (
             json.loads(r["state_json"]) for r in db.execute(
                 "SELECT state_json FROM live_match_reports WHERE live_match_id = ? AND final = 1", (row["id"],)))}
         final_state = next(iter(finals)) if len(finals) == 1 else None
@@ -1944,7 +2007,7 @@ def _report_abandoned(db):
         if any(n["status"] == "live" for n in newer):
             continue  # jogando de novo
         tournament = store.get_tournament(db, row["tournament_id"])
-        score = _home_away(row, (row["local_goals"] or 0, row["visita_goals"] or 0))
+        score = _home_away(row, counted_goals(db, row))
         if newer:
             outcome = REPLAYED_OUTCOME
         elif score is None:
@@ -2239,9 +2302,10 @@ def friendly_games(db, friendly_row):
 OWN_GOAL_NAME = "Gol contra"
 
 
-def goal_events(db, match):
+def goal_events(db, match, ninety=False):
     """Os gols da partida para a artilharia, em ordem: quem fez, quem deu a
-    assistência, se foi de pênalti e o lado (nicks, time e escudo do card)."""
+    assistência, se foi de pênalti e o lado (nicks, time e escudo do card).
+    ninety: jogo de campeonato que não é o desempate - sem os gols da prorrogação."""
     state = _match_state(match)
     teams = state.get("teams") or []
     events = []
@@ -2253,6 +2317,8 @@ def goal_events(db, match):
             kind = item[3] if len(item) > 3 else ""
             # Japoneses em Shift-JIS saem sem nome; o fork antigo mandava o gol contra só pelo nome.
             if kind == "og" or not name or name == OWN_GOAL_NAME:
+                continue
+            if ninety and (item[1] or 0) >= EXTRA_TIME_MINUTE:
                 continue
             view = view or _team_view(db, match, side, team, nicks)
             events.append({"name": name, "assist": ((item[2] if len(item) > 2 else "") or "").strip(),
@@ -2333,7 +2399,7 @@ def tournament_scorers(db, tournament_id, by_player=False):
         "(SELECT r.away_goals FROM match_reports r WHERE r.match_id = tm.id AND r.action = 'report' "
         "ORDER BY r.id DESC LIMIT 1) AS reported_away, hp.username AS home_nick, ap.username AS away_nick, "
         "tm.home_entry_id, tm.away_entry_id, tm.home_team_name, tm.home_team_id, tm.away_team_name, "
-        "tm.away_team_id FROM live_matches m "
+        "tm.away_team_id, tm.decider AS tm_decider FROM live_matches m "
         "JOIN tournament_matches tm ON tm.id = m.tournament_match_id "
         "JOIN tournament_stages s ON s.id = tm.stage_id "
         "JOIN tournament_entries he ON he.id = tm.home_entry_id JOIN players hp ON hp.id = he.player_id "
@@ -2347,7 +2413,7 @@ def tournament_scorers(db, tournament_id, by_player=False):
         confirmed = row["tm_status"] == "confirmed"
         score = ((row["official_home"], row["official_away"]) if confirmed
                  else (row["reported_home"], row["reported_away"]))
-        if _home_away(row, (row["local_goals"] or 0, row["visita_goals"] or 0)) == score:
+        if _home_away(row, counted_goals(db, row, ninety=not row["tm_decider"])) == score:
             seen.add(row["tournament_match_id"])
             counted.append((row, not confirmed))
     counted.reverse()
@@ -2358,7 +2424,7 @@ def tournament_scorers(db, tournament_id, by_player=False):
             "WHERE e.tournament_id = ?", (tournament_id,))}
     events = []
     for row, pending in counted:
-        for e in goal_events(db, row):
+        for e in goal_events(db, row, ninety=not row["tm_decider"]):
             e.update(pending=pending, entry_id=_side_entry(row, e["side"]))
             if by_player:
                 e.update(_round_team(db, row, e["entry_id"]) or {})
@@ -2402,7 +2468,8 @@ def stage_cards(db, stage_id):
     from .tournament.engine import card_points
     rows = db.execute(
         "SELECT m.*, tm.home_entry_id, tm.away_entry_id, tm.home_goals AS official_home, "
-        "tm.away_goals AS official_away, hp.username AS home_nick, ap.username AS away_nick FROM live_matches m "
+        "tm.away_goals AS official_away, tm.decider AS tm_decider, hp.username AS home_nick, "
+        "ap.username AS away_nick FROM live_matches m "
         "JOIN tournament_matches tm ON tm.id = m.tournament_match_id "
         "JOIN tournament_entries he ON he.id = tm.home_entry_id JOIN players hp ON hp.id = he.player_id "
         "JOIN tournament_entries ae ON ae.id = tm.away_entry_id JOIN players ap ON ap.id = ae.player_id "
@@ -2413,7 +2480,7 @@ def stage_cards(db, stage_id):
         if row["tournament_match_id"] in seen:
             continue
         sides = _home_side(row)
-        if not sides or _home_away(row, (row["local_goals"] or 0, row["visita_goals"] or 0)) != (
+        if not sides or _home_away(row, counted_goals(db, row, ninety=not row["tm_decider"])) != (
                 row["official_home"], row["official_away"]):
             continue
         seen.add(row["tournament_match_id"])
@@ -2444,12 +2511,15 @@ def match_goals(db, match, score, live_id=None):
         + "ORDER BY m.started_at DESC, m.id DESC",
         (match["home_entry_id"], match["away_entry_id"], match["id"], *([live_id] if live_id is not None else []))
     ).fetchall()
+    ninety = not match["decider"]  # fora o desempate: os gols dos 90 minutos (counted_goals)
     for row in rows:
         sides = _home_side(row)
         if sides and (live_id is not None
-                      or _home_away(row, (row["local_goals"] or 0, row["visita_goals"] or 0)) == tuple(score)):
+                      or _home_away(row, counted_goals(db, row, ninety=ninety)) == tuple(score)):
             teams = _match_state(row).get("teams") or [{}, {}]
-            goals = [(teams[side].get("scorers") or []) if side < len(teams) else [] for side in sides]
+            goals = [[item for item in (teams[side].get("scorers") or [])
+                      if not ninety or (item[1] or 0) < EXTRA_TIME_MINUTE] if side < len(teams) else []
+                     for side in sides]
             # Card ocultado pelo administrador: os gols ficam, sem o botão do card.
             url = url_for("live.index", partida=row["id"]) if _is_admin() or not row["hidden"] else None
             return {"home": goals[0], "away": goals[1], "url": url, "live": row["status"] == "live"}

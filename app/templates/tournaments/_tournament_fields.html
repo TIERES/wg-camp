@@ -162,7 +162,8 @@
     <p>Empate no agregado (ida e volta) ou no jogo único: veja a opção "Empate no confronto do mata-mata".</p>
   {% endcall %}
   {% call info_dialog('ajuda-desempate', 'Empate no confronto do mata-mata') %}
-    <p>Quando o confronto termina empatado (o agregado da ida e volta, ou o jogo único), os pênaltis daquele jogo não valem: o site cria um <strong>jogo de desempate</strong> no confronto, e a próxima partida dos dois no RetroArch TIERES é ele.</p>
+    <p>Quando o confronto termina empatado (o agregado da ida e volta, ou o jogo único), o site cria um <strong>jogo de desempate</strong> no confronto, e a próxima partida dos dois no RetroArch TIERES é ele.</p>
+    <p>Nos jogos do campeonato, fora o desempate, só valem os 90 minutos: se os jogadores ligarem prorrogação, gol de ouro ou pênaltis no menu do jogo, o placar que conta é o do fim do 2º tempo.</p>
     <ul>{% for key, item in tiebreaks.items() %}<li><strong>{{ key }} - {{ item.label }}:</strong> {{ item.detail }}.</li>{% endfor %}</ul>
     <p>O card do Ao vivo e a página do jogo mostram como jogar o desempate (as opções de prorrogação, gol de ouro e pênaltis no jogo). O desempate só de pênaltis não conta como jogo no W$, no XP e nas estatísticas.</p>
   {% endcall %}
