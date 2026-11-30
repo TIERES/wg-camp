@@ -680,6 +680,7 @@ header nav { align-items:center }
 .friendly-tiebreak { display:none; max-width:32rem; margin:.2rem 0 .6rem 1.7rem }
 form:has(input[name=agregado]:checked) .friendly-tiebreak { display:block }
 .friendly-tiebreak select { display:block; width:100%; margin:.3rem 0 .2rem }
+.friendly-tiebreak label { display:block; margin:0 0 .8rem }
 .friendly-tiebreak small { display:block }
 .friendly-tie-notice { margin:.5rem 0 0; color:#fcd34d; font-size:.88rem }
 .fg-decider { display:block; color:#fcd34d; font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em }

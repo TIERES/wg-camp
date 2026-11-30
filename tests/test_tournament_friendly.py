@@ -267,13 +267,29 @@ class FriendlyTest(unittest.TestCase):
         p0, p1, p2, _ = self.players
         c0 = self.client(p0)
         self.assertIn('<input type="checkbox" name="agregado" value="1">', c0.get("/torneios/amistosos").data.decode())
+        page = c0.get("/torneios/amistosos").data.decode()
+        self.assertIn('<select name="jogos" required disabled data-aggregate-only><option value="">Escolha...</option>',
+                      page)
+        self.assertIn('<option value="5">5 jogos</option>', page)
         c0.post("/torneios/amistosos/novo", data={"csrf_token": CSRF, "amigo": p1})
+        # Com o placar agregado, a quantidade de jogos é obrigatória.
         c0.post("/torneios/amistosos/novo", data={"csrf_token": CSRF, "amigo": p2, "agregado": "1"})
-        rows = {r["away_id"]: r["aggregate"] for r in self.db.execute("SELECT away_id, aggregate FROM friendly_matches")}
-        self.assertEqual(rows, {p1: 0, p2: 1})
+        self.assertIsNone(self.db.execute("SELECT 1 FROM friendly_matches WHERE away_id = ?", (p2,)).fetchone())
+        c0.post("/torneios/amistosos/novo", data={"csrf_token": CSRF, "amigo": p2, "agregado": "1", "jogos": "3",
+                                                  "desempate": "1"})
+        rows = {r["away_id"]: (r["aggregate"], r["games_count"], r["tiebreak"])
+                for r in self.db.execute("SELECT away_id, aggregate, games_count, tiebreak FROM friendly_matches")}
+        self.assertEqual(rows, {p1: (0, None, None), p2: (1, 3, 1)})
+        invite_mail = self.app.extensions["mail_outbox"][-1].get_body(("plain",)).get_content()
+        for line in ("  - Placar agregado: sim - os gols dos 3 jogos são somados", "  - Quantidade de jogos: 3",
+                     "  - Regra do desempate: Decisão por pênaltis direto (uma nova partida só de pênaltis",
+                     "  - Rankeado: não - conta só no card Amistosos do perfil", "  - Transmissão com o YouTube: não"):
+            self.assertIn(line, invite_mail)
         invited = self.client(p2).get("/torneios/amistosos").data.decode()
         self.assertIn("chamou você para um amistoso com <strong>placar agregado</strong>", invited)
+        self.assertIn("Somam 3 jogos.", invited)
         self.assertIn("Placar agregado</span>", invited)
+        self.assertIn('title="Quantos jogos somam no placar agregado">3 jogos</span>', invited)
         plain = self.client(p1).get("/torneios/amistosos").data.decode()
         self.assertIn("p0 chamou você para um amistoso.", plain)
         self.assertNotIn("Placar agregado</span>", plain)
@@ -408,8 +424,10 @@ class FriendlyTest(unittest.TestCase):
         # p1 sem Rank E: o aceite é o botão de sempre (sem o seletor de times).
         self.assertNotIn(f'id="aceitar-{row["id"]}"', page)
         invite_mail = self.app.extensions["mail_outbox"][-1].get_body(("plain",)).get_content()
-        self.assertIn("Transmissão com o YouTube: as partidas de vocês vão ao vivo", invite_mail)
-        self.assertIn("Time de p0: Flamengo.", invite_mail)
+        self.assertIn("Configurações do amistoso:", invite_mail)
+        self.assertIn("  - Placar agregado: não - cada jogo vale o placar dele", invite_mail)
+        self.assertIn("  - Transmissão com o YouTube: sim - as partidas vão ao vivo no canal do WE Camp", invite_mail)
+        self.assertIn("  - Time de p0: Flamengo", invite_mail)
 
     def test_player_creates_a_team(self):
         """Cadastrar meu time (Rank E): nome + escudo, no grupo "Times dos jogadores", com

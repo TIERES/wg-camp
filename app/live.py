@@ -267,9 +267,13 @@ def api_match():
             db.execute("UPDATE live_matches SET status = 'abandoned', waiting = 0, finished_at = COALESCE(finished_at, ?), "
                        "updated_at = ? WHERE id = ? AND status = 'live'", (now(), now(), live_id))
     db.commit()
-    # O fim da partida que deixa o confronto do mata-mata empatado: o aviso na tela
-    # do jogo (o DLL 0.38+ mostra notice1, notice2... 15 s, como "WE Camp").
-    notice = tie_screen_notice(db, live_id) if live_id and state["final"] and request.form.get("left") != "1" else []
+    # Avisos na tela do jogo (o DLL 0.38+ mostra notice1, notice2... 15 s, como "WE Camp"):
+    # o que a partida vale, quando ela fica ligada a um campeonato/amistoso, e o fim
+    # que deixa o confronto empatado (o que jogar agora).
+    notice = []
+    if live_id and request.form.get("left") != "1":
+        notice = (tie_screen_notice(db, live_id) if state["final"]
+                  else context_screen_notice(db, live_id, reporter))
     return _reply(ok=1, id=live_id, **{"notice%d" % number: line for number, line in enumerate(notice, 1)})
 
 
@@ -337,8 +341,10 @@ def _store_report(db, live_id, state, reporter, player_id, frame_base=0):
     retomada pelo Reconectar conta os quadros de novo do 1 - somado a eles o
     maior quadro de antes, o informe novo é sempre o mais adiantado."""
     db.execute(
-        "INSERT OR REPLACE INTO live_match_reports (live_match_id, reporter, player_id, frame, final, state_json, "
-        "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO live_match_reports (live_match_id, reporter, player_id, frame, final, state_json, "
+        "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (live_match_id, reporter) DO UPDATE SET "
+        "player_id = excluded.player_id, frame = excluded.frame, final = excluded.final, "
+        "state_json = excluded.state_json, updated_at = excluded.updated_at",
         (live_id, reporter, player_id, (frame_base or 0) + state["frame"], int(state["final"]), json.dumps(state), now()))
     refresh(db, live_id)
     return live_id
@@ -1943,14 +1949,80 @@ def _friendly_screen_notice(db, match):
         if before["next"]:
             return [_screen_text(line) for line in ["Este desempate NAO valeu: foi jogado de outro jeito."] + how]
         return [_screen_text("Esta partida no modo Penaltis NAO valeu: ele so vale para o desempate.")]
-    if plan["decided"] or match["id"] not in plan["scores"]:
-        return []
+    if wrong:
+        return [_screen_text("Esta partida NAO conta: o amistoso ja estava decidido.")]
+    if not plan["next"] or match["id"] not in plan["scores"]:
+        return []  # decidido, ou faltam jogos combinados
     first = "Amistoso empatado no agregado (%d x %d)" % plan["total"]
     state = _match_state(match)
     if not plan["scores"][match["id"]][3] and (
             (match["period"] or 0) >= 2 or any(extra_time_goals(state)) or state.get("pens")):
         first += " - so valem os 90 minutos"
     return [_screen_text(line) for line in [first + "."] + how]
+
+
+PHASE_TEXT = {"groups": "fase de grupos", "league": "fase de liga", "swiss": "fase de liga"}
+
+
+def _context_lines(db, match):
+    """O que a partida vale: "Partida valida pelo campeonato X - fase de
+    grupos" (mata-mata: jogo único, de ida, de volta ou o desempate) ou
+    "Partida valida pelo amistoso cadastrado no portal (jogo 2 de 3)". []
+    sem jogo ligado."""
+    if match["tournament_match_id"]:
+        game = db.execute(
+            "SELECT m.decider, m.leg, m.tie_id, t.name AS tournament, s.kind, tie.legs FROM tournament_matches m "
+            "JOIN tournament_stages s ON s.id = m.stage_id JOIN tournaments t ON t.id = s.tournament_id "
+            "LEFT JOIN tournament_ties tie ON tie.id = m.tie_id WHERE m.id = ?",
+            (match["tournament_match_id"],)).fetchone()
+        if game is None:
+            return []
+        if game["decider"]:
+            phase = "mata-mata, desempate" + (" por penaltis" if game["decider"] == "pk" else "")
+        elif game["tie_id"]:
+            legs, leg = game["legs"] or 1, game["leg"] or 1
+            phase = "mata-mata, " + ("jogo unico" if legs == 1 else "jogo de ida" if leg == 1
+                                     else "jogo de volta" if leg == legs else "jogo %d de %d" % (leg, legs))
+        else:
+            phase = PHASE_TEXT.get(game["kind"], "")
+        head = "Partida valida pelo campeonato %s" % game["tournament"]
+        line = head + (" - " + phase if phase else "")
+        lines = [line] if len(line) <= 80 or not phase else [head, phase[0].upper() + phase[1:] + "."]
+    elif match["friendly_id"]:
+        line = "Partida valida pelo amistoso cadastrado no portal"
+        context = _friendly_context(db, match)
+        if context is not None:
+            before = context[2]
+            if before["decided"]:
+                return [_screen_text("Esta partida NAO conta: o amistoso ja esta decidido.")]
+            if before["next"]:
+                line += " (desempate por penaltis)" if before["next"] == "pk" else " (desempate)"
+            elif before["count"]:
+                line += " (jogo %d de %d)" % (before["played"] + 1, before["count"])
+        lines = [line]
+    else:
+        return []
+    return [_screen_text(line) for line in lines]
+
+
+def context_screen_notice(db, live_id, reporter):
+    """O aviso na tela do jogo, uma vez por PC e por partida, quando ela fica
+    ligada a um jogo de campeonato ou a um amistoso (detect_context - desde a
+    tela de configuração da partida, depois da seleção dos times): o que ela
+    vale (_context_lines). [] sem aviso (ou já dado a este PC)."""
+    match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
+    if match is None or not (match["tournament_match_id"] or match["friendly_id"]):
+        return []
+    row = db.execute("SELECT context_noticed FROM live_match_reports WHERE live_match_id = ? AND reporter = ?",
+                     (live_id, reporter)).fetchone()
+    if row is None or row["context_noticed"]:
+        return []
+    lines = _context_lines(db, match)
+    if lines:
+        db.execute("UPDATE live_match_reports SET context_noticed = 1 WHERE live_match_id = ? AND reporter = ?",
+                   (live_id, reporter))
+        db.commit()
+    return lines
 
 
 def tie_screen_notice(db, live_id):
@@ -2282,26 +2354,29 @@ def _store_friendly_games(db, friendly_id, games, scores, quit_game_id=None):
 # Amistoso com "Regra do desempate" (friendly_matches.tiebreak - friendly.py):
 # os jogos, em ordem, como um confronto do mata-mata (_friendly_plan).
 FRIENDLY_WAITING_NOTE = "empate no agregado: esperando o jogo de desempate"
+FRIENDLY_PENDING_NOTE = "esperando os outros jogos do amistoso"
 FRIENDLY_DECIDED_NOTE = "Não valeu: o amistoso já tinha sido decidido nos pênaltis do desempate"
+FRIENDLY_FINISHED_NOTE = "Não valeu: o amistoso já tinha terminado (os jogos combinados já foram jogados)"
 
 
-def _friendly_plan(games, scores, nicks, choice):
+def _friendly_plan(games, scores, nicks, choice, count=None):
     """Os jogos do amistoso com regra do desempate (choice, formats.TIEBREAKS)
-    como um confronto do mata-mata: o 1º jogo e os seguintes enquanto a soma
-    não empata são jogos normais - só os 90 minutos valem (sem os gols da
-    prorrogação nem os pênaltis) e o modo Pênaltis não vale. Depois de um jogo
-    que deixa a soma empatada, o próximo é o desempate: no modo Pênaltis
-    (regra 1: 0 x 0, só os pênaltis) ou uma nova partida com as opções da
-    regra (todos os gols valem; nas regras com pênaltis, eles decidem a soma
-    que continuar empatada). Jogado de outro jeito, o jogo fica fora da soma,
-    com o motivo; depois dos pênaltis que decidiram, mais nenhum jogo conta.
+    como um confronto do mata-mata: os `count` jogos combinados (sem ele, os
+    de antes da opção: até a soma empatar) são jogos normais - só os 90
+    minutos valem (sem os gols da prorrogação nem os pênaltis) e o modo
+    Pênaltis não vale. Jogados eles com a soma empatada, o próximo é o
+    desempate: no modo Pênaltis (regra 1: 0 x 0, só os pênaltis) ou uma nova
+    partida com as opções da regra (todos os gols valem; nas regras com
+    pênaltis, eles decidem a soma que continuar empatada). Jogado de outro
+    jeito, o jogo fica fora da soma, com o motivo; com o amistoso decidido,
+    mais nenhum jogo conta.
     games: as partidas em ordem; scores: {id: (mandante, visitante, pênaltis
     ou None)} das que têm placar (_friendly_game_scores); nicks: (mandante,
     visitante) do amistoso. Devolve {"scores": {id: (mandante, visitante,
     pênaltis, 'pk'/'match'/None)} dos que somam, "notes": {id: motivo} dos
     que ficam fora, "total", "pens" (os do desempate que decidiu, ou None),
-    "decided" (há vencedor), "played" (jogos somados) e "next" (o que o
-    próximo jogo é: 'pk', 'match' ou None)}."""
+    "decided" (há vencedor), "played" (jogos somados), "count" e "next" (o
+    próximo jogo é o desempate: 'pk' ou 'match'; None)}."""
     total, pens, played, out, notes = [0, 0], None, 0, {}, {}
     for g in games:
         if g["id"] not in scores:
@@ -2309,9 +2384,13 @@ def _friendly_plan(games, scores, nicks, choice):
         if pens is not None:
             notes[g["id"]] = FRIENDLY_DECIDED_NOTE
             continue
+        if count and played >= count and total[0] != total[1]:
+            notes[g["id"]] = FRIENDLY_FINISHED_NOTE
+            continue
         home, away, game_pens = scores[g["id"]][:3]
         state = _match_state(g)
-        kind = ("pk" if choice["pk"] else "match") if played and total[0] == total[1] else None
+        kind = (("pk" if choice["pk"] else "match")
+                if played and total[0] == total[1] and played >= (count or 1) else None)
         wrong = _mismatch(state, kind, choice["settings"])
         if wrong:
             notes[g["id"]] = WRONG_SETTINGS_PREFIX + wrong
@@ -2331,18 +2410,20 @@ def _friendly_plan(games, scores, nicks, choice):
         if (kind and total[0] == total[1] and choice["pens"] and game_pens and len(game_pens) == 2
                 and game_pens[0] != game_pens[1]):
             pens = tuple(game_pens)
-    decided = total[0] != total[1] or pens is not None
+    complete = played >= (count or 1)
+    decided = complete and (total[0] != total[1] or pens is not None)
     return {"scores": out, "notes": notes, "total": tuple(total), "pens": pens, "decided": decided,
-            "played": played,
-            "next": None if decided or not played else ("pk" if choice["pk"] else "match")}
+            "played": played, "count": count,
+            "next": None if decided or not complete else ("pk" if choice["pk"] else "match")}
 
 
 def _friendly_pending_games(db, friendly_id):
     """As partidas do amistoso que ainda entram na soma: as da sessão e as das
-    anteriores que terminaram empatadas (esperando o desempate), em ordem."""
+    anteriores que terminaram sem fechar o amistoso (faltando jogos ou o
+    desempate), em ordem."""
     return db.execute("SELECT * FROM live_matches WHERE friendly_id = ? AND is_test = 0 AND verified = 1 "
-                      "AND (game_report IS NULL OR game_report = ?) ORDER BY started_at, id",
-                      (friendly_id, FRIENDLY_WAITING_NOTE)).fetchall()
+                      "AND (game_report IS NULL OR game_report IN (?, ?)) ORDER BY started_at, id",
+                      (friendly_id, FRIENDLY_WAITING_NOTE, FRIENDLY_PENDING_NOTE)).fetchall()
 
 
 def _friendly_context(db, match, through=False):
@@ -2363,7 +2444,7 @@ def _friendly_context(db, match, through=False):
              and (g["status"] != "live" or (through and g["id"] == match["id"]))]
     nicks = (f["home_name"], f["away_name"])
     scores, _ = _friendly_game_scores(db, nicks, games)
-    return f, choice, _friendly_plan(games, scores, nicks, choice)
+    return f, choice, _friendly_plan(games, scores, nicks, choice, friendly.games_count(f))
 
 
 def _friendly_mismatch(db, match):
@@ -2390,19 +2471,23 @@ def friendly_tie_notice(choice, total):
 
 
 def _friendly_tie_view(db, match):
-    """O amistoso com regra do desempate no card do Ao vivo: "Amistoso ·
-    Desempate" no jogo de desempate e, depois do jogo que deixa a soma
-    empatada, como fica a decisão. None fora disso."""
+    """O amistoso com regra do desempate no card do Ao vivo: "Amistoso · Jogo
+    2 de 3" nos jogos combinados, "Amistoso · Desempate" no jogo de desempate
+    e, depois do jogo que deixa a soma empatada, como fica a decisão. None
+    fora disso."""
     context = _friendly_context(db, match)
     if context is None:
         return None
     f, choice, before = context
     kind = before["next"] if before["pens"] is None else None
-    label = ("Amistoso · Desempate por pênaltis" if kind == "pk" else "Amistoso · Desempate" if kind else None)
+    count = before["count"]
+    label = ("Amistoso · Desempate por pênaltis" if kind == "pk" else "Amistoso · Desempate" if kind
+             else "Amistoso · Jogo %d de %d" % (before["played"] + 1, count)
+             if count and not before["decided"] and before["played"] < count else None)
     notice = None
     if match["status"] != "live":
         after = _friendly_context(db, match, through=True)
-        if after and not after[2]["decided"] and after[2]["played"] and match["id"] in after[2]["scores"]:
+        if after and after[2]["next"] and match["id"] in after[2]["scores"]:
             notice = friendly_tie_notice(choice, after[2]["total"])
     if not label and not notice:
         return None
@@ -2440,7 +2525,7 @@ def _report_friendlies(db):
         # (terminado no PC de quem ficou, ou interrompido).
         scores, notes = _friendly_game_scores(db, nicks, games)
         choice = friendly.tiebreak_choice(f)
-        plan = _friendly_plan(games, scores, nicks, choice) if choice else None
+        plan = _friendly_plan(games, scores, nicks, choice, friendly.games_count(f)) if choice else None
         if plan:
             scores = plan["scores"]
             notes.update(plan["notes"])
@@ -2448,10 +2533,11 @@ def _report_friendlies(db):
         counted = len(scores)
         outcome = "nenhum jogo para somar"
         if counted and plan and not plan["decided"]:
-            # Empatado sem vencedor: o amistoso continua aceito, esperando o desempate.
+            # Faltam jogos, ou empatado sem vencedor: o amistoso continua aceito, esperando o resto.
+            waiting = FRIENDLY_WAITING_NOTE if plan["next"] else FRIENDLY_PENDING_NOTE
             for g in games:
                 db.execute("UPDATE live_matches SET game_report = ? WHERE id = ?",
-                           (notes.get(g["id"]) or FRIENDLY_WAITING_NOTE, g["id"]))
+                           (notes.get(g["id"]) or waiting, g["id"]))
             db.commit()
             continue
         quit_game = next((g for g in reversed(games) if g["quit_nick"]), games[-1])
@@ -2506,7 +2592,7 @@ def friendly_games(db, friendly_row):
     do XP (xp_key, 'a<id>-<nº>') e se foi a de que quem saiu no meio saiu
     (quit) - para os jogadores conferirem. Devolve (jogos, soma)."""
     from .timeutil import format_local
-    from .tournament.friendly import game_confirms, tiebreak_choice
+    from .tournament.friendly import game_confirms, games_count, tiebreak_choice
     nicks = {"home_nick": friendly_row["home_name"], "away_nick": friendly_row["away_name"]}
     games, total = [], [0, 0]
     confirms = game_confirms(db, friendly_row["id"])
@@ -2518,7 +2604,8 @@ def friendly_games(db, friendly_row):
     if choice:
         eligible = [r for r in rows if r["status"] != "live" and not (r["game_report"] or "").startswith(_NOT_COUNTED)]
         scores, _ = _friendly_game_scores(db, (friendly_row["home_name"], friendly_row["away_name"]), eligible)
-        plan = _friendly_plan(eligible, scores, (friendly_row["home_name"], friendly_row["away_name"]), choice)
+        plan = _friendly_plan(eligible, scores, (friendly_row["home_name"], friendly_row["away_name"]), choice,
+                              games_count(friendly_row))
     # O placar informado pelos jogadores (game_report = 0) vale como um jogo só: os jogos não têm XP próprio.
     stored = {row["live_match_id"]: row for row in db.execute(
         "SELECT * FROM friendly_games WHERE friendly_id = ?", (friendly_row["id"],))} if friendly_row["game_report"] else {}

@@ -163,20 +163,27 @@ def friendly_tiebreak(row):
 
 
 @bp.app_template_global()
-def friendly_tie_notice(row, total):
-    """O amistoso aceito com a soma (`total`, de live.friendly_games) empatada
-    esperando o desempate: o aviso de como fica a decisão, ou None."""
+def friendly_tie_notice(row):
+    """O amistoso aceito com regra do desempate ainda sem vencedor, entre uma
+    sessão e outra: os jogos combinados que faltam ("Jogos: 1 de 3 - faltam 2.")
+    ou a soma empatada esperando o desempate (como fica a decisão). None fora disso."""
     from . import live
     choice = friendly.tiebreak_choice(row)
-    if not choice or row["status"] != "accepted" or not total or total[0] != total[1]:
+    if not choice or row["status"] != "accepted":
         return None
     games = live._friendly_pending_games(get_db(), row["id"])
     if not games or any(g["status"] == "live" for g in games):
         return None
     nicks = (row["home_name"], row["away_name"])
     scores, _ = live._friendly_game_scores(get_db(), nicks, games)
-    plan = live._friendly_plan(games, scores, nicks, choice)
-    return None if plan["decided"] or not plan["played"] else live.friendly_tie_notice(choice, plan["total"])
+    plan = live._friendly_plan(games, scores, nicks, choice, friendly.games_count(row))
+    if plan["decided"] or not plan["played"]:
+        return None
+    if plan["next"]:
+        return live.friendly_tie_notice(choice, plan["total"]) + " Joguem o desempate na próxima partida."
+    left = plan["count"] - plan["played"]
+    return "Jogos: %d de %d (soma %d x %d) - %s." % (plan["played"], plan["count"], plan["total"][0], plan["total"][1],
+                                                    "falta 1 jogo" if left == 1 else "faltam %d jogos" % left)
 
 
 @bp.app_template_global()
@@ -770,6 +777,7 @@ def friendlies():  # noqa: C901 - a lista, os filtros e as partidas de cada amis
     return render_template("tournaments/friendlies.html", pending=pending, respond=respond, friendly_games=games,
                            free_waiting=free.waiting_for(db, me), me_unlocked=me_unlocked, ranked_ids=ranked_ids,
                            tiebreaks=formats.TIEBREAKS, default_tiebreak=formats.DEFAULT_TIEBREAK,
+                           max_games=friendly.MAX_GAMES,
                            open_total=len(open_all), open_filters=open_filters,
                            done=done[:FRIENDLIES_HISTORY_LIMIT], done_total=len(done), has_history=bool(history),
                            filters=filters,
@@ -798,7 +806,7 @@ def friendly_new():
                                       ranked=request.form.get("rankeado") == "1",
                                       youtube=request.form.get("youtube") == "1",
                                       team_id=request.form.get("time", type=int),
-                                      tiebreak=request.form.get("desempate"))
+                                      tiebreak=request.form.get("desempate"), games=request.form.get("jogos"))
         db.commit()
     except TournamentError as error:
         db.rollback()
@@ -810,14 +818,10 @@ def friendly_new():
                           + (f" de {row['game_name']}" if row["game_name"] else "") + "."
                           + (f"\nISO: {row['iso_title']} ({row['iso_filename']}). Se você não tem, baixe na página "
                              "do amistoso." if row["iso_title"] else "")
-                          + ("\nPlacar agregado: no fim, os gols de todos os jogos são somados." if row["aggregate"]
+                          + "\n\nConfigurações do amistoso:\n"
+                          + "\n".join("  - " + line for line in friendly.settings_lines(row))
+                          + (f"\n  - Time de {row['home_name']}: {row['home_team_name']}" if row["home_team_name"]
                              else "")
-                          + (f"\nRegra do desempate: {friendly.tiebreak_choice(row)['label']} - a soma empatada "
-                             "pede o jogo de desempate." if friendly.tiebreak_choice(row) else "")
-                          + ("\nRankeado: vale para o Ranking e o XP." if row["ranked_requested"] else "")
-                          + ("\nTransmissão com o YouTube: as partidas de vocês vão ao vivo no canal do WE Camp."
-                             if row["youtube"] else "")
-                          + (f"\nTime de {row['home_name']}: {row['home_team_name']}." if row["home_team_name"] else "")
                           + (f"\n\nRecado: {row['message']}" if row["message"] else "")
                           + "\n\nAceite ou recuse em:")
     flash(f"Convite de amistoso enviado para {row['away_name']}.", "success")
