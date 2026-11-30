@@ -29,12 +29,14 @@ continuam registrados como amistoso, com o motivo, e contam no card
 "Amistosos" do perfil (stats.SCOPES).
 
 "Regra do desempate" (tiebreak, com "Placar agregado" - formats.TIEBREAKS,
-como o "Empate no confronto do mata-mata" do campeonato): o amistoso tem que
-ter um vencedor. A soma empatada pede um jogo de desempate - o próximo jogo,
-no modo Pênaltis ou com as opções da regra (live._friendly_plan, que confere
-cada jogo como no mata-mata: fora o desempate, só os 90 minutos valem). Sem
-vencedor, a sessão não fecha o amistoso: ele continua aceito, esperando o
-desempate. Os pênaltis que decidiram ficam em home_pens/away_pens.
+como o "Empate no confronto do mata-mata" do campeonato) e a quantidade de
+jogos (games_count, 1 a MAX_GAMES): o amistoso tem que ter um vencedor.
+Somados os jogos combinados, a soma empatada pede um jogo de desempate - o
+próximo jogo, no modo Pênaltis ou com as opções da regra (live._friendly_plan,
+que confere cada jogo como no mata-mata: fora o desempate, só os 90 minutos
+valem). Faltando jogos ou sem vencedor, a sessão não fecha o amistoso: ele
+continua aceito, esperando o resto. Os pênaltis que decidiram ficam em
+home_pens/away_pens.
 
 Rank E (o mesmo MIN_XP em campeonatos, só de quem faz a escolha) libera
 também:
@@ -54,6 +56,7 @@ from . import iso_catalog, xp
 from .store import TournamentError, are_friends
 
 MIN_XP = 100            # os dois precisam ter chegado ao Rank E em torneios (uma vez basta)
+MAX_GAMES = 5           # jogos que somam no amistoso com placar agregado (1 a 5, escolhido no convite)
 PAIR_DAILY_LIMIT = 3    # amistosos valendo por dupla a cada 24 h
 OPEN = ("invited", "accepted", "reported", "suspended")
 
@@ -151,11 +154,12 @@ def confirmed_by_one(row):
 
 
 def invite(db, me, other_id, iso_choice=None, message="", aggregate=False, ranked=True, youtube=False,
-           team_id=None, tiebreak=None):
+           team_id=None, tiebreak=None, games=None):
     """Convida um amigo, com a ISO escolhida (opcional - "t:<torneio>" ou
     "c:<cadastro>", iso_catalog.py), se no fim mostra o placar agregado
-    (a soma dos jogos) e, com ele, a regra do desempate (formats.TIEBREAKS;
-    None = a padrão), se é "Rankeado" (vale para o Ranking - só fica
+    (a soma dos jogos) e, com ele, quantos jogos somam (games, 1 a
+    MAX_GAMES, obrigatório) e a regra do desempate (formats.TIEBREAKS; None
+    = a padrão), se é "Rankeado" (vale para o Ranking - só fica
     marcado com os dois liberados, unlocked), se é transmitido no YouTube e o
     time de quem convida (os dois só com quem convida no Rank E); devolve o id
     do amistoso."""
@@ -167,8 +171,14 @@ def invite(db, me, other_id, iso_choice=None, message="", aggregate=False, ranke
             tiebreak = 0
         if tiebreak not in TIEBREAKS:
             raise TournamentError("Escolha a regra do desempate do amistoso.")
+        try:
+            games = int(games)
+        except (TypeError, ValueError):
+            games = 0
+        if not 1 <= games <= MAX_GAMES:
+            raise TournamentError(f"Escolha a quantidade de jogos do amistoso (1 a {MAX_GAMES}).")
     else:
-        tiebreak = None
+        tiebreak = games = None
     if other_id == me:
         raise TournamentError("Escolha um amigo para o amistoso.")
     if not other_id or not are_friends(db, me, other_id):
@@ -191,10 +201,39 @@ def invite(db, me, other_id, iso_choice=None, message="", aggregate=False, ranke
     ranked = bool(ranked) and unlocked(db, me, other_id)
     return db.execute(
         "INSERT INTO friendly_matches (iso_tournament_id, iso_catalog_id, game_title_id, home_id, away_id, message, "
-        "aggregate, ranked_requested, youtube, home_team_id, tiebreak, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "aggregate, ranked_requested, youtube, home_team_id, tiebreak, games_count, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (iso_tournament_id, iso_catalog_id, game_id, me, other_id, (message or "").strip()[:300], int(bool(aggregate)),
-         int(ranked), int(bool(youtube)), team_id, tiebreak, stamp, stamp)).lastrowid
+         int(ranked), int(bool(youtube)), team_id, tiebreak, games, stamp, stamp)).lastrowid
+
+
+def settings_lines(row):
+    """As configurações do amistoso, uma por linha, para o e-mail do convite:
+    placar agregado (com a quantidade de jogos e a regra do desempate),
+    Rankeado e transmissão com o YouTube."""
+    lines = []
+    if row["aggregate"]:
+        count = games_count(row)
+        lines.append("Placar agregado: sim - " + (f"os gols dos {count} jogos são somados" if count and count > 1
+                                                    else "vale o placar do jogo" if count
+                                                    else "os gols de todos os jogos são somados"))
+        if count:
+            lines.append(f"Quantidade de jogos: {count}")
+        choice = tiebreak_choice(row)
+        if choice:
+            lines.append(f"Regra do desempate: {choice['label']} ({choice['detail']})")
+    else:
+        lines.append("Placar agregado: não - cada jogo vale o placar dele")
+    lines.append("Rankeado: " + ("sim - vale para o Ranking e o XP" if row["ranked_requested"]
+                                 else "não - conta só no card Amistosos do perfil"))
+    lines.append("Transmissão com o YouTube: " + ("sim - as partidas vão ao vivo no canal do WE Camp" if row["youtube"]
+                                                  else "não"))
+    return lines
+
+
+def games_count(row):
+    """Quantos jogos somam no amistoso com placar agregado (None: os de antes da opção)."""
+    return row["games_count"] if "games_count" in row.keys() else None
 
 
 def tiebreak_choice(row):

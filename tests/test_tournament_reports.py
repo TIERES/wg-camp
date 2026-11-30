@@ -185,8 +185,8 @@ class ReportsTest(unittest.TestCase):
         self.assertIn("Final · Desempate", games)
         self.assertIn(f'id="jogo-{decider["id"]}"', games)
         page = client.get(f"/torneios/{slug}/jogos/{volta['id']}").get_data(as_text=True)
-        self.assertIn("Empate no agregado (5 x 5): decisão por nova partida com pênaltis - no jogo: "
-                      "Prorrogação OFF, Gol de ouro OFF, Pênaltis ON.", page)
+        self.assertIn("Empate no agregado (5 x 5): decisão por nova partida, com acréscimos e pênaltis - no jogo: "
+                      "Prorrogação ON, Gol de ouro OFF, Pênaltis ON.", page)
         self.assertIn(f'href="/torneios/{slug}/jogos/{decider["id"]}">Abrir o desempate</a>', page)
         self.assertIn("jogo de desempate", client.get(f"/torneios/{slug}/jogos/{decider['id']}").get_data(as_text=True))
         # O card do Ao vivo da volta e o do desempate levam o aviso.
@@ -201,7 +201,7 @@ class ReportsTest(unittest.TestCase):
         self.assertIn("Desempate: ", table)
         self.assertIn("(4 x 3 pên.)", table)
         page = client.get(f"/torneios/{slug}/jogos/{volta['id']}").get_data(as_text=True)
-        self.assertIn("Empate no agregado (5 x 5): decisão por nova partida com pênaltis</p>", page)
+        self.assertIn("Empate no agregado (5 x 5): decisão por nova partida, com acréscimos e pênaltis</p>", page)
 
         # Modo Pênaltis: o jogador só informa os pênaltis.
         tid = self.tournament("knockout", players=2, ko_legs=1, final_legs=1, ko_tiebreak=1)
@@ -224,7 +224,7 @@ class ReportsTest(unittest.TestCase):
     def test_form_has_the_tiebreak_option(self):
         page = self.client(self.players[0]).get("/torneios/novo").get_data(as_text=True)
         self.assertIn('<select name="ko_tiebreak">', page)
-        self.assertIn('<option value="2" selected>2 - Decisão por nova partida com pênaltis (padrão)</option>', page)
+        self.assertIn('<option value="2" selected>2 - Decisão por nova partida, com acréscimos e pênaltis (padrão)</option>', page)
         self.assertIn("1 - Decisão por pênaltis direto", page)
 
     def client(self, player=None, admin=False):

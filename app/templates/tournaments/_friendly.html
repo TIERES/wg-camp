@@ -131,14 +131,14 @@
 {% set title = 'Amistoso' ~ (' · ' ~ f.game_name if f.game_name else '') %}
 {# Regra do desempate (com o placar agregado): a soma empatada esperando o jogo de desempate. #}
 {% set tiebreak = friendly_tiebreak(f) %}
-{% set tie_notice = friendly_tie_notice(f, games[1] if has_games else none) if tiebreak else none %}
+{% set tie_notice = friendly_tie_notice(f) if tiebreak else none %}
 {# Artilheiros e assistências (live.friendly_scorers, 3º item de games): com
    eles, a bola no lugar do (i) do título troca o conteúdo do card - os jogos
    sobem e as tabelas descem, e vice-versa (static/js/card-flip.js). #}
 {% set scorers = games[2] if games and games|length > 2 else none %}
 <article class="friendly-card friendly-{{ f.status }}{% if mine and needs_me(f, me) %} friendly-todo{% endif %}" id="amistoso-{{ f.id }}">
   <div class="friendly-head">
-    <span class="friendly-title"><a href="{{ url_for('tournaments.friendly_show', friendly_id=f.id) }}" class="friendly-game">{{ title }}</a>{% if f.aggregate %}<span class="friendly-tag" title="No fim, os gols de todos os jogos são somados">Placar agregado</span>{% endif %}{% if tiebreak %}<span class="friendly-tag" title="Regra do desempate: {{ tiebreak.label }} ({{ tiebreak.detail }})">Desempate</span>{% endif %}{% if (f.ranked if f.status == 'confirmed' else f.ranked_requested) %}<span class="friendly-tag ranked" title="Vale para o Ranking e o XP">Rankeado</span>{% endif %}{% if f.youtube %}<span class="friendly-tag youtube" title="As partidas deste amistoso vão ao vivo no canal do WE Camp no YouTube, até alguém sair da sala">YouTube</span>{% endif %}
+    <span class="friendly-title"><a href="{{ url_for('tournaments.friendly_show', friendly_id=f.id) }}" class="friendly-game">{{ title }}</a>{% if f.aggregate %}<span class="friendly-tag" title="No fim, os gols de todos os jogos são somados">Placar agregado</span>{% endif %}{% if f.aggregate and f.games_count is number %}<span class="friendly-tag" title="Quantos jogos somam no placar agregado">{{ f.games_count }} jogo{{ 's' if f.games_count > 1 }}</span>{% endif %}{% if tiebreak %}<span class="friendly-tag" title="Regra do desempate: {{ tiebreak.label }} ({{ tiebreak.detail }})">Desempate</span>{% endif %}{% if (f.ranked if f.status == 'confirmed' else f.ranked_requested) %}<span class="friendly-tag ranked" title="Vale para o Ranking e o XP">Rankeado</span>{% endif %}{% if f.youtube %}<span class="friendly-tag youtube" title="As partidas deste amistoso vão ao vivo no canal do WE Camp no YouTube, até alguém sair da sala">YouTube</span>{% endif %}
       {%- if scorers %}<button type="button" class="flip-ball" data-card-flip aria-pressed="false" aria-label="Ver artilheiros e assistências" title="Artilheiros e assistências"><svg class="live-ball" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 4 3-1.5 4.5h-5L8 10z"/><path d="M12 3v4M21 10h-5M3 10h5M7 20l2.5-5.5M17 20l-2.5-5.5"/></svg></button>
       {%- elif has_info %}{{ info_button('amistoso-info-%d' % f.id, 'Sobre este amistoso') }}{% endif %}</span>
     <span class="friendly-status">{{ 'Convite para você' if f.status == 'invited' and f.away_id == me else labels[f.status] }}</span>
@@ -146,7 +146,7 @@
   {% if has_info and not scorers %}{% call info_dialog('amistoso-info-%d' % f.id, title) %}
     {% if accepted_info %}
     {% if f.aggregate %}<p>Depois do jogo, informe o placar. {{ other }} vai precisar confirmar.</p>
-    {% if tiebreak %}<p>Regra do desempate: <strong>{{ tiebreak.label }}</strong> ({{ tiebreak.detail }}). O amistoso tem que ter um vencedor: se a soma dos jogos ficar empatada, o próximo jogo é o desempate. Fora dele só valem os 90 minutos (a prorrogação e os pênaltis ligados no jogo não contam).</p>{% endif %}
+    {% if tiebreak %}<p>{% if f.games_count is number %}Somam <strong>{{ f.games_count }} jogo{{ 's' if f.games_count > 1 }}</strong>. {% endif %}Regra do desempate: <strong>{{ tiebreak.label }}</strong> ({{ tiebreak.detail }}). O amistoso tem que ter um vencedor: se a soma dos jogos ficar empatada, o próximo jogo é o desempate. Fora dele só valem os 90 minutos (a prorrogação e os pênaltis ligados no jogo não contam).</p>{% endif %}
     {% else %}<p>Cada jogo vale o placar com que terminou: com os dois logados no WE Camp, cada jogo entra sozinho na lista (lido do Ao vivo) e vocês só confirmam cada um; quando a sessão acaba e os dois confirmaram todos, o amistoso fecha sozinho. Se nenhum jogo for lido, informe o placar à mão.</p>{% endif %}
     <p>Com os dois logados no WE Camp, o RetroArch TIERES manda o placar sozinho. Joguem até o fim, mesmo faltando pouco tempo: quem sai no meio de um jogo (até por queda de conexão) perde o triplo de XP se o placar for confirmado. Se a conexão cair, voltem em até 20 minutos e terminem outra partida antes de sair.</p>
     <p>Cada jogo vale sozinho no XP e no V/E/D, pelo placar dele. {% if f.aggregate %}Placar agregado: no fim, os gols de todos os jogos são somados e o resultado aparece no amistoso.{% else %}No fim, o amistoso mostra só os jogadores, e o placar de cada jogo fica na lista de jogos.{% endif %}</p>
@@ -185,14 +185,14 @@
   {% endif %}
   </div>
   {% endif %}
-  {% if tie_notice %}<p class="friendly-tie-notice">{{ tie_notice }} Joguem o desempate na próxima partida.</p>{% endif %}
+  {% if tie_notice %}<p class="friendly-tie-notice">{{ tie_notice }}</p>{% endif %}
   {% if f.message %}<p class="friendly-note"><small class="muted">Recado de {{ f.home_name }}:</small> {{ f.message }}</p>{% endif %}
   {# Com a bola no título não há o (i) do amistoso: o aviso de quem saiu no meio fica no card. #}
   {% if scorers and quit_note %}<p class="friendly-note muted">Joguem até o fim, mesmo faltando pouco tempo. Se a conexão cair, voltem em até 20 minutos e terminem outra partida antes de sair: o placar do jogo interrompido continua contando, mas sem a penalidade.</p>{% endif %}
 
   {% if f.status == 'invited' %}
     {% if mine and f.away_id == me %}
-    <p>{{ f.home_name }} chamou você para um amistoso{% if f.aggregate %} com <strong>placar agregado</strong>: no fim, os gols de todos os jogos são somados{% endif %}.{% if tiebreak %} Tem que haver um vencedor: com a soma empatada, vocês jogam o desempate ({{ tiebreak.label|lower }}).{% endif %}{% if f.youtube %} As partidas vão ao vivo no <strong>YouTube</strong>, no canal do WE Camp, até alguém sair da sala.{% endif %}</p>
+    <p>{{ f.home_name }} chamou você para um amistoso{% if f.aggregate %} com <strong>placar agregado</strong>: no fim, os gols de todos os jogos são somados{% endif %}.{% if f.aggregate and f.games_count is number %} Somam {{ f.games_count }} jogo{{ 's' if f.games_count > 1 }}.{% endif %}{% if tiebreak %} Tem que haver um vencedor: com a soma empatada, vocês jogam o desempate ({{ tiebreak.label|lower }}).{% endif %}{% if f.youtube %} As partidas vão ao vivo no <strong>YouTube</strong>, no canal do WE Camp, até alguém sair da sala.{% endif %}</p>
     {# Quem é chamado (Rank E) escolhe o time dele ao aceitar (opcional - friendly.respond). #}
     {% set team_options = friendly_team_options() %}
     {% if team_options %}

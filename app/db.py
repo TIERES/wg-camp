@@ -624,6 +624,9 @@ CREATE TABLE IF NOT EXISTS friendly_matches (
     tiebreak INTEGER,
     home_pens INTEGER,
     away_pens INTEGER,
+    -- Quantos jogos somam (1 a 5, obrigatório com o placar agregado - NULL nos
+    -- de antes): depois deles a soma decide, e empatada vem o desempate.
+    games_count INTEGER,
     CHECK (home_id != away_id)
 );
 CREATE INDEX IF NOT EXISTS friendly_matches_home_idx ON friendly_matches(home_id, status);
@@ -728,7 +731,7 @@ def ensure_live_columns(database):
         if columns and column not in columns:
             database.execute(f"ALTER TABLE friendly_matches ADD COLUMN {column} INTEGER "
                              "REFERENCES teams(id) ON DELETE SET NULL")
-    for column in ("tiebreak", "home_pens", "away_pens"):
+    for column in ("tiebreak", "home_pens", "away_pens", "games_count"):
         if columns and column not in columns:
             database.execute(f"ALTER TABLE friendly_matches ADD COLUMN {column} INTEGER")
     columns = {column["name"] for column in database.execute("PRAGMA table_info(friendly_games)")}
@@ -759,6 +762,9 @@ def ensure_live_columns(database):
                          ("whistle_frame", "INTEGER NOT NULL DEFAULT 0")):
         if columns and column not in columns:
             database.execute(f"ALTER TABLE live_matches ADD COLUMN {column} {kind}")
+    columns = {column["name"] for column in database.execute("PRAGMA table_info(live_match_reports)")}
+    if columns and "context_noticed" not in columns:
+        database.execute("ALTER TABLE live_match_reports ADD COLUMN context_noticed INTEGER NOT NULL DEFAULT 0")
 
 
 def ensure_tournament_columns(database):
@@ -1064,6 +1070,9 @@ CREATE TABLE IF NOT EXISTS live_match_reports (
     final INTEGER NOT NULL DEFAULT 0,
     state_json TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    -- 1 = este PC já recebeu o aviso "Partida valida pelo campeonato/amistoso"
+    -- (live.context_screen_notice): uma vez por PC e por partida.
+    context_noticed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (live_match_id, reporter)
 );
 
