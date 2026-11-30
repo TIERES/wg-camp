@@ -812,6 +812,45 @@ class LiveMatchesTest(unittest.TestCase):
                          (2, 2, None, None))
         self.assertEqual(len(self.rows("SELECT id FROM tournament_matches WHERE decider IS NOT NULL")), 1)
 
+    def test_tied_tie_sends_the_screen_notice(self):
+        """O fim da volta que empata o agregado: a resposta ao DLL traz o aviso para a
+        tela do jogo (notice1, notice2...), com o que fazer pela regra do campeonato."""
+        from app.tournament import store
+        ida, volta = self.make_tournament()
+        final = lambda goals, frame=90000, **kw: state(goals=goals, period=1, clock=0, final=True, frame=frame, **kw)
+        # A ida empatada não avisa nada: falta a volta.
+        self.assertNotIn("notice", self.post(final((1, 1))).get_data(as_text=True))
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_matches SET tournament_match_id = NULL")  # a partida da ida já foi
+            store.record_result(db, store.get_tournament(db, self.rows("SELECT id FROM tournaments")[0]["id"]), ida, 1, 1)
+            db.commit()
+        self.assertNotIn("notice", self.post(state(goals=(2, 2), kickoff=95000, frame=100000)).get_data(as_text=True))
+        reply = self.post(final((2, 2), kickoff=95000, frame=190000)).get_data(as_text=True)
+        self.assertEqual(self.rows("SELECT tournament_match_id FROM live_matches ORDER BY id DESC")[0]["tournament_match_id"],
+                         volta)
+        self.assertIn("notice1=Mata-mata empatado no agregado (3 x 3).\n"
+                      "notice2=Pela regra do campeonato, voltem ao menu e iniciem uma nova partida com:\n"
+                      "notice3=Prorrogacao OFF, Gol de ouro OFF, Penaltis ON.\n", reply)
+        # Desempate só de pênaltis (opção 1): o caminho do modo Pênaltis.
+        with self.app.app_context():
+            get_db().execute("UPDATE tournaments SET settings_json = '{\"ko_tiebreak\": 1}'")
+            get_db().commit()
+        reply = self.post(final((2, 2), kickoff=95000, frame=190000)).get_data(as_text=True)
+        self.assertIn("notice2=Pela regra do campeonato, voltem ao menu e iniciem a disputa de penaltis:\n"
+                      "notice3=a 2a opcao da partida (Penaltis / Penales / Penalti).\n", reply)
+
+    def test_untied_second_leg_has_no_screen_notice(self):
+        from app.tournament import store
+        ida, volta = self.make_tournament()
+        with self.app.app_context():
+            db = get_db()
+            store.record_result(db, store.get_tournament(db, self.rows("SELECT id FROM tournaments")[0]["id"]), ida, 1, 1)
+            db.commit()
+        reply = self.post(state(goals=(2, 1), period=1, clock=0, final=True, frame=90000)).get_data(as_text=True)
+        self.assertEqual(self.rows("SELECT tournament_match_id FROM live_matches")[0]["tournament_match_id"], volta)
+        self.assertNotIn("notice", reply)
+
     def test_profile_from_iso_file_name(self):
         with self.app.app_context():
             db = get_db()
@@ -2779,6 +2818,22 @@ class LiveMatchesTest(unittest.TestCase):
             tm = db.execute("SELECT * FROM tournament_matches").fetchone()
             goals = live.match_goals(db, tm, (1, 1))
             self.assertEqual((goals["home"], goals["away"]), ([["J.Leko", 20, ""]], [["S.Vryzas", 17, "Karagounis"]]))
+
+    def test_decider_screen_notices(self):
+        """Desempate empatado sem vencedor (opção 5: até desempatar) e desempate jogado
+        com outras opções: o aviso na tela do jogo."""
+        self.decider_league('{"legs": 1, "ko_tiebreak": 5}')
+        final = lambda settings, **kw: dict_state(state(goals=(1, 1), period=1, clock=0, final=True, frame=90000, **kw),
+                                                  settings=settings)
+        reply = self.post(final(4)).get_data(as_text=True)
+        self.assertIn("notice1=Este desempate NAO valeu: foi jogado de outro jeito.\n"
+                      "notice2=Pela regra do campeonato, voltem ao menu e iniciem uma nova partida com:\n"
+                      "notice3=Prorrogacao OFF, Gol de ouro OFF, Penaltis OFF.\n", reply)
+        with self.app.app_context():
+            get_db().execute("UPDATE live_matches SET tournament_match_id = NULL")  # (report_finished a solta)
+            get_db().commit()
+        reply = self.post(final(0, kickoff=95000)).get_data(as_text=True)
+        self.assertIn("notice1=Desempate empatado (1 x 1): vai ter outro desempate.\n", reply)
 
     def test_golden_goal_counts_in_the_decider(self):
         """No desempate com gol de ouro (opção 3: Prorrogação, Gol de ouro e Pênaltis ON),

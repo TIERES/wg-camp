@@ -33,6 +33,7 @@ import hashlib
 from pathlib import Path
 import json
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
@@ -266,7 +267,10 @@ def api_match():
             db.execute("UPDATE live_matches SET status = 'abandoned', waiting = 0, finished_at = COALESCE(finished_at, ?), "
                        "updated_at = ? WHERE id = ? AND status = 'live'", (now(), now(), live_id))
     db.commit()
-    return _reply(ok=1, id=live_id)
+    # O fim da partida que deixa o confronto do mata-mata empatado: o aviso na tela
+    # do jogo (o DLL 0.38+ mostra notice1, notice2... 15 s, como "WE Camp").
+    notice = tie_screen_notice(db, live_id) if live_id and state["final"] and request.form.get("left") != "1" else []
+    return _reply(ok=1, id=live_id, **{"notice%d" % number: line for number, line in enumerate(notice, 1)})
 
 
 def resume_key(content, players, session_id):
@@ -1889,6 +1893,69 @@ def _decider_mismatch(db, match):
     if got != want:
         return "jogado com %s; o desempate pede %s" % (formats.settings_text(got), formats.settings_text(want))
     return None
+
+
+def _screen_text(text):
+    """O texto sem acentos: a tela do jogo e a janela do Kaillera."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+
+
+def tie_screen_notice(db, live_id):
+    """O aviso na tela do jogo quando o fim desta partida (o estado final que o
+    PC mandou) deixa o confronto do mata-mata empatado - a volta empatada no
+    agregado, o jogo único empatado ou o desempate empatado sem vencedor: vem o
+    jogo de desempate (store._sync_deciders) - ou o desempate não valeu
+    (_decider_mismatch): o que os jogadores fazem agora, pela regra do
+    campeonato. O DLL mostra as linhas 15 s na tela do jogo (como "WE Camp") e
+    na janela da sala. Linhas sem acento, até 80 caracteres; [] sem aviso."""
+    from .tournament import formats, store
+    row = db.execute(_TOURNAMENT_LIVE_SQL + "WHERE m.id = ?", (live_id,)).fetchone()
+    game = db.execute("SELECT m.*, t.legs FROM tournament_matches m JOIN tournament_ties t ON t.id = m.tie_id "
+                      "WHERE m.id = ?", (row["tournament_match_id"],)).fetchone() if row else None
+    if game is None:
+        return []
+    choice = store.stage_tiebreak(db, game["stage_id"])
+    if choice["pk"]:
+        how = ["Pela regra do campeonato, voltem ao menu e iniciem a disputa de penaltis:",
+               "a 2a opcao da partida (Penaltis / Penales / Penalti)."]
+    else:
+        how = ["Pela regra do campeonato, voltem ao menu e iniciem uma nova partida com:",
+               formats.settings_text(choice["settings"]) + "."]
+    if game["decider"] and _decider_mismatch(db, row):
+        return [_screen_text(line) for line in ["Este desempate NAO valeu: foi jogado de outro jeito."] + how]
+    goals = _home_away(row, counted_goals(db, row, ninety=not game["decider"]))
+    if goals is None:
+        return []
+    state = _match_state(row)
+    if game["decider"]:
+        if game["decider"] == "pk" or goals[0] != goals[1]:
+            return []
+        pens = state.get("pens") or ()
+        if choice["pens"] and len(pens) == 2 and pens[0] != pens[1]:
+            return []
+        first = "Desempate empatado (%d x %d): vai ter outro desempate." % goals
+    else:
+        if game["leg"] < game["legs"]:
+            return []  # a ida: falta a volta
+        home, away = goals
+        for other in store.tie_matches(db, game["tie_id"]):
+            if other["decider"] or other["id"] == game["id"]:
+                continue
+            result = store._effective(db, other)
+            if result is None or result == "disputed":
+                return []  # sem o placar da ida (ou contestado): o site decide depois
+            same = other["home_entry_id"] == game["home_entry_id"]
+            home += result.home_goals if same else result.away_goals
+            away += result.away_goals if same else result.home_goals
+        if home != away:
+            return []
+        first = ("Mata-mata empatado no agregado (%d x %d)" if game["legs"] > 1
+                 else "Jogo do mata-mata empatado (%d x %d)") % (home, away)
+        # Prorrogação/pênaltis ligados no menu do jogo: não contam (counted_goals).
+        if (row["period"] or 0) >= 2 or any(extra_time_goals(state)) or state.get("pens"):
+            first += " - so valem os 90 minutos"
+        first += "."
+    return [_screen_text(line) for line in [first] + how]
 
 
 # O 2º PC manda o fim logo depois do 1º: espera isso antes de reportar.
