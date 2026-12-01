@@ -82,6 +82,14 @@
   {% elif not can_finish %}
     <p class="muted">As inscrições não podem mais ser reabertas. {{ reopen_block }}</p>
   {% endif %}{% endif %}
+  {% if undo_advance_from %}
+    <button type="button" class="secondary" data-dialog="desfazer-mata-mata" aria-haspopup="dialog">Desfazer o mata-mata</button>
+    <p class="muted">Nenhum jogo do mata-mata foi disputado ainda: dá para desfazer o sorteio dele e gerar de novo, com a {{ undo_advance_from }} como está.</p>
+    {% call form_dialog('desfazer-mata-mata', url_for('tournaments.undo_advance', slug=t.slug), 'Desfazer o mata-mata?', 'Desfazer o mata-mata') %}
+      <p>A chave do mata-mata{{ ' em rascunho' if bracket_board }} é apagada e a {{ undo_advance_from }} volta a ficar completa, com a classificação e os resultados como estão. Para sortear de novo, use <em>Gerar próxima fase (mata-mata)</em>.</p>
+      {% if not bracket_board %}<p>Os inscritos recebem um e-mail avisando que houve uma discordância no sorteio do mata-mata e que ele será refeito.</p>{% endif %}
+    {% endcall %}
+  {% endif %}
   {% if can_advance %}
     <form method="post" action="{{ url_for('tournaments.advance', slug=t.slug) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Gerar próxima fase (mata-mata)</button></form>
     <p class="muted">Os resultados da fase atual ficam travados depois disso.</p>
