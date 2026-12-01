@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from '_avatar.html' import avatar_button %}{% from '_share.html' import share_tags, share_button %}{% from 'tournaments/_macros.html' import standings, stage_groups, bracket, match_line, stage_rounds %}{% from 'tournaments/_messages.html' import talk_status, talk_actions, talk_dialogs, thread_card %}
+{% extends 'base.html' %}{% from '_avatar.html' import avatar_button %}{% from '_share.html' import share_tags, share_button %}{% from 'tournaments/_macros.html' import standings, stage_groups, bracket, match_line, stage_rounds, tiebreak_legend %}{% from 'tournaments/_messages.html' import talk_dialogs, thread_card, pending_talk_button, talk_games %}
 {# O time na inscrição e no "escolha o seu time" (quem ficou sem: store.choose_team). #}
 {% macro team_fields() %}
           {% if t.team_mode == 'free' %}
@@ -167,27 +167,34 @@
 {% endif %}
 {% if can_edit %}{% include 'tournaments/_share_image.html' %}{% endif %}
 
-{# Os jogos ao vivo não têm card aqui: a aba Tabela mostra "Ao vivo" e os placares
-   nas próprias tabelas, e a aba Jogos um link "Ao vivo" no jogo rolando (app/live.py). #}
-{% if live_table is not none %}<script src="{{ url_for('static', filename='js/live-table.js', v='20261107c') }}" defer></script>{% endif %}
 
 {% if my_threads %}
-{# Um bloco por confronto (a ida e a volta juntas) com os botões do convite para a
-   partida na mesma linha (tournament/messages.py, _messages.html): convidar,
-   confirmar ou propor outra data; no celular, embaixo dos times, centralizados.
-   A situação por extenso fica na página do jogo e na aba Mensagens. #}
+{# Um card por confronto (a ida e a volta juntas), em até 3 colunas (2 e 1 nas telas
+   menores), com o botão baixo embaixo dos times (tournament/messages.py,
+   _messages.html): sem convite, "Convidar para a partida" (verde, card azul escuro);
+   com convite, só "Mensagens" (cinza, card laranja) - a conversa na Central, onde
+   se confirma ou propõe outra data. #}
 <section class="my-pending">
   <h2>Seus jogos pendentes</h2>
+  <ul class="mm-legend talk-legend"><li class="pl-invite">Jogos com convites enviados</li><li class="pl-none">Jogos sem convites</li></ul>
+  <div class="pending-grid">
   {% for th in my_threads %}
-  <div class="pending-talk{% if th.waiting_me %} waiting-me{% endif %}">
-    <div class="pending-games">{% for m in th.open %}{{ match_line(m, names, t.slug) }}{% endfor %}</div>
-    {% if th.active %}{{ talk_actions(th, 'p', sent_button=true) }}{% endif %}
+  <div class="pending-talk{% if th.status != 'none' %} has-invite{% endif %}">
+    <div class="pending-games">{{ talk_games(th, names, t.slug, pending=true) }}</div>
+    {% if th.active %}<div class="my-match-actions">{{ pending_talk_button(t.slug, th, invite_dialog='pconvite-' ~ th.key) }}</div>{% endif %}
   </div>
-  {% if th.active %}{{ talk_dialogs(t, th, names, 'pendentes', 'p', invite_dates) }}{% endif %}
   {% endfor %}
+  </div>
+  {% for th in my_threads if th.active and th.status == 'none' %}{{ talk_dialogs(t, th, names, 'pendentes', 'p', invite_dates) }}{% endfor %}
 </section>
 {% endif %}
 
+{# As abas e o conteúdo delas: trocam sem recarregar a página (static/js/tab-nav.js busca o
+   ?aba=... e troca só este trecho - os scripts de dentro dele são carregados ou religados). #}
+<div data-tab-region>
+{# Os jogos ao vivo não têm card aqui: a aba Tabela mostra "Ao vivo" e os placares
+   nas próprias tabelas, e a aba Jogos um link "Ao vivo" no jogo rolando (app/live.py). #}
+{% if live_table is not none %}<script src="{{ url_for('static', filename='js/live-table.js', v='20261201') }}" defer></script>{% endif %}
 <nav class="tabs">
   <a href="?aba=geral" class="{{ 'active' if tab == 'geral' }}">Visão geral</a>
   {% if stages %}<a href="?aba=tabela" class="{{ 'active' if tab == 'tabela' }}">Tabela e chaves</a>
@@ -195,6 +202,7 @@
   <a href="?aba=artilharia" class="{{ 'active' if tab == 'artilharia' }}">Artilharia</a>{% endif %}
   {% if talks %}<a href="?aba=mensagens" class="{{ 'active' if tab == 'mensagens' }}">Mensagens{% if waiting %} <span class="todo-badge" title="Convites esperando a sua resposta">{{ waiting }}</span>{% endif %}</a>{% endif %}
 </nav>
+<div data-tab-panel>{# o conteúdo da aba: entra e sai com o efeito de carrossel (tab-slide.js) #}
 
 {% if tab == 'geral' %}
   {% if podium %}
@@ -252,6 +260,7 @@
     {% if view.stage.kind == 'knockout' and view.stage.arranging %}<p class="notice">O organizador está definindo o chaveamento: os confrontos abaixo ainda podem mudar. Os jogos são liberados quando ele confirmar.</p>{% endif %}
     {% if view.stage.kind == 'knockout' %}{{ bracket(view, names, crests, t.slug, my_entry.id if my_entry else none) }}
     {% else %}
+      {{ tiebreak_legend(view) }}
       {% if view.highlight %}<p class="legend"><span class="qualified-dot"></span> classificado{% if view.playoff %} direto · <span class="playoff-dot"></span> playoff{% endif %}</p>{% endif %}
       <div class="groups"{% if live_table is not none %} data-live-stage="{{ view.stage.id }}" data-live-url="{{ url_for('tournaments.live_tables', slug=t.slug) }}"{% endif %}>
       {{ stage_groups(view, names, t, live_table, confirm_hours) }}
@@ -290,52 +299,66 @@
     </table>
     </div>
     {% endif %}
-    {% if can_manage and threads|length > 3 %}{% from '_user_picker.html' import entry_picker %}
-    <div class="match-filter" data-talk-filter>
-      {{ entry_picker('conversa', entries, names, field_id='filtro-conversa', aria_label='Filtrar as conversas por jogador ou time') }}
+    {% if threads|length > 1 %}{% from '_user_picker.html' import entry_picker %}
+    {# Filtros (static/js/talk.js, sem recarregar): o jogador ou time e a situação da conversa. #}
+    <div class="mm-filters mm-waiting-filters" data-talk-filter>
+      {{ entry_picker('conversa', talk_entries, names, field_id='filtro-conversa', aria_label='Filtrar as conversas por jogador ou time') }}
+      <select class="filter-wide" aria-label="Filtrar pela situação da conversa" data-talk-status>
+        <option value="">Todas as situações</option>
+        {% if my_entry %}<option value="me">Aguardando você</option>{% endif %}
+        <option value="other">{{ 'Aguardando oponente' if my_entry else 'Aguardando resposta' }}</option>
+        <option value="ok">Combinado</option>
+      </select>
       <button type="button" class="secondary" data-talk-filter-clear hidden>Limpar filtro</button>
     </div>
-    <p class="muted" data-talk-filter-empty hidden>Nenhuma conversa desse jogador.</p>
+    <p class="muted" data-talk-filter-empty hidden>Nenhuma conversa com esse filtro.</p>
     {% endif %}
-    {% for th in threads %}{{ thread_card(t, th, names, invite_dates) }}
-    {% else %}<p class="muted">Nenhuma conversa ainda: quando um jogador convidar o adversário para a partida, a conversa aparece aqui.</p>{% endfor %}
+    {# As conversas em até 3 colunas (2 e 1 nas telas menores), como os jogos pendentes. #}
+    {% if threads %}<div class="talk-grid">{% for th in threads %}{{ thread_card(t, th, names, invite_dates) }}{% endfor %}</div>
+    {% else %}<p class="muted">Nenhuma conversa ainda: quando um jogador convidar o adversário para a partida, a conversa aparece aqui.</p>{% endif %}
   </section>
 
 {% else %}
-  {% if stages and entries %}{% from '_user_picker.html' import entry_picker %}
-  {# Filtro por jogador ou time (static/js/match-filter.js): só os jogos dele, sem recarregar;
-     ?jogador=<inscrição> no link guarda a escolha. #}
-  <div class="match-filter" data-match-filter>
-    {{ entry_picker('jogador', entries, names, chosen_id=(request.args.get('jogador') or '')|int, field_id='filtro-jogador',
-                    aria_label='Filtrar os jogos por jogador ou time') }}
-    <button type="button" class="secondary" data-match-filter-clear hidden>Limpar filtro</button>
-  </div>
-  <p class="muted match-filter-empty" data-match-filter-empty hidden>Nenhum jogo desse jogador.</p>
-  {% endif %}
-  <div data-match-filter-list>
-  {# Mais de uma fase (Fase de grupos e Mata-mata...): uma aba por fase (phase-tabs.js);
-     abre na fase em andamento ou na de ?fase=<seq> (tournaments.show). #}
+  {% from '_user_picker.html' import entry_picker %}
+  {# Mais de uma fase (Fase de grupos e Mata-mata...): um botão por fase no padrão do Ida/Volta
+     (phase-tabs.js), que faz as vezes do título; abre sempre na fase em andamento (tournaments.show -
+     o ?fase=<seq> fica só para quem está sem JavaScript). #}
   {% if phase is not none %}
-  <div class="phase-tabs" role="tablist" aria-label="Fases do campeonato" data-phase-tabs>
+  <div class="leg-toggle phase-toggle" role="tablist" aria-label="Fases do campeonato" data-phase-tabs>
     {% for view in stages %}{% set on = view.stage.seq == phase %}<a role="tab" id="fase-{{ view.stage.seq }}" href="?aba=jogos&amp;fase={{ view.stage.seq }}" data-phase="{{ view.stage.seq }}" aria-controls="fase-{{ view.stage.seq }}-jogos" aria-selected="{{ 'true' if on else 'false' }}" tabindex="{{ 0 if on else -1 }}">{{ view.stage.name }}</a>{% endfor %}
   </div>
   {% endif %}
   {% for view in stages %}
   {% if phase is not none %}<div role="tabpanel" id="fase-{{ view.stage.seq }}-jogos" aria-labelledby="fase-{{ view.stage.seq }}" data-phase-panel="{{ view.stage.seq }}"{% if view.stage.seq != phase %} hidden{% endif %}>{% endif %}
-  <section class="stage">
+  {# Cada fase com o título e, embaixo, o próprio filtro por jogador ou time (static/js/match-filter.js),
+     só com quem joga nela: só os jogos dele, sem recarregar. ?jogador=<inscrição> (uma fase só) ou
+     ?jogador-<seq>= (cada fase) no link guarda a escolha; ?jogador= vale para todas as fases. #}
+  {% set param = 'jogador' if stages|length == 1 else 'jogador-%d' % view.stage.seq %}
+  {% set stage_entries = entries|selectattr('id', 'in', view.entry_ids)|list %}
+  <section class="stage" data-match-filter-scope>
     {% if phase is none %}<h2>{{ view.stage.name }}</h2>{% endif %}
+    {% if stage_entries %}
+    <div class="match-filter" data-match-filter>
+      {{ entry_picker(param, stage_entries, names, chosen_id=(request.args.get(param) or request.args.get('jogador') or '')|int,
+                      field_id='filtro-' ~ param, aria_label='Filtrar os jogos ' ~ ('de ' ~ view.stage.name ~ ' ' if stages|length > 1 else '') ~ 'por jogador ou time') }}
+      <button type="button" class="secondary" data-match-filter-clear hidden>Limpar filtro</button>
+    </div>
+    <p class="muted match-filter-empty" data-match-filter-empty hidden>Nenhum jogo desse jogador{% if stages|length > 1 %} nesta fase{% endif %}.</p>
+    {% endif %}
     {% if view.stage.kind == 'knockout' and view.stage.arranging %}<p class="notice">O organizador está definindo o chaveamento do mata-mata: os jogos aparecem aqui quando ele confirmar.</p>{% endif %}
-    {{ stage_rounds(view, names, t.slug, live_table, confirm_hours) }}
+    <div data-match-filter-list>{{ stage_rounds(view, names, t.slug, live_table, confirm_hours, grid=true) }}</div>
   </section>
-  {% if phase is not none %}<p class="muted" data-phase-empty hidden>Nenhum jogo desse jogador nesta fase.</p></div>{% endif %}
+  {% if phase is not none %}</div>{% endif %}
   {% endfor %}
-  </div>
-  <script src="{{ url_for('static', filename='js/match-filter.js', v='20261201') }}" defer></script>
-  {% if phase is not none %}<script src="{{ url_for('static', filename='js/phase-tabs.js') }}" defer></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/match-filter.js', v='20261201c') }}" defer></script>
+  {% if phase is not none %}<script src="{{ url_for('static', filename='js/phase-tabs.js', v='20261201c') }}" defer></script>{% endif %}
 {% endif %}
+</div>
+</div>
 {% include 'tournaments/_credits.html' %}
-<script src="{{ url_for('static', filename='js/leg-flip.js') }}" defer></script>
-{% if my_threads or tab == 'mensagens' %}<script src="{{ url_for('static', filename='js/talk.js') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='js/leg-flip.js', v='20261201') }}" defer></script>
+{% if my_threads or talks %}<script src="{{ url_for('static', filename='js/talk.js', v='20261201b') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='js/tab-nav.js', v='20261201b') }}" defer></script>
 {% if t.status == 'registration' and t.team_mode == 'choose' %}
 <script>
 (function () {

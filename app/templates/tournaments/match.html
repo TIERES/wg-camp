@@ -53,7 +53,7 @@
   {{ talk_dialogs(t, talk, names, 'jogo', '', invite_dates) }}
   <p class="muted"><a href="{{ url_for('tournaments.show', slug=t.slug, aba='mensagens', _anchor='conversa-' ~ talk.key) }}">Ver a conversa na Central de mensagens</a></p>
 </section>
-<script src="{{ url_for('static', filename='js/talk.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/talk.js', v='20261201b') }}" defer></script>
 {% endif %}
 
 {% if open %}

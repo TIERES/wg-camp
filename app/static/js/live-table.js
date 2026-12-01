@@ -11,12 +11,12 @@
     root.querySelectorAll('.standings-live').forEach(function (el) { el.style.setProperty('--live-phase', delay); });
   }
   phase(document);  // também o "Ao vivo" da aba Jogos
-  var blocks = document.querySelectorAll('[data-live-stage]');
-  if (!blocks.length) return;
-  var url = blocks[0].dataset.liveUrl;
+  // As abas trocam sem recarregar (tab-nav.js): as tabelas são procuradas a cada vez.
+  (window.wecampInits = window.wecampInits || []).push(phase);
   function load() {
-    if (document.hidden) return;
-    fetch(url, { credentials: 'same-origin' })
+    var first = document.querySelector('[data-live-stage][data-live-url]');
+    if (document.hidden || !first) return;
+    fetch(first.dataset.liveUrl, { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         if (html === null) return;

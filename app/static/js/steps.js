@@ -7,6 +7,9 @@
    de um elemento dentro de uma aba (#iso, #inscritos, #etapa-formato...) abre essa aba, e o campo
    "etapa" dos formulários guarda a aba aberta, para o Gerenciar voltar a ela depois de salvar.
 
+   A troca de etapa (clique na aba, Avançar, Voltar) tem o efeito de carrossel das abas
+   (tab-slide.js): a etapa da direita entra pela direita.
+
    Nos formulários com campos nas etapas (<form novalidate data-step-validate>), ao enviar: o
    primeiro campo inválido abre a etapa dele e mostra o aviso do navegador, em vez do envio falhar
    em silêncio por causa de um campo escondido. */
@@ -19,10 +22,13 @@
     var finish = root.querySelector('[data-step-finish]');
     var current = 0, reached = 0;
 
-    function show(index, scroll) {
+    function show(index, scroll, slide) {
+      var before = current;
       current = Math.max(0, Math.min(panels.length - 1, index));
       reached = Math.max(reached, current);
-      panels.forEach(function (panel, i) { panel.hidden = i !== current; });
+      var animate = slide && before !== current && window.slideSwap && !panels[before].hidden;
+      panels.forEach(function (panel, i) { if (!(animate && i === before)) panel.hidden = i !== current; });
+      if (animate) window.slideSwap(panels[before], panels[current], current > before ? 1 : -1, true);
       tabs.forEach(function (tab, i) {
         var on = i === current;
         tab.classList.toggle('active', on);
@@ -46,13 +52,13 @@
       return null;
     }
     tabs.forEach(function (tab, i) {
-      tab.addEventListener('click', function () { if (!wizard || i <= reached) show(i); });
+      tab.addEventListener('click', function () { if (!wizard || i <= reached) show(i, false, true); });
     });
-    if (prev) prev.addEventListener('click', function () { show(current - 1, true); });
+    if (prev) prev.addEventListener('click', function () { show(current - 1, true, true); });
     if (next) next.addEventListener('click', function () {
       var bad = invalidIn(panels[current]);
       if (bad) { bad.reportValidity(); return; }
-      show(current + 1, true);
+      show(current + 1, true, true);
     });
     // Enter num campo do cadastro avança a etapa, em vez de enviar o formulário antes da hora.
     if (wizard) root.addEventListener('keydown', function (e) {

@@ -169,8 +169,9 @@ class MessagesStoreTest(Base):
         self.assertEqual(messages.date_bounds(self.t()), (day(0), None))
 
     def test_threads_and_summary(self):
-        mine = messages.threads(self.db, self.t(), self.home)
-        self.assertEqual(len(mine), 3)  # os 3 adversários do grupo, sem mensagem ainda
+        mine = messages.threads(self.db, self.t(), self.home, with_empty=True)
+        self.assertEqual(len(mine), 3)  # os 3 adversários do grupo, sem mensagem ainda (Seus jogos pendentes)
+        self.assertEqual(messages.threads(self.db, self.t(), self.home), [])  # a Central: só com mensagem
         self.assertEqual(messages.threads(self.db, self.t(), everyone=True), [])
         self.invite(self.home, day(1), day(3))
         everyone = messages.threads(self.db, self.t(), everyone=True)
@@ -182,6 +183,14 @@ class MessagesStoreTest(Base):
         self.assertEqual((rows[self.home]["sent"], rows[self.home]["open"]), (1, 6))
         self.assertEqual(rows[self.away]["unanswered"], 1)
         self.assertIsNone(rows[self.away]["last_at"])
+        # Confronto jogado (ida e volta confirmadas): sai da Central, para todos.
+        for m in messages.pair_matches(self.db, self.match["stage_id"], self.home, self.away):
+            store.record_result(self.db, self.t(), m["id"], 1, 0)
+        self.db.commit()
+        self.assertEqual(messages.threads(self.db, self.t(), everyone=True), [])
+        self.assertEqual(messages.threads(self.db, self.t(), self.home), [])
+        self.assertEqual(len(messages.threads(self.db, self.t(), self.home, with_empty=True)), 2)
+        self.assertEqual(sum(r["sent"] for r in messages.summary(self.db, self.t())), 1)  # o resumo continua contando
 
     def test_period_text(self):
         self.assertEqual(messages.period_text("2026-12-03", "2026-12-05"), "de 03/12/2026 a 05/12/2026")
@@ -241,18 +250,31 @@ class MessagesWebTest(Base):
         self.assertEqual(self.count(), 1)
         self.assertEqual(self.mails(), [])
         page = home.get("/torneios/copa-msg").get_data(as_text=True)
-        self.assertIn("disabled aria-describedby=\"penviado-", page)  # Seus jogos pendentes: só o botão
-        self.assertIn(">Convite enviado</button>", page)
-        self.assertIn("Novo convite a partir de", page)
+        # Seus jogos pendentes: com convite, só o botão "Mensagens" (a conversa na Central).
+        key = messages.thread_key(self.match["stage_id"], self.home, self.away)
+        self.assertIn(f'<a class="button secondary" href="/torneios/copa-msg?aba=mensagens#conversa-{key}">'
+                      'Mensagens</a>', page)
+        self.assertNotIn(f'data-dialog="pconvite-{key}"', page)
+        self.assertIn('data-dialog="pconvite-', page)  # os outros adversários do grupo, ainda sem convite
         self.assertNotIn("Você convidou", page)  # a frase de situação fica fora do card
-        self.assertIn("Você convidou", home.get(f"/torneios/copa-msg/jogos/{self.match['id']}").get_data(as_text=True))
+        match_page = home.get(f"/torneios/copa-msg/jogos/{self.match['id']}").get_data(as_text=True)
+        self.assertIn("Você convidou", match_page)
+        self.assertIn("Novo convite a partir de", match_page)
 
         # O adversário: o número na aba Mensagens, o convite e "Confirmar a partida".
         page = away.get("/torneios/copa-msg").get_data(as_text=True)
         self.assertIn('title="Convites esperando a sua resposta">1</span>', page)
-        self.assertIn("Confirmar a partida", page)
+        self.assertIn("espera a sua resposta\">Mensagens</a>", page)  # laranja: a resposta é dele
+        self.assertNotIn("Confirmar a partida", page)  # confirma na Central
         mine = away.get("/torneios/meus-jogos").get_data(as_text=True)
-        self.assertIn("Responder ao convite", mine)
+        self.assertIn("espera a sua resposta\">Mensagens</a>", mine)
+        self.assertIn('<div class="mm-grid">', mine)
+        # Com mensagem: o card amarelo (mm-talk) e o adversário no filtro.
+        self.assertIn('class="my-match mm-talk" id="jogo-%d"' % self.match["id"], mine)
+        self.assertIn('data-kind="talk" data-people="%s"' % self.nick[self.home_player], mine)
+        self.assertIn('class="my-match mm-none"', mine)  # os outros jogos, sem mensagem
+        self.assertIn('id="filtro-adversario-op-%s"' % self.nick[self.home_player], mine)
+        self.assertIn('<option value="talk">Informar o placar · com mensagens</option>', mine)
         center = away.get("/torneios/copa-msg?aba=mensagens").get_data(as_text=True)
         self.assertIn("Central de mensagens", center)
         self.assertIn(TEXT, center)
@@ -296,6 +318,8 @@ class MessagesWebTest(Base):
         other = self.client(self.third_player).get("/torneios/copa-msg?aba=mensagens").get_data(as_text=True)
         self.assertIn("Central de mensagens", other)
         self.assertNotIn(TEXT, other)
+        self.assertIn("Nenhuma conversa ainda", other)  # os jogos dele sem mensagem não aparecem
+        self.assertNotIn('class="talk-thread', other)
         # Quem não está no campeonato: sem a aba (volta para a Visão geral).
         outsider = self.client(self.players[9]).get("/torneios/copa-msg?aba=mensagens").get_data(as_text=True)
         self.assertNotIn("Central de mensagens", outsider)
@@ -315,6 +339,10 @@ class MessagesWebTest(Base):
         client = self.client(self.home_player)
         page = client.get("/torneios/copa-msg?aba=jogos").get_data(as_text=True)
         self.assertNotIn("data-phase-tabs", page)  # uma fase só
+        # As abas trocam sem recarregar (static/js/tab-nav.js troca só o [data-tab-region]).
+        self.assertIn("<div data-tab-region>", page)
+        self.assertIn("js/tab-nav.js", page)
+        self.assertLess(page.index("<div data-tab-region>"), page.index('<nav class="tabs">'))
         with self.app.app_context():
             db = get_db()
             t = store.get_tournament(db, self.tid)
@@ -328,6 +356,14 @@ class MessagesWebTest(Base):
         tabs = re.findall(r'<a role="tab"[^>]*aria-selected="(true|false)"[^>]*>([^<]+)</a>', page)
         self.assertEqual(tabs, [("false", groups), ("true", knockout)])  # abre na fase em andamento
         self.assertRegex(page, r'data-phase-panel="1" hidden')
+        # Um filtro por fase, embaixo do título, só com quem joga nela; os grupos em cards por rodada,
+        # cada um com o seu Ida/Volta (grupos em ida e volta).
+        self.assertEqual(page.count('id="filtro-jogador-1-op-'), 8)
+        self.assertEqual(page.count('id="filtro-jogador-2-op-'), 4)
+        self.assertIn('name="jogador-2" value=""', page)
+        self.assertIn('class="round-grid"', page)
+        self.assertIn('aria-label="Escolher os jogos da Rodada 3"', page)
+        self.assertNotIn("Rodada 4", page.split('data-phase-panel="2"')[0])  # 3 rodadas no grupo de 4
         page = client.get("/torneios/copa-msg?aba=jogos&fase=1").get_data(as_text=True)
         tabs = re.findall(r'<a role="tab"[^>]*aria-selected="(true|false)"[^>]*>([^<]+)</a>', page)
         self.assertEqual(tabs, [("true", groups), ("false", knockout)])

@@ -200,11 +200,12 @@ def thread_for_match(db, tournament, match, me=None, at=None):
                    _messages(db, tournament["id"], stage["id"], a, b), _entries(db, tournament["id"]), me, at)
 
 
-def threads(db, tournament, me=None, everyone=False, at=None):
-    """As conversas do campeonato. Para o jogador (me): as dele - os confrontos com
-    jogo a combinar na fase em andamento e os que já têm mensagem. everyone (o
-    organizador e a administração): também as conversas dos outros que têm mensagem.
-    Primeiro as que esperam a resposta de quem vê, depois a mais recente."""
+def threads(db, tournament, me=None, everyone=False, at=None, with_empty=False):
+    """As conversas da Central de mensagens: só as que têm mensagem, dos confrontos
+    com jogo ainda sem resultado confirmado (os já jogados saem). Para o jogador
+    (me), as dele; everyone (o organizador e a administração), todas. with_empty
+    (Seus jogos pendentes): também os confrontos dele ainda sem mensagem, na fase em
+    andamento. Primeiro as que esperam a resposta de quem vê, depois a mais recente."""
     stages = {row["id"]: row for row in db.execute("SELECT * FROM tournament_stages WHERE tournament_id = ?",
                                                     (tournament["id"],))}
     entries = _entries(db, tournament["id"])
@@ -219,11 +220,13 @@ def threads(db, tournament, me=None, everyone=False, at=None):
     keys = []
     for key, matches in by_pair.items():
         stage_id, a, b = key
+        # Confronto já jogado (todos os jogos confirmados): sai da Central.
+        if not any(m["status"] != "confirmed" for m in matches):
+            continue
         if key in talks:
             if everyone or me in (a, b):
                 keys.append(key)
-        elif me in (a, b) and stages[stage_id]["status"] == "running" and any(
-                m["status"] != "confirmed" for m in matches):
+        elif with_empty and me in (a, b) and stages[stage_id]["status"] == "running":
             keys.append(key)
     result = [_thread(tournament, stages[s], a, b, by_pair[(s, a, b)], talks.get((s, a, b), []), entries, me, at)
               for s, a, b in keys]
@@ -237,7 +240,8 @@ def pending_threads(db, tournament, me, at=None):
     """"Seus jogos pendentes": os confrontos dele com jogo sem resultado confirmado na
     fase em andamento, na ordem dos jogos (o convite só quando th["active"]: sem
     ninguém que desistiu do campeonato)."""
-    found = [th for th in threads(db, tournament, me, at=at) if th["open"] and th["stage"]["status"] == "running"]
+    found = [th for th in threads(db, tournament, me, at=at, with_empty=True)
+             if th["open"] and th["stage"]["status"] == "running"]
     found.sort(key=lambda th: (th["stage"]["seq"], th["open"][0]["round"], th["open"][0]["leg"], th["open"][0]["id"]))
     return found
 

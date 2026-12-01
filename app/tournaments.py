@@ -410,7 +410,9 @@ def _stage_views(db, tournament, provisional=None):
         matches = db.execute("SELECT * FROM tournament_matches WHERE stage_id = ? ORDER BY round, tie_id, leg, id",
                              (stage["id"],)).fetchall()
         view = {"stage": stage, "settings": store.settings_of(stage), "rounds": [], "groups": [], "bracket": [],
-                "highlight": 0, "playoff": 0, "match_ids": [m["id"] for m in matches],
+                "highlight": 0, "playoff": 0, "match_ids": [m["id"] for m in matches], "round_cards": None,
+                # Quem joga na fase (o filtro por jogador ou time da aba Jogos, um por fase).
+                "entry_ids": {e for m in matches for e in (m["home_entry_id"], m["away_entry_id"])},
                 "tie_trophies": {}, "match_trophies": {},
                 "pending": any(m["status"] in ("reported", "disputed") for m in matches)}
         rounds = {}
@@ -512,12 +514,23 @@ def _stage_views(db, tournament, provisional=None):
             for group, table in store.group_tables(db, stage["id"], provisional):
                 view["groups"].append({"group": group, "table": table})
             names = {r: f"Rodada {r}" for r in rounds}
-            if view["settings"].get("legs") == 2 and stage["kind"] in ("league", "groups"):
+            two_legs = view["settings"].get("legs") == 2 and stage["kind"] in ("league", "groups")
+            # Aba Jogos: um card por rodada (ninguém joga duas vezes na mesma - engine.round_robin/
+            # schedule); em ida e volta, cada card com a rodada do turno e a mesma do returno
+            # (mando invertido) nos botões Ida/Volta. O Gerenciar continua com view["rounds"].
+            half = {}
+            for match in matches:
+                half[match["group_id"]] = max(half.get(match["group_id"], 0), match["round"])
+            cards = {}
+            for match in matches:
+                turn = half[match["group_id"]] // 2
+                back = two_legs and match["round"] > turn
+                cards.setdefault(match["round"] - turn if back else match["round"], [[], []])[back].append(match)
+            view["round_cards"] = [{"name": f"Rodada {r}", "matches": cards[r][0] + cards[r][1],
+                                    "legs": cards[r] if two_legs else None} for r in sorted(cards)]
+            if two_legs:
                 # Ida e volta: um bloco por turno em vez de um por rodada. O
                 # returno ocupa a segunda metade das rodadas de cada grupo.
-                half = {}
-                for match in matches:
-                    half[match["group_id"]] = max(half.get(match["group_id"], 0), match["round"])
                 rounds = {1: [], 2: []}
                 for match in matches:
                     rounds[1 if match["round"] <= half[match["group_id"]] // 2 else 2].append(match)
@@ -542,6 +555,10 @@ def _stage_views(db, tournament, provisional=None):
             ida, volta = view["rounds"]
             view["rounds"] = [{"name": "Turno e returno", "matches": ida["matches"] + volta["matches"],
                                "legs": [ida["matches"], volta["matches"]]}]
+        # Quem está na fase mesmo sem jogo ainda: os das tabelas e os dos confrontos do mata-mata.
+        view["entry_ids"] |= {row["entry_id"] for g in view["groups"] for row in g["table"]}
+        if stage["kind"] == "knockout":
+            view["entry_ids"] |= {e for t in ties for e in (t["entry_a"], t["entry_b"]) if e}
         views.append(view)
     return views
 
@@ -1528,6 +1545,14 @@ def show(slug):
     threads = messages.threads(db, tournament, my_entry["id"] if my_entry else None, everyone=manager) \
         if tab == "mensagens" else None
     talk_summary = messages.summary(db, tournament) if tab == "mensagens" and manager else None
+    # Filtro "Jogador ou time" da Central: quem está nas conversas (o próprio jogador fica de fora,
+    # menos para quem gerencia, que vê as de todos).
+    talk_entries = None
+    if threads:
+        ids = {e for th in threads for e in (th["a"], th["b"])}
+        if my_entry and not manager:
+            ids.discard(my_entry["id"])
+        talk_entries = [e for e in entries if e["id"] in ids]
     waiting = sum(1 for th in my_threads if th["waiting_me"])
     # Aba Jogos com mais de uma fase: uma aba por fase (?fase=<seq>); abre na fase em andamento.
     phase = None
@@ -1588,6 +1613,7 @@ def show(slug):
         scorer_prize=scorer_prize,
         team_list=team_list, free_teams=free_teams, team_modes=TEAM_MODES, crests=_crests(names),
         my_threads=my_threads, threads=threads, talk_summary=talk_summary, talks=talks and not outsider,
+        talk_entries=talk_entries,
         waiting=waiting, phase=phase, invite_dates=messages.date_bounds(tournament),
         names=names, can_manage=manager, can_edit=can_edit(tournament), iso=iso_row,
         iso_ready=iso.downloadable(iso_row, current_app),
@@ -3155,11 +3181,70 @@ def my_matches():
     # Partidas interrompidas cujo card eu ainda posso excluir (live.deletable_cards).
     from . import live
     deletable = [live.card(db, match) for match in live.deletable_cards(db, me)]
+    free_pending = free.waiting_for(db, me)
+    people, rivals = _waiting_people(db, me, pending, friendlies_pending, free_pending, deletable)
     return render_template("tournaments/my_matches.html", pending=pending, names=names, game=None, **history,
-                           deletable=deletable, talks=talks,
-                           friendlies_pending=friendlies_pending, free_pending=free.waiting_for(db, me),
+                           deletable=deletable, talks=talks, people=people, rivals=rivals,
+                           rival_names={r["id"]: _rival_html(r) for r in rivals},
+                           friendlies_pending=friendlies_pending, free_pending=free_pending,
                            deadlines={row["id"]: reports.deadline(db, row) for row, action in pending
                                       if action == "confirm"})
+
+
+def _waiting_people(db, me, pending, friendlies_pending, free_pending, deletable):
+    """O filtro "Jogador ou time" do Esperando você (Meus jogos): os adversários de cada
+    card ({id do card: [nick em minúsculas]}) e a lista deles para o entry_picker (id =
+    nick em minúsculas, com os times dos jogos de campeonato para a busca)."""
+    row = db.execute("SELECT username FROM players WHERE id = ?", (me,)).fetchone()
+    mine = row["username"].casefold() if row else ""
+    people, rivals = {}, {}
+
+    def add(card, nick, team="", player_id=None):
+        if not nick or nick.casefold() == mine:
+            return
+        key = nick.casefold()
+        if key not in people.setdefault(card, []):
+            people[card].append(key)
+        rival = rivals.setdefault(key, {"id": key, "username": nick, "player_id": None, "teams": set()})
+        rival["player_id"] = rival["player_id"] or player_id
+        if team:
+            rival["teams"].add(team)
+
+    entry_ids = sorted({e for row, _ in pending for e in (row["home_entry_id"], row["away_entry_id"])})
+    sides = {r["id"]: r for r in db.execute(
+        "SELECT e.id, e.team_name, p.id AS player_id, p.username FROM tournament_entries e "
+        f"JOIN players p ON p.id = e.player_id WHERE e.id IN ({','.join('?' * len(entry_ids))})",
+        entry_ids)} if entry_ids else {}
+    for row, _ in pending:
+        side = "away" if row["home_entry_id"] == row["my_entry_id"] else "home"
+        other = sides.get(row[side + "_entry_id"])
+        if other:  # (no "time diferente a cada rodada", o time do jogo)
+            add(f"jogo-{row['id']}", other["username"], row[side + "_team_name"] or other["team_name"],
+                other["player_id"])
+    for item in friendlies_pending:
+        f = item["row"]
+        add(f"amistoso-{f['id']}", f["home_name"], "", f["home_id"])
+        add(f"amistoso-{f['id']}", f["away_name"], "", f["away_id"])
+    for m in free_pending:
+        add(f"partida-livre-{m['id']}", m["local_name"], "", m["local_id"])
+        add(f"partida-livre-{m['id']}", m["visita_name"], "", m["visita_id"])
+    for card in deletable:
+        for team in card["teams"]:
+            for person in team["people"]:
+                if person["id"] or person["name"] != "CPU" and not person["name"].startswith("Player "):
+                    add(f"card-{card['id']}", person["name"], team["name"] if team.get("known") else "",
+                        person["id"])
+    found = [dict(r, team_name=", ".join(sorted(r.pop("teams"), key=str.casefold))) for r in rivals.values()]
+    return people, sorted(found, key=lambda r: r["username"].casefold())
+
+
+def _rival_html(rival):
+    """A opção do filtro de adversário: o nick e, embaixo, os times dele nos jogos."""
+    if not rival["team_name"]:
+        return Markup('<span class="entry"><span class="entry-name"><span>{}</span></span></span>').format(
+            rival["username"])
+    return Markup('<span class="entry"><span class="entry-name"><span>{}</span><small>{}</small></span></span>').format(
+        rival["username"], rival["team_name"])
 
 
 

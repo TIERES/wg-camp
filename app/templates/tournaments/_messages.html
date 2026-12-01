@@ -3,14 +3,28 @@
    prefix: separa os ids das janelas quando a mesma conversa aparece duas vezes
    na página (Seus jogos pendentes e a aba Mensagens). dates: (primeiro, último)
    dia aceito no convite (messages.date_bounds). #}
-{% from 'tournaments/_macros.html' import score %}
+{% from 'tournaments/_macros.html' import score, leg_flip, match_line %}
 
 {# Um jogo do confronto, sem o id da linha (a página já tem o #jogo-N). #}
 {% macro talk_game(m, names, label, slug=none) -%}
-<div class="talk-game"><small class="talk-label">{{ label }}</small>
+<div class="talk-game">{% if label %}<small class="talk-label">{{ label }}</small>{% endif %}
 <{{ 'a' if slug else 'div' }} class="match-line{% if m.status == 'confirmed' %} done{% endif %}"{% if slug %} href="{{ url_for('tournaments.match', slug=slug, match_id=m.id) }}"{% endif %}>
   <span class="home">{{ side_name(names, m, 'home') }}</span><span class="score">{{ score(m) if slug else 'x' }}</span><span class="away">{{ side_name(names, m, 'away') }}</span>
 </{{ 'a' if slug else 'div' }}></div>
+{%- endmacro %}
+
+{# Os jogos do confronto num card (Central de mensagens e Seus jogos pendentes): em ida e
+   volta, os botões Ida/Volta que giram o card (leg_flip, o padrão - abre na volta quando
+   a ida já tem resultado; a ida mostra o placar); o desempate embaixo. pending (Seus
+   jogos pendentes): as linhas de jogo da página (match_line) e só o desempate ainda sem
+   resultado; senão, as linhas da conversa (talk_game). #}
+{% macro talk_games(th, names, slug=none, pending=false) -%}
+{% set pool = th.open if pending else th.matches %}
+{% set legs = th.matches|rejectattr('decider')|list %}
+{% if legs|length == 2 %}
+{% call(leg) leg_flip([legs[0]], [legs[1]]) %}<div class="talk-games">{% if pending %}{{ match_line(legs[leg], names, slug) }}{% else %}{{ talk_game(legs[leg], names, '', slug) }}{% endif %}</div>{% endcall %}
+{% else %}<div class="talk-games">{% for m in pool|rejectattr('decider') %}{% if pending %}{{ match_line(m, names, slug) }}{% else %}{{ talk_game(m, names, th.labels[m.id], slug) }}{% endif %}{% endfor %}</div>{% endif %}
+{% for m in pool|selectattr('decider') %}<div class="talk-games">{% if pending %}<small class="talk-label">{{ th.labels[m.id] }}</small>{{ match_line(m, names, slug) }}{% else %}{{ talk_game(m, names, th.labels[m.id], slug) }}{% endif %}</div>{% endfor %}
 {%- endmacro %}
 
 {# Onde a conversa está, numa frase (para um dos dois jogadores). #}
@@ -26,16 +40,21 @@
 {% endif %}
 {%- endmacro %}
 
-{# sent_button: sem a frase de situação (Seus jogos pendentes), o convite já enviado,
-   esperando a resposta, aparece como o botão "Convite enviado" desabilitado. #}
-{% macro talk_actions(th, prefix='', sent_button=false) -%}
+{% macro talk_actions(th, prefix='') -%}
 {% if th.can_accept or th.can_invite %}<span class="talk-actions">
 {% if th.can_accept %}<button type="button" class="secondary" data-dialog="{{ prefix }}convite-{{ th.key }}" aria-haspopup="dialog">Propor outra data</button><button type="button" data-dialog="{{ prefix }}confirmar-{{ th.key }}" aria-haspopup="dialog">Confirmar a partida</button>
 {% else %}<button type="button"{% if th.status != 'none' %} class="secondary"{% endif %} data-dialog="{{ prefix }}convite-{{ th.key }}" aria-haspopup="dialog">{{ 'Propor outra data' if th.status == 'accepted' else 'Convidar de novo' if th.status == 'pending' else 'Convidar para a partida' }}</button>{% endif %}
-</span>
-{% elif sent_button and th.status == 'pending' %}{% set tip = 'Aguardando a resposta de ' ~ th.names[th.other] ~ ('. Novo convite a partir de ' ~ th.invite_after|localtime('%d/%m às %H:%M') ~ ', ou antes, se ele responder.' if th.invite_after else '.') %}
-<span class="talk-actions" title="{{ tip }}"><button type="button" class="secondary" disabled aria-describedby="{{ prefix }}enviado-{{ th.key }}">Convite enviado</button><span class="visually-hidden" id="{{ prefix }}enviado-{{ th.key }}">{{ tip }}</span></span>
-{% endif %}
+</span>{% endif %}
+{%- endmacro %}
+
+{# O botão do jogo pendente (Seus jogos pendentes e Meus jogos, no estilo baixo de
+   .my-match-actions): sem convite ainda, "Convidar para a partida" (invite: a janela
+   da página - data-dialog - ou o link para ela na página do jogo); com convite,
+   só "Mensagens" (cinza), que abre a conversa na Central de mensagens. #}
+{% macro pending_talk_button(slug, th, invite_dialog='', invite_url='', invite_secondary=false) -%}
+{% if th.status == 'none' %}{% if th.can_invite %}{% if invite_dialog %}<button type="button"{% if invite_secondary %} class="secondary"{% endif %} data-dialog="{{ invite_dialog }}" aria-haspopup="dialog">Convidar para a partida</button>
+{% else %}<a class="button{% if invite_secondary %} secondary{% endif %}" href="{{ invite_url }}">Convidar para a partida</a>{% endif %}{% endif %}
+{% else %}<a class="button secondary" href="{{ url_for('tournaments.show', slug=slug, aba='mensagens', _anchor='conversa-' ~ th.key) }}"{% if th.waiting_me %} title="{{ th.names[th.other] }} espera a sua resposta"{% endif %}>Mensagens</a>{% endif %}
 {%- endmacro %}
 
 {# As janelas do convite (convidar / propor outra data) e da confirmação. #}
@@ -89,23 +108,35 @@
 {%- endmacro %}
 
 {# Uma conversa na Central de mensagens: os jogos, as mensagens e, para os dois jogadores, as ações. #}
+{# Uma mensagem da conversa; prev: a anterior (resposta do outro com datas = "propôs outra data"). #}
+{% macro talk_msg(th, msg, prev) -%}
+<li class="talk-msg talk-{{ msg.kind }}{% if th.me and msg.from_entry_id == th.me %} mine{% endif %}">
+  <div class="talk-meta"><span><strong>{{ msg.username }}</strong> {% if msg.kind == 'accept' %}confirmou a partida{% elif prev and prev.from_entry_id != msg.from_entry_id %}propôs outra data{% else %}convidou para a partida{% endif %}</span> <time datetime="{{ msg.created_at }}" title="{{ msg.created_at|localtime('%d/%m/%Y %H:%M') }}">{{ msg.created_at|localtime('%d/%m %H:%M') }}</time></div>
+  {% if msg.kind == 'invite' %}<div class="talk-when">Quando: {{ invite_period(msg.date_from, msg.date_to) }}</div>{% endif %}
+  {% if msg.body %}<p class="talk-body">{{ msg.body }}</p>{% endif %}
+</li>
+{%- endmacro %}
+
 {% macro thread_card(t, th, names, dates) -%}
-<article class="talk-thread{% if th.waiting_me %} waiting-me{% endif %}" id="conversa-{{ th.key }}" data-entries="{{ th.a }} {{ th.b }}">
+{# data-status (o filtro de situação - talk.js): me = aguardando quem vê, other = aguardando o outro, ok = combinado. #}
+{% set status = 'closed' if not th.active else 'me' if th.waiting_me else 'ok' if th.status == 'accepted' else 'other' if th.status == 'pending' else 'none' %}
+<article class="talk-thread{% if th.waiting_me %} waiting-me{% endif %}" id="conversa-{{ th.key }}" data-entries="{{ th.a }} {{ th.b }}" data-status="{{ status }}">
   <div class="talk-head"><span class="muted">{{ th.stage.name }}</span> {{ talk_chip(th) }}</div>
-  <div class="talk-games">{% for m in th.matches %}{{ talk_game(m, names, th.labels[m.id], t.slug) }}{% endfor %}</div>
+  {{ talk_games(th, names, t.slug) }}
   {% if th.messages %}
+  {# Conversa longa (mais de 4): as 3 mais recentes à mostra e as anteriores recolhidas
+     (<details>), para os cards da mesma linha não ficarem com alturas muito diferentes. #}
+  {% set msgs = th.messages %}{% set cut = msgs|length - 3 if msgs|length > 4 else 0 %}
   <ol class="talk-list">
-    {% for msg in th.messages %}{% set prev = loop.previtem %}
-    <li class="talk-msg talk-{{ msg.kind }}{% if th.me and msg.from_entry_id == th.me %} mine{% endif %}">
-      <div class="talk-meta"><strong>{{ msg.username }}</strong> {% if msg.kind == 'accept' %}confirmou a partida{% elif prev and prev.from_entry_id != msg.from_entry_id %}propôs outra data{% else %}convidou para a partida{% endif %} · <time datetime="{{ msg.created_at }}">{{ msg.created_at|localtime('%d/%m/%Y %H:%M') }}</time></div>
-      {% if msg.kind == 'invite' %}<div class="talk-when">Quando: {{ invite_period(msg.date_from, msg.date_to) }}</div>{% endif %}
-      {% if msg.body %}<p class="talk-body">{{ msg.body }}</p>{% endif %}
-    </li>
-    {% endfor %}
+    {% if cut %}<li class="talk-older"><details><summary>Ver as {{ cut }} mensagens anteriores</summary>
+      <ol class="talk-list">{% for msg in msgs[:cut] %}{{ talk_msg(th, msg, msgs[loop.index0 - 1] if loop.index0 else none) }}{% endfor %}</ol>
+    </details></li>{% endif %}
+    {% for msg in msgs[cut:] %}{{ talk_msg(th, msg, msgs[cut + loop.index0 - 1] if cut + loop.index0 else none) }}{% endfor %}
   </ol>
   {% elif th.active %}<p class="muted talk-empty">Ninguém convidou ainda.</p>{% endif %}
   {% if th.me and th.active %}
-  <div class="talk-row">{{ talk_status(th) }}{{ talk_actions(th, 'm') }}</div>
+  {# Rodapé: só os botões (a situação já está no selo do alto e nas mensagens). #}
+  {% if th.can_accept or th.can_invite %}<div class="talk-foot">{{ talk_actions(th, 'm') }}</div>{% endif %}
   {{ talk_dialogs(t, th, names, 'mensagens', 'm', dates) }}
   {% endif %}
 </article>

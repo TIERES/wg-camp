@@ -1,4 +1,5 @@
 import json
+import re
 import random
 import tempfile
 import unittest
@@ -262,14 +263,23 @@ class StatsTest(unittest.TestCase):
         store.start(self.db, store.get_tournament(self.db, tid), random.Random(1))
         self.db.commit()
         page = self.app.test_client().get("/torneios/liga-iv?aba=jogos").get_data(as_text=True)
-        # Um bloco só, com os botões Ida/Volta girando entre os dois turnos.
-        self.assertIn('data-leg="0" aria-pressed="true">Ida</button>', page)
-        self.assertIn('data-leg="1" aria-pressed="false">Volta</button>', page)
-        self.assertNotIn("Rodada 1", page)
+        # Um card por rodada (4 times: 3 rodadas), cada um com os botões Ida/Volta girando entre
+        # a rodada do turno e a mesma do returno, com o mando invertido.
+        self.assertEqual(page.count('data-leg="0" aria-pressed="true">Ida</button>'), 3)
+        self.assertEqual(page.count('data-leg="1" aria-pressed="false">Volta</button>'), 3)
+        for n in (1, 2, 3):
+            self.assertIn(f'<h4 class="round-title">Rodada {n}</h4>', page)
+        self.assertNotIn("Rodada 4", page)
         self.assertNotIn("<details", page)
-        faces = page.split('class="leg-face back"')
-        self.assertEqual(faces[0].count('class="match-line'), 6)  # 4 times: 6 jogos em cada turno
-        self.assertEqual(faces[1].count('class="match-line'), 6)
+        cards = page.split('class="round-legs round-box"')[1:]
+        self.assertEqual(len(cards), 3)
+        for card in cards:
+            ida, volta = card.split('class="leg-face back"')
+            self.assertEqual(ida.count('class="match-line'), 2)  # 2 jogos por rodada em cada turno
+            self.assertEqual(volta.count('class="match-line'), 2)
+            # Os mesmos confrontos, com o mando invertido.
+            pairs = [re.findall(r'data-entries="(\d+) (\d+)"', face) for face in (ida, volta)]
+            self.assertEqual(sorted(pairs[0]), sorted((b, a) for a, b in pairs[1]))
 
 class TrophyGalleryTest(unittest.TestCase):
     """Galeria de troféus (1º, 2º e 3º dos campeonatos encerrados) no Status e na

@@ -165,6 +165,38 @@
 <section>
   <h2>Resultados: {{ current.stage.name }}</h2>
   <p class="muted">Os próprios jogadores reportam e confirmam os placares; aqui você pode definir ou corrigir qualquer um. Lance o placar do tempo normal. No mata-mata, se o confronto terminar empatado (no agregado, no caso de ida e volta), informe também os pênaltis do último jogo. Corrigir um placar já lançado estorna o W$ do resultado anterior.</p>
+  {% if current.round_cards %}
+  {# Fase de tabela (pontos corridos, grupos, suíço): um card por rodada, até 3 por linha (2 e 1 nas
+     telas menores), cada um com o seu Ida/Volta - o padrão da aba Jogos -, com quantos já confirmados. #}
+  <div class="round-grid manage-rounds">
+  {% for rnd in current.round_cards %}
+  <div class="round-legs round-box">
+    {% if rnd.legs %}{% call(leg) leg_flip(rnd.legs[0], rnd.legs[1], counts=true, title=rnd.name) %}<div class="round-card">{{ result_forms(rnd.legs[leg]) }}</div>{% endcall %}
+    {% else %}<div class="leg-head"><h4 class="round-title">{{ rnd.name }} <small class="muted">({{ rnd.matches|selectattr('status', 'eq', 'confirmed')|list|length }}/{{ rnd.matches|length }})</small></h4></div>
+    <div class="round-card">{{ result_forms(rnd.matches) }}</div>{% endif %}
+  </div>
+  {% endfor %}
+  </div>
+  {% elif current.stage.kind == 'knockout' %}
+  {# Mata-mata: o nome da rodada (Oitavas de final...) e um card por confronto, até 3 por linha (2 e 1
+     nas telas menores); ida e volta com o Ida/Volta que gira (e quantos confirmados), o desempate
+     embaixo no mesmo card. Repescagem e Disputa de 3º lugar no título do card. Só os confrontos com jogo. #}
+  {% for rnd in current.bracket %}{% set ties = rnd['items']|selectattr('legs')|list %}
+  {% if ties %}{% set games = ties|map(attribute='legs')|sum(start=[]) + ties|map(attribute='deciders')|sum(start=[]) %}
+  <h3 class="round-title manage-ko-title">{{ rnd.name }} <small class="muted">({{ games|selectattr('status', 'eq', 'confirmed')|list|length }}/{{ games|length }})</small></h3>
+  <div class="round-grid manage-rounds">
+  {% for item in ties %}
+  <div class="round-legs round-box">
+    {% if item.legs|length == 2 %}{% call(leg) leg_flip([item.legs[0]], [item.legs[1]], counts=true, title=item.label or '') %}<div class="round-card">{{ result_forms([item.legs[leg]]) }}</div>{% endcall %}
+    {% else %}{% if item.label %}<div class="leg-head"><h4 class="round-title">{{ item.label }}</h4></div>{% endif %}
+    <div class="round-card">{{ result_forms(item.legs) }}</div>{% endif %}
+    {% if item.deciders %}<div class="round-card manage-decider"><small class="talk-label">{{ 'Desempate por pênaltis' if item.deciders[0].decider == 'pk' else 'Desempate' }}</small>{{ result_forms(item.deciders) }}</div>{% endif %}
+  </div>
+  {% endfor %}
+  </div>
+  {% endif %}
+  {% endfor %}
+  {% else %}
   {% for rnd in current.rounds %}
   <details class="round" {% if rnd.matches|selectattr('status', 'ne', 'confirmed')|list %}open{% endif %}>
     <summary>{{ rnd.name }} <small class="muted">({{ rnd.matches|selectattr('status', 'eq', 'confirmed')|list|length }}/{{ rnd.matches|length }})</small></summary>
@@ -172,6 +204,7 @@
     {% else %}{{ result_forms(rnd.matches) }}{% endif %}
   </details>
   {% endfor %}
+  {% endif %}
   {{ pick_dialog() }}
 </section>
 {% endif %}
@@ -182,7 +215,7 @@
 <section class="stage">
   <h2>Conferência: {{ view.stage.name }}</h2>
   <p class="muted">Fase encerrada: os resultados ficam só para conferir e não podem mais ser alterados.</p>
-  {{ stage_rounds(view, names, t.slug) }}
+  {{ stage_rounds(view, names, t.slug, grid=true) }}
 </section>
 {% endfor %}
 
@@ -543,11 +576,11 @@
 </section>
 {% endif %}
 {% endif %}
-<script src="{{ url_for('static', filename='js/steps.js', v='20261126a') }}"></script>
+<script src="{{ url_for('static', filename='js/steps.js', v='20261201') }}"></script>
 <script src="{{ url_for('static', filename='js/upload-progress.js', v='20261126a') }}"></script>
 <script src="{{ url_for('static', filename='js/archive-progress.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pens.js') }}"></script>
-<script src="{{ url_for('static', filename='js/leg-flip.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/leg-flip.js', v='20261201') }}" defer></script>
 {% if editing %}
 {% include 'tournaments/_tournament_fields_js.html' %}
 <script src="{{ url_for('static', filename='js/wcash-mask.js') }}"></script>
