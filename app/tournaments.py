@@ -32,7 +32,7 @@ from .security import deny, login_required, validate_csrf
 from .storage import attachment_header
 from .timeutil import format_local
 from .tournament import (changes, editors, engine, formats, free, friendly, friends, games as game_catalog, iso,
-                         iso_catalog, notify, reports, result_card, stats, store, xp)
+                         iso_catalog, messages, notify, reports, result_card, stats, store, xp)
 from .tournament.store import TournamentError
 from .tournament.teams import KINDS as TEAM_KINDS, TEAM_MODES, generated_badge
 from .wallet import (KINDS, MONEY_SETTINGS, SETTING_LABELS, SIGNED_SETTINGS, InsufficientFunds, ensure_wallet,
@@ -114,8 +114,11 @@ SCORE_TIPS = {
 
 # Global (e não context processor): os macros importados com {% from %} só
 # enxergam os globais do Jinja.
-bp.record_once(lambda state: state.app.jinja_env.globals.update(score_tips=SCORE_TIPS,
-                                                                game_cover=game_catalog.cover_url))
+bp.record_once(lambda state: state.app.jinja_env.globals.update(
+    score_tips=SCORE_TIPS, game_cover=game_catalog.cover_url,
+    # Convite para a partida (tournament/messages.py, templates/tournaments/_messages.html).
+    invite_period=messages.period_text,
+    invite_rules={"min": messages.TEXT_MIN, "max": messages.TEXT_MAX, "hours": messages.RESEND_HOURS}))
 
 
 @bp.app_template_global()
@@ -407,7 +410,9 @@ def _stage_views(db, tournament, provisional=None):
         matches = db.execute("SELECT * FROM tournament_matches WHERE stage_id = ? ORDER BY round, tie_id, leg, id",
                              (stage["id"],)).fetchall()
         view = {"stage": stage, "settings": store.settings_of(stage), "rounds": [], "groups": [], "bracket": [],
-                "highlight": 0, "playoff": 0, "match_ids": [m["id"] for m in matches],
+                "highlight": 0, "playoff": 0, "match_ids": [m["id"] for m in matches], "round_cards": None,
+                # Quem joga na fase (o filtro por jogador ou time da aba Jogos, um por fase).
+                "entry_ids": {e for m in matches for e in (m["home_entry_id"], m["away_entry_id"])},
                 "tie_trophies": {}, "match_trophies": {},
                 "pending": any(m["status"] in ("reported", "disputed") for m in matches)}
         rounds = {}
@@ -509,12 +514,23 @@ def _stage_views(db, tournament, provisional=None):
             for group, table in store.group_tables(db, stage["id"], provisional):
                 view["groups"].append({"group": group, "table": table})
             names = {r: f"Rodada {r}" for r in rounds}
-            if view["settings"].get("legs") == 2 and stage["kind"] in ("league", "groups"):
+            two_legs = view["settings"].get("legs") == 2 and stage["kind"] in ("league", "groups")
+            # Aba Jogos: um card por rodada (ninguém joga duas vezes na mesma - engine.round_robin/
+            # schedule); em ida e volta, cada card com a rodada do turno e a mesma do returno
+            # (mando invertido) nos botões Ida/Volta. O Gerenciar continua com view["rounds"].
+            half = {}
+            for match in matches:
+                half[match["group_id"]] = max(half.get(match["group_id"], 0), match["round"])
+            cards = {}
+            for match in matches:
+                turn = half[match["group_id"]] // 2
+                back = two_legs and match["round"] > turn
+                cards.setdefault(match["round"] - turn if back else match["round"], [[], []])[back].append(match)
+            view["round_cards"] = [{"name": f"Rodada {r}", "matches": cards[r][0] + cards[r][1],
+                                    "legs": cards[r] if two_legs else None} for r in sorted(cards)]
+            if two_legs:
                 # Ida e volta: um bloco por turno em vez de um por rodada. O
                 # returno ocupa a segunda metade das rodadas de cada grupo.
-                half = {}
-                for match in matches:
-                    half[match["group_id"]] = max(half.get(match["group_id"], 0), match["round"])
                 rounds = {1: [], 2: []}
                 for match in matches:
                     rounds[1 if match["round"] <= half[match["group_id"]] // 2 else 2].append(match)
@@ -539,6 +555,10 @@ def _stage_views(db, tournament, provisional=None):
             ida, volta = view["rounds"]
             view["rounds"] = [{"name": "Turno e returno", "matches": ida["matches"] + volta["matches"],
                                "legs": [ida["matches"], volta["matches"]]}]
+        # Quem está na fase mesmo sem jogo ainda: os das tabelas e os dos confrontos do mata-mata.
+        view["entry_ids"] |= {row["entry_id"] for g in view["groups"] for row in g["table"]}
+        if stage["kind"] == "knockout":
+            view["entry_ids"] |= {e for t in ties for e in (t["entry_a"], t["entry_b"]) if e}
         views.append(view)
     return views
 
@@ -1506,18 +1526,41 @@ def show(slug):
     config = store.settings_of(tournament)
     # Encerrado abre na Visão geral, com os vencedores; em andamento, na tabela.
     tab = request.args.get("aba", "tabela" if stages and tournament["status"] != "finished" else "geral")
-    if outsider or tab not in ("geral", "tabela", "jogos", "artilharia") or (tab == "artilharia" and not stages):
+    # Central de mensagens: os inscritos (as conversas deles) e quem gerencia (todas).
+    manager = can_manage(tournament)
+    talks = bool(stages) and (my_entry is not None or manager)
+    if tab == "mensagens" and stages and not outsider and not (player_id or is_admin()):
+        deny(403)  # o link do e-mail do convite, sem login: entra e volta para cá
+    if (outsider or tab not in ("geral", "tabela", "jogos", "artilharia", "mensagens")
+            or (tab == "artilharia" and not stages) or (tab == "mensagens" and not talks)):
         tab = "geral"
     pool = store.prize_pool(db, tournament["id"])
     split = engine.parse_split(tournament["prize_split"])
     names = _names(db, tournament)
-    my_pending = []
+    # Seus jogos pendentes: um bloco por confronto (a ida e a volta juntas), com o
+    # convite para a partida (tournament/messages.py).
+    my_threads = []
     if my_entry and tournament["status"] == "running":
-        my_pending = db.execute(
-            "SELECT m.* FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
-            "WHERE s.tournament_id = ? AND s.status = 'running' AND m.status != 'confirmed' "
-            "AND ? IN (m.home_entry_id, m.away_entry_id) ORDER BY m.round, m.leg, m.id",
-            (tournament["id"], my_entry["id"])).fetchall()
+        my_threads = messages.pending_threads(db, tournament, my_entry["id"])
+    threads = messages.threads(db, tournament, my_entry["id"] if my_entry else None, everyone=manager) \
+        if tab == "mensagens" else None
+    talk_summary = messages.summary(db, tournament) if tab == "mensagens" and manager else None
+    # Filtro "Jogador ou time" da Central: quem está nas conversas (o próprio jogador fica de fora,
+    # menos para quem gerencia, que vê as de todos).
+    talk_entries = None
+    if threads:
+        ids = {e for th in threads for e in (th["a"], th["b"])}
+        if my_entry and not manager:
+            ids.discard(my_entry["id"])
+        talk_entries = [e for e in entries if e["id"] in ids]
+    waiting = sum(1 for th in my_threads if th["waiting_me"])
+    # Aba Jogos com mais de uma fase: uma aba por fase (?fase=<seq>); abre na fase em andamento.
+    phase = None
+    if tab == "jogos" and len(stages) > 1:
+        running = [v["stage"]["seq"] for v in stages if v["stage"]["status"] == "running"]
+        phase = request.args.get("fase", type=int)
+        if phase not in [v["stage"]["seq"] for v in stages]:
+            phase = running[-1] if running else stages[-1]["stage"]["seq"]
     # Times da lista (modos choose/draw): todos, com o dono quando já tem.
     team_list = [dict(row, image=team_image(row)) for row in db.execute(
         "SELECT t.*, p.username AS owner FROM tournament_teams tt JOIN teams t ON t.id = tt.team_id "
@@ -1568,8 +1611,11 @@ def show(slug):
         groups=groups,
         live_table=live_table, confirm_hours=setting(db, "torneios_confirmacao_horas"), scorers=scorers,
         scorer_prize=scorer_prize,
-        team_list=team_list, free_teams=free_teams, team_modes=TEAM_MODES, crests=_crests(names), my_pending=my_pending,
-        names=names, can_manage=can_manage(tournament), can_edit=can_edit(tournament), iso=iso_row,
+        team_list=team_list, free_teams=free_teams, team_modes=TEAM_MODES, crests=_crests(names),
+        my_threads=my_threads, threads=threads, talk_summary=talk_summary, talks=talks and not outsider,
+        talk_entries=talk_entries,
+        waiting=waiting, phase=phase, invite_dates=messages.date_bounds(tournament),
+        names=names, can_manage=manager, can_edit=can_edit(tournament), iso=iso_row,
         iso_ready=iso.downloadable(iso_row, current_app),
         format_label=formats.FORMATS[tournament["format"]], summary=formats.describe(tournament["format"], config),
         status_labels=STATUS_LABELS, pool=pool, split=split, share=_share(tournament, len(entries)),
@@ -2950,9 +2996,12 @@ def match(slug, match_id):
     open_ = tournament["status"] == "running" and m["stage_status"] == "running"
     # "Ver placar" (o card do jogo no Ao vivo) ou, para o organizador, "Selecionar placar".
     card_url = live.linked_cards(db, [match_id]).get(match_id)
+    # Combinar a partida: o convite do confronto (a ida e a volta juntas - tournament/messages.py).
+    talk = messages.thread_for_match(db, tournament, m, me["id"]) if me and home and away else None
     return render_template(
         "tournaments/match.html", t=tournament, m=m, names=names, me=me, manager=manager, h2h=h2h, live_now=live_now,
         quitter=quitter, goals=goals, walkover=walkover, card_url=card_url,
+        talk=talk if talk and talk["active"] else None, invite_dates=messages.date_bounds(tournament),
         can_pick=manager and open_ and not card_url and bool(home and away),
         confirm_hours=setting(db, "torneios_confirmacao_horas"),
         history=reports.history(db, match_id), labels=reports.ACTION_LABELS,
@@ -3034,6 +3083,55 @@ def match_dispute(slug, match_id):
         after=lambda db, t: notify.score_disputed(db, t, match_id))
 
 
+# --- Convite para a partida (Central de mensagens - tournament/messages.py) --------
+
+def _talk_back(slug, match_id, key):
+    """Para onde volta depois do convite: a página do campeonato (Seus jogos
+    pendentes), a do jogo ou a conversa na Central de mensagens."""
+    back = request.form.get("voltar")
+    if back == "pendentes":
+        return url_for("tournaments.show", slug=slug)
+    if back == "mensagens":
+        return url_for("tournaments.show", slug=slug, aba="mensagens", _anchor=f"conversa-{key}")
+    return url_for("tournaments.match", slug=slug, match_id=match_id)
+
+
+def _talk_action(slug, match_id, action, success):
+    tournament = _load(slug)
+    validate_csrf()
+    db = get_db()
+    entry = db.execute("SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
+                       (tournament["id"], session["player_id"])).fetchone()
+    match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
+    key = messages.thread_key(match["stage_id"], match["home_entry_id"], match["away_entry_id"]) if match else ""
+    try:
+        message_id = action(db, tournament, entry)
+        db.commit()
+    except TournamentError as error:
+        db.rollback()
+        flash(str(error), "error")
+    else:
+        notify.match_message(db, tournament, message_id)
+        flash(success, "success")
+    return redirect(_talk_back(slug, match_id, key))
+
+
+@bp.post("/<slug>/jogos/<int:match_id>/convidar")
+@player_required
+def match_invite(slug, match_id):
+    return _talk_action(slug, match_id, lambda db, t, entry: messages.invite(
+        db, t, match_id, entry, request.form.get("data_inicio"), request.form.get("data_fim"),
+        request.form.get("mensagem", "")), "Convite enviado: o adversário recebeu um e-mail para responder.")
+
+
+@bp.post("/<slug>/jogos/<int:match_id>/confirmar-convite")
+@player_required
+def match_invite_accept(slug, match_id):
+    return _talk_action(slug, match_id, lambda db, t, entry: messages.accept(
+        db, t, match_id, entry, request.form.get("mensagem", "")),
+        "Partida confirmada: o adversário recebeu um e-mail avisando.")
+
+
 @bp.get("/meus-jogos")
 @player_required
 def my_matches():
@@ -3063,6 +3161,16 @@ def my_matches():
     names = {}
     for tournament_id in {row["tournament_id"] for row, _ in pending}:
         names.update(_names(db, store.get_tournament(db, tournament_id)))
+    # Jogo a informar: o convite para a partida do confronto (tournament/messages.py).
+    talks, by_key = {}, {}
+    for row, action in pending:
+        if action == "report":
+            key = messages.thread_key(row["stage_id"], row["home_entry_id"], row["away_entry_id"])
+            if key not in by_key:
+                by_key[key] = messages.thread_for_match(db, store.get_tournament(db, row["tournament_id"]), row,
+                                                        row["my_entry_id"])
+            if by_key[key]["active"]:
+                talks[row["id"]] = by_key[key]
     # Amistosos com o placar esperando a minha confirmação (os outros pendentes -
     # convite, placar a informar - ficam na página de Amistosos).
     friendlies_pending = [{"row": row, "total": friendly.shows_total(row), "deadline": friendly.deadline(db, row)}
@@ -3073,11 +3181,70 @@ def my_matches():
     # Partidas interrompidas cujo card eu ainda posso excluir (live.deletable_cards).
     from . import live
     deletable = [live.card(db, match) for match in live.deletable_cards(db, me)]
+    free_pending = free.waiting_for(db, me)
+    people, rivals = _waiting_people(db, me, pending, friendlies_pending, free_pending, deletable)
     return render_template("tournaments/my_matches.html", pending=pending, names=names, game=None, **history,
-                           deletable=deletable,
-                           friendlies_pending=friendlies_pending, free_pending=free.waiting_for(db, me),
+                           deletable=deletable, talks=talks, people=people, rivals=rivals,
+                           rival_names={r["id"]: _rival_html(r) for r in rivals},
+                           friendlies_pending=friendlies_pending, free_pending=free_pending,
                            deadlines={row["id"]: reports.deadline(db, row) for row, action in pending
                                       if action == "confirm"})
+
+
+def _waiting_people(db, me, pending, friendlies_pending, free_pending, deletable):
+    """O filtro "Jogador ou time" do Esperando você (Meus jogos): os adversários de cada
+    card ({id do card: [nick em minúsculas]}) e a lista deles para o entry_picker (id =
+    nick em minúsculas, com os times dos jogos de campeonato para a busca)."""
+    row = db.execute("SELECT username FROM players WHERE id = ?", (me,)).fetchone()
+    mine = row["username"].casefold() if row else ""
+    people, rivals = {}, {}
+
+    def add(card, nick, team="", player_id=None):
+        if not nick or nick.casefold() == mine:
+            return
+        key = nick.casefold()
+        if key not in people.setdefault(card, []):
+            people[card].append(key)
+        rival = rivals.setdefault(key, {"id": key, "username": nick, "player_id": None, "teams": set()})
+        rival["player_id"] = rival["player_id"] or player_id
+        if team:
+            rival["teams"].add(team)
+
+    entry_ids = sorted({e for row, _ in pending for e in (row["home_entry_id"], row["away_entry_id"])})
+    sides = {r["id"]: r for r in db.execute(
+        "SELECT e.id, e.team_name, p.id AS player_id, p.username FROM tournament_entries e "
+        f"JOIN players p ON p.id = e.player_id WHERE e.id IN ({','.join('?' * len(entry_ids))})",
+        entry_ids)} if entry_ids else {}
+    for row, _ in pending:
+        side = "away" if row["home_entry_id"] == row["my_entry_id"] else "home"
+        other = sides.get(row[side + "_entry_id"])
+        if other:  # (no "time diferente a cada rodada", o time do jogo)
+            add(f"jogo-{row['id']}", other["username"], row[side + "_team_name"] or other["team_name"],
+                other["player_id"])
+    for item in friendlies_pending:
+        f = item["row"]
+        add(f"amistoso-{f['id']}", f["home_name"], "", f["home_id"])
+        add(f"amistoso-{f['id']}", f["away_name"], "", f["away_id"])
+    for m in free_pending:
+        add(f"partida-livre-{m['id']}", m["local_name"], "", m["local_id"])
+        add(f"partida-livre-{m['id']}", m["visita_name"], "", m["visita_id"])
+    for card in deletable:
+        for team in card["teams"]:
+            for person in team["people"]:
+                if person["id"] or person["name"] != "CPU" and not person["name"].startswith("Player "):
+                    add(f"card-{card['id']}", person["name"], team["name"] if team.get("known") else "",
+                        person["id"])
+    found = [dict(r, team_name=", ".join(sorted(r.pop("teams"), key=str.casefold))) for r in rivals.values()]
+    return people, sorted(found, key=lambda r: r["username"].casefold())
+
+
+def _rival_html(rival):
+    """A opção do filtro de adversário: o nick e, embaixo, os times dele nos jogos."""
+    if not rival["team_name"]:
+        return Markup('<span class="entry"><span class="entry-name"><span>{}</span></span></span>').format(
+            rival["username"])
+    return Markup('<span class="entry"><span class="entry-name"><span>{}</span><small>{}</small></span></span>').format(
+        rival["username"], rival["team_name"])
 
 
 

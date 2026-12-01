@@ -753,3 +753,48 @@ def withdrawal(db, tournament, entry, result):
         "Os organizadores receberam o seu motivo. Obrigado por contar: isso ajuda a organização a melhorar.\n\n"
         f"{summary}\n\nEsperamos você no próximo campeonato!\n")))
     _deliver(messages)
+
+
+# --- Central de mensagens (tournament/messages.py) ------------------------------
+
+def match_message(db, tournament, message_id):
+    """Convite para a partida, outra data ou confirmação: o adversário recebe o
+    e-mail com os jogos do confronto, o período, a mensagem e o link da conversa
+    na Central de mensagens, onde ele responde (confirma ou escolhe outra data)."""
+    from . import messages
+    msg = db.execute("SELECT * FROM tournament_messages WHERE id = ?", (message_id,)).fetchone()
+    if msg is None:
+        return
+    sender = _entry(db, msg["from_entry_id"])
+    to = _entry(db, msg["entry_b"] if msg["from_entry_id"] == msg["entry_a"] else msg["entry_a"])
+    stage = db.execute("SELECT name FROM tournament_stages WHERE id = ?", (msg["stage_id"],)).fetchone()
+    matches = messages.pair_matches(db, msg["stage_id"], msg["entry_a"], msg["entry_b"])
+    labels = messages.game_labels(matches)
+    games = [m for m in matches if m["status"] != "confirmed"] or matches
+    names = {sender["id"]: _label(sender), to["id"]: _label(to)}
+    lines = "\n".join(f"  {labels[m['id']]}: {names[m['home_entry_id']]} x {names[m['away_entry_id']]}" for m in games)
+    both = f"\n(O convite vale para os {len(games)} jogos.)" if len(games) > 1 else ""
+    link = external_url("tournaments.show", slug=tournament["slug"], aba="mensagens") + "#conversa-" + \
+        messages.thread_key(msg["stage_id"], msg["entry_a"], msg["entry_b"])
+    when = messages.period_text(msg["date_from"], msg["date_to"])
+    quote = "\n".join("  " + line for line in msg["body"].splitlines())
+    said = f"\n\nMensagem de {sender['username']}:\n{quote}" if msg["body"] else ""
+    where = f"do campeonato \"{tournament['name']}\" ({stage['name']})"
+    if msg["kind"] == "accept":
+        subject = f"{sender['username']} confirmou a partida no campeonato {tournament['name']}"
+        text = (f"{sender['username']} confirmou o seu convite para a partida {where}:\n{lines}\n\n"
+                f"Quando: {when}{said}\n\nVeja a conversa em:\n{link}\n")
+    else:
+        previous = db.execute("SELECT from_entry_id FROM tournament_messages WHERE tournament_id = ? AND stage_id = ? "
+                              "AND entry_a = ? AND entry_b = ? AND id < ? ORDER BY id DESC LIMIT 1",
+                              (tournament["id"], msg["stage_id"], msg["entry_a"], msg["entry_b"], msg["id"])).fetchone()
+        if previous and previous["from_entry_id"] == to["id"]:
+            subject = f"{sender['username']} propôs outra data para a partida no campeonato {tournament['name']}"
+            intro = f"{sender['username']} respondeu o seu convite com outra data para a partida {where}:"
+        else:
+            subject = f"{sender['username']} chamou você para a partida no campeonato {tournament['name']}"
+            intro = f"{sender['username']} chamou você para a partida {where}:"
+        text = (f"{intro}\n{lines}{both}\n\nQuando: {when}{said}\n\n"
+                "Acesse o site para responder, confirmando a partida ou escolhendo uma nova data:\n"
+                f"{link}\n")
+    _deliver([(to["email"], subject, f"Olá, {to['username']}!\n\n{text}")])

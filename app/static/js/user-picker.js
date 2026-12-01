@@ -18,6 +18,8 @@
   function plain(s) { return (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 
   function setup(box) {
+    if (box.dataset.pickerReady) return;
+    box.dataset.pickerReady = '1';
     var strict = box.getAttribute('data-user-picker') === 'strict';
     var input = box.querySelector('[role=combobox]'), hidden = box.querySelector('[data-user-id]');
     var list = box.querySelector('[role=listbox]'), empty = list.querySelector('.user-options-empty');
@@ -142,5 +144,8 @@
       if (input.value) sync();
     }
   }
-  document.querySelectorAll('[data-user-picker]').forEach(setup);
+  function init(root) { (root || document).querySelectorAll('[data-user-picker]').forEach(setup); }
+  // Trecho da página trocado sem recarregar (as abas do campeonato - tab-nav.js) religa por aqui.
+  (window.wecampInits = window.wecampInits || []).push(init);
+  init(document);
 })();

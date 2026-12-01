@@ -120,4 +120,5 @@
     (root || document).querySelectorAll('[data-carousel]').forEach(setup);
   };
   window.setupCarousels(document);
+  (window.wecampInits = window.wecampInits || []).push(window.setupCarousels);
 })();

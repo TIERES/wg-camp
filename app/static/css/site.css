@@ -1222,7 +1222,7 @@ a.record-card:focus-visible { outline:none }
 .live-logos > a:hover img, .live-logos > a:focus-visible img { outline:2px solid var(--accent); outline-offset:1px }
 .live-card-file a { color:inherit; text-decoration:none; min-width:0; overflow:hidden; display:inline-flex } .live-card-file a:hover { color:var(--accent); text-decoration:underline }
 /* Meus jogos: "Esperando você" (os jogos de campeonato com uma ação minha). */
-.mm-pending { margin:1rem 0 1.5rem; padding:.2rem 1rem .8rem; border-radius:12px; background:#0b1220; border:1px solid #fbbf2466 }
+.mm-pending { margin:1rem 0 1.5rem }
 .mm-pending h2 { color:#fbbf24 }
 .mm-pending .my-match { display:grid; gap:.35rem; margin-top:.6rem }
 .my-match-actions a.button { background:#f97316; color:#1c0d02; height:20px; padding:0 .6rem; line-height:20px; font-size:.75rem }
@@ -1312,3 +1312,86 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 /* "Só as minhas" no meio da altura do campo de busca (embaixo, com a altura dele). */
 .isos-tools .isos-mine { align-self:flex-end; align-items:center; min-height:2.75rem; white-space:nowrap }
 @media (max-width:600px) { .isos-tools .isos-search { flex-basis:100% } }
+/* Aba Jogos: um botão por fase (Fase de grupos, Mata-mata... - phase-tabs.js), no padrão do Ida/Volta (.leg-toggle) */
+.phase-toggle { margin:.25rem 0 1rem }
+.phase-toggle a { display:inline-block; padding:.15rem .7rem; color:#9ca3af; text-decoration:none; font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap }
+.phase-toggle a + a { border-left:1px solid #374151 }
+.phase-toggle a[aria-selected="true"] { background:var(--accent); color:#06281d }
+.phase-toggle a:hover:not([aria-selected="true"]) { color:var(--text) }
+.tabs a .todo-badge { margin-left:.2rem; vertical-align:.1em }
+/* Convite para a partida e Central de mensagens (tournament/messages.py, _messages.html) */
+/* Seus jogos pendentes e Meus jogos (Esperando você): cards em até 3 colunas, 2 e 1 nas telas menores,
+   com os botões baixos de .my-match-actions (o padrão das partidas pendentes). */
+.pending-grid, .mm-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, max(17rem, calc((100% - 1.2rem) / 3))), 1fr)); gap:.6rem; margin:.4rem 0 .5rem }
+.pending-talk { display:flex; flex-direction:column; justify-content:space-between; gap:.15rem; padding:.2rem .75rem .5rem; background:#152031; border-radius:8px; border-left:4px solid #3b5272 }
+.pending-talk .match-line { border-top:0; padding:.35rem 0 } .pending-talk .my-match-actions { margin:.1rem 0 0 }
+.pending-talk.has-invite { border-left-color:#f97316; background:#2a1f14 }
+/* Seus jogos pendentes: Convidar para a partida em verde (Mensagens fica no cinza padrão). */
+.pending-talk .my-match-actions button:not(.secondary), .pending-talk .my-match-actions a.button:not(.secondary) { background:var(--accent); color:#06281d }
+.mm-legend .pl-invite::before { background:#f97316 } .mm-legend .pl-none::before { background:#3b5272 } .mm-legend .mm-delete::before { background:#9ca3af }
+.talk-legend { margin:0 0 .5rem }
+.mm-grid .my-match { margin:0; align-content:start }
+.talk-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1rem; margin-top:.25rem }
+.talk-state { flex:1 1 16rem; font-size:.9rem; color:#cbd5e1 } .talk-state small { display:block; color:#9ca3af; font-size:.8rem; margin-top:.1rem }
+.talk-state.talk-ok strong { color:var(--accent) } .talk-state.talk-me strong { color:#fdba74 }
+.talk-quote { font-style:italic; overflow-wrap:anywhere }
+.talk-actions { display:flex; flex-wrap:wrap; gap:.4rem; margin-left:auto }
+.talk-games { display:grid; gap:.15rem; margin:.25rem 0 } .talk-game { display:grid; gap:0 } .talk-game .match-line { border-top:0; padding:.2rem 0 }
+.talk-label { color:var(--accent); font-size:.7rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; text-align:center }
+.talk-dialog .talk-games { background:#111827; border-radius:8px; padding:.35rem .6rem }
+.talk-dates { border:1px solid #374151; border-radius:8px; padding:.5rem .75rem .65rem; margin:0; display:flex; flex-wrap:wrap; gap:.5rem 1rem; min-width:0 }
+.talk-dates legend { padding:0 .35rem; color:var(--accent); font-weight:700; font-size:.9rem }
+.talk-dates label { display:grid; gap:.2rem; flex:1 1 9rem } .talk-dates input { width:100% }
+.talk-hint { font-size:.82rem }
+.talk-center h3 { margin:1rem 0 .4rem }
+.talk-summary td, .talk-summary th { text-align:center } .talk-summary .name-col { text-align:left }
+.talk-late { color:#fca5a5 }
+.talk-thread { background:var(--card); border:1px solid #374151; border-radius:8px; padding:.6rem .9rem .75rem; margin:.75rem 0; scroll-margin-top:1rem }
+/* Central de mensagens: as conversas em até 3 colunas (2 e 1 nas telas menores); cada card na altura dele. */
+.talk-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, max(17rem, calc((100% - 1.5rem) / 3))), 1fr)); gap:.75rem; align-items:start; margin:.75rem 0 }
+.talk-grid .talk-thread { margin:0; padding:.55rem .75rem .7rem }
+.talk-foot { display:flex; justify-content:flex-end; margin-top:.5rem } .talk-foot .talk-actions { margin-left:0; justify-content:flex-end }
+.talk-thread.waiting-me { border-color:#f97316 } .talk-thread:target { box-shadow:0 0 0 2px var(--accent) }
+.talk-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem; font-size:.85rem }
+.talk-chip { display:inline-block; padding:.12rem .55rem; border-radius:999px; background:#374151; color:#e5e7eb; font-size:.75rem; font-weight:700 }
+.talk-chip-wait { background:#78350f; color:#fde68a } .talk-chip-ok { background:#064e3b; color:#a7f3d0 } .talk-chip-done { background:#1e3a8a; color:#bfdbfe }
+.talk-list { list-style:none; padding:0; margin:.5rem 0; display:grid; gap:.45rem }
+.talk-msg { background:#111827; border-left:3px solid #4b5563; border-radius:6px; padding:.45rem .7rem; font-size:.9rem }
+.talk-msg.mine { border-left-color:var(--accent) } .talk-msg.talk-accept { border-left-color:#34d399; background:#0f2a22 }
+.talk-meta { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 .5rem; color:#cbd5e1 } .talk-meta time { color:#9ca3af; font-size:.8rem; white-space:nowrap }
+.talk-older details { margin:0 } .talk-older summary { cursor:pointer; color:#9ca3af; font-size:.82rem; padding:.15rem 0; list-style-position:inside }
+.talk-older summary:hover { color:var(--text) } .talk-older details[open] summary { margin-bottom:.45rem } .talk-older .talk-list { margin:0 }
+.talk-when { color:#fde68a; font-size:.85rem; margin-top:.1rem }
+.talk-body { margin:.3rem 0 0; white-space:pre-line; overflow-wrap:anywhere }
+.talk-empty { margin:.4rem 0 }
+.talk-match .talk-row { margin:.25rem 0 .5rem }
+/* Aba Jogos, fase de tabela: um card por rodada, até 3 por linha (2 e 1 nas telas menores), cada um com o seu Ida/Volta. */
+.round-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, max(17rem, calc((100% - 1.2rem) / 3))), 1fr)); gap:.75rem .6rem; margin:.5rem 0 }
+.round-grid .round-legs { margin:0 } .round-grid .round-card { padding:.15rem .75rem }
+.leg-head { display:grid; justify-items:start; gap:.3rem; margin-bottom:.35rem }
+.leg-head .round-title { margin:0 } .leg-head .leg-toggle { margin-bottom:0 }
+/* Meus jogos: o jogo a informar com mensagens (convite) em amarelo; os filtros de adversário e status. */
+.my-match.mm-talk { border-left-color:#eab308; background:#2c2710 !important } .mm-legend .mm-talk::before { background:#eab308 }
+.mm-waiting-filters { margin:.25rem 0 .75rem } .mm-waiting-filters .user-picker { flex:1 1 16rem } .mm-waiting-filters > button { flex:0 0 auto }
+@media (max-width:600px) { .mm-waiting-filters > * { flex-basis:100%; max-width:none } }
+/* Ida e volta nos cards do confronto (Seus jogos pendentes e Central de mensagens): o Ida/Volta que gira, centralizado. */
+.pending-talk .leg-box, .talk-thread .leg-box { margin-top:.2rem }
+.pending-talk .leg-box > .leg-toggle, .talk-thread .leg-box > .leg-toggle { display:flex; width:max-content; margin:0 auto .3rem }
+.pending-games .talk-games { margin:0 } .pending-games .talk-label { display:block }
+/* Troca de abas com efeito de carrossel (static/js/tab-slide.js): durante o efeito, o que sai
+   fica por cima (absoluto) e nada vaza para os lados. Enquanto a aba nova carrega (tab-nav.js), a atual esmaece. */
+.slide-host { position:relative; overflow-x:clip }
+[data-tab-region][aria-busy="true"] > [data-tab-panel] { opacity:.55; transition:opacity .2s }
+/* Gerenciar: os resultados da fase de tabela nos cards de rodada (o padrão da aba Jogos). */
+.round-card > .result-form:first-child { border-top:0 }
+.manage-rounds .result-form .result-buttons { flex-wrap:wrap; justify-content:center }
+.manage-rounds .round-title small { font-weight:400; text-transform:none; letter-spacing:0 }
+.manage-rounds .result-form { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:.35rem .4rem }
+.manage-rounds .result-form .goals { display:inline-flex; align-items:center; gap:.25rem; white-space:nowrap }
+.manage-rounds .result-form input[type=number] { width:2.7rem; padding:.3rem }
+.manage-rounds .result-buttons { gap:.3rem } .manage-rounds .result-buttons button, .manage-rounds .result-buttons .button { padding:.3rem .55rem; font-size:.72rem }
+.manage-ko-title { margin:1rem 0 .4rem } .manage-ko-title small { font-weight:400; text-transform:none; letter-spacing:0 }
+.manage-decider { margin-top:.4rem; padding-top:.35rem } .manage-decider .talk-label { display:block; text-align:center }
+.manage-rounds .result-form .home, .manage-rounds .result-form .away { min-width:0 }
+.manage-rounds .result-form .entry { max-width:100% } .manage-rounds .result-form .entry-name { overflow:hidden; min-width:0 }
+.manage-rounds .result-form .entry-name > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }

@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from 'tournaments/_macros.html' import score %}{% from '_dialog.html' import form_dialog %}{% from 'live/_delete.html' import delete_button, delete_dialog %}{% block title %}Meus jogos · WE Camp{% endblock %}{% block content %}
+{% extends 'base.html' %}{% from 'tournaments/_macros.html' import score %}{% from '_dialog.html' import form_dialog %}{% from 'live/_delete.html' import delete_button, delete_dialog %}{% from 'tournaments/_messages.html' import pending_talk_button %}{% from '_user_picker.html' import entry_picker %}{% block title %}Meus jogos · WE Camp{% endblock %}{% block content %}
 <h1>Meus jogos</h1>
 {# Esperando você: os jogos de campeonato com uma ação minha - informar o placar,
    confirmar o do adversário ou aceitar o placar de uma contestação (o mesmo que o
@@ -13,9 +13,29 @@
 {% set kinds = {'report': 'none', 'confirm': 'confirm', 'accept': 'disputed'} %}
 <section class="mm-pending" id="esperando">
   <h2>Esperando você ({{ waiting_total }})</h2>
-  <p class="muted">Jogos com uma ação sua: informar o placar, confirmar o do adversário, responder a uma contestação ou excluir o card de uma partida interrompida.</p>
+  {# A cor de cada card (a borda da esquerda), como a legenda dos Seus jogos pendentes do
+     campeonato: o jogo a informar fica amarelo quando a partida já tem mensagens (convite). #}
+  {% set statuses = [('none', 'Informar o placar · sem mensagens'), ('talk', 'Informar o placar · com mensagens'),
+                     ('confirm', 'Confirmar o placar do adversário'), ('disputed', 'Responder a uma contestação'),
+                     ('delete', 'Partida interrompida: o card pode ser excluído')] %}
+  <ul class="mm-legend">{% for key, label in statuses %}<li class="mm-{{ key }}">{{ label }}</li>{% endfor %}</ul>
+  {% if waiting_total > 1 %}
+  {# Filtros (static/js/mm-filter.js, sem recarregar): o adversário (nick ou time) e o status (a cor do card). #}
+  <div class="mm-filters mm-waiting-filters" data-mm-filter>
+    {{ entry_picker('adversario', rivals, rival_names, field_id='filtro-adversario', aria_label='Filtrar os jogos por jogador ou time') }}
+    <select name="status" class="filter-wide" aria-label="Filtrar pelo status" data-mm-status>
+      <option value="">Todos os status</option>
+      {% for key, label in statuses %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+    </select>
+    <button type="button" class="secondary" data-mm-filter-clear hidden>Limpar filtro</button>
+  </div>
+  <p class="muted" data-mm-filter-empty hidden>Nenhum jogo com esse filtro.</p>
+  {% endif %}
+  {# Em até 3 colunas (2 e 1 nas telas menores) - .mm-grid. #}
+  <div class="mm-grid">
   {% for row, action in pending %}
-  <div class="my-match mm-{{ kinds[action] }}" id="jogo-{{ row.id }}" title="{{ labels[action] }}">
+  {% set th = talks.get(row.id) %}{% set kind = 'talk' if action == 'report' and th and th.status != 'none' else kinds[action] %}
+  <div class="my-match mm-{{ kind }}" id="jogo-{{ row.id }}" title="{{ labels[action] }}" data-kind="{{ kind }}" data-people="{{ people.get('jogo-%d' % row.id, [])|join('|') }}">
     <small class="mm-where"><a href="{{ url_for('tournaments.show', slug=row.slug, aba='jogos') }}">{{ row.tournament_name }}</a> · {{ row.stage_name }}{% if row.round %} · Rodada {{ row.round }}{% endif %} · <span class="mm-what">{{ labels[action] }}</span></small>
     <a class="my-match-link" href="{{ url_for('tournaments.match', slug=row.slug, match_id=row.id) }}">
       <span class="match-line"><span class="home">{{ side_name(names, row, 'home') }}</span><span class="score">{{ score(row) }}</span><span class="away">{{ side_name(names, row, 'away') }}</span></span>
@@ -28,6 +48,10 @@
         <button>Confirmar partida</button>
       </form>
     {% elif action == 'report' %}
+      {# Convite para a partida (tournament/messages.py): sem convite, abre a janela na
+         página do jogo; com convite, "Mensagens" abre a conversa na Central. #}
+      {% set th = talks.get(row.id) %}
+      {% if th %}{{ pending_talk_button(row.slug, th, invite_url=url_for('tournaments.match', slug=row.slug, match_id=row.id, _anchor='convite-' ~ th.key), invite_secondary=true) }}{% endif %}
       <a class="button" href="{{ url_for('tournaments.match', slug=row.slug, match_id=row.id) }}">Informar placar</a>
     {% else %}
       <a class="button" href="{{ url_for('tournaments.match', slug=row.slug, match_id=row.id) }}">Ver a contestação</a>
@@ -47,11 +71,15 @@
     {% endcall %}
     {% if deadlines[row.id] %}<span class="my-match-status">Confirmação automática em {{ deadlines[row.id]|localtime }}</span>
     {% elif row.interrupted %}<span class="my-match-status">Partida interrompida: vale se um dos dois confirmar</span>{% endif %}
+    {% elif action == 'report' and talks.get(row.id) %}{% set th = talks[row.id] %}
+      {% if th.waiting_me %}<span class="my-match-status">{{ th.names[th.other] }} convidou você para a partida · {{ invite_period(th.proposal.date_from, th.proposal.date_to) }}</span>
+      {% elif th.status == 'accepted' %}<span class="my-match-status">Partida combinada · {{ invite_period(th.proposal.date_from, th.proposal.date_to) }}</span>
+      {% elif th.status == 'pending' %}<span class="my-match-status">Você convidou {{ th.names[th.other] }}: aguardando a resposta</span>{% endif %}
     {% endif %}
   </div>
   {% endfor %}
   {% for item in friendlies_pending %}{% set f = item.row %}
-  <div class="my-match mm-confirm" id="amistoso-{{ f.id }}" title="Confirme o placar do amistoso">
+  <div class="my-match mm-confirm" id="amistoso-{{ f.id }}" title="Confirme o placar do amistoso" data-kind="confirm" data-people="{{ people.get('amistoso-%d' % f.id, [])|join('|') }}">
     <small class="mm-where"><a href="{{ url_for('tournaments.friendly_show', friendly_id=f.id) }}">Amistoso{% if f.iso_title %} · {{ f.iso_title }}{% elif f.game_name %} · {{ f.game_name }}{% endif %}</a> · <span class="mm-what">Confirme o placar do amistoso</span></small>
     <a class="my-match-link" href="{{ url_for('tournaments.friendly_show', friendly_id=f.id) }}">
       <span class="match-line"><span class="home">{{ f.home_name }}</span><span class="score">{% if item.total %}<span class="score-val score-reported">{{ f.home_goals }} x {{ f.away_goals }}</span>{% else %}x{% endif %}</span><span class="away">{{ f.away_name }}</span></span>
@@ -61,7 +89,7 @@
   </div>
   {% endfor %}
   {% for m in free_pending %}
-  <div class="my-match mm-confirm" id="partida-livre-{{ m.id }}" title="Confirme o placar final da partida interrompida">
+  <div class="my-match mm-confirm" id="partida-livre-{{ m.id }}" title="Confirme o placar final da partida interrompida" data-kind="confirm" data-people="{{ people.get('partida-livre-%d' % m.id, [])|join('|') }}">
     <small class="mm-where"><a href="{{ url_for('tournaments.free_match', live_id=m.id) }}">Partida livre interrompida</a> · <span class="mm-what">Confirme o placar final</span></small>
     <a class="my-match-link" href="{{ url_for('tournaments.free_match', live_id=m.id) }}">
       <span class="match-line"><span class="home">{{ m.local_name }}</span><span class="score"><span class="score-val score-reported">{{ m.score[0] }} x {{ m.score[1] }}</span></span><span class="away">{{ m.visita_name }}</span></span>
@@ -72,7 +100,7 @@
   {# Cards de partidas interrompidas (conexão ruim, desistiram): cada jogador exclui;
      com todos, o card sai do site (live.delete_card). #}
   {% for c in deletable %}{% set a, b = c.teams %}{% set link = url_for('live.index', partida=c.id) %}
-  <div class="my-match mm-delete" id="card-{{ c.id }}" title="Partida interrompida: o card pode ser excluído">
+  <div class="my-match mm-delete" id="card-{{ c.id }}" title="Partida interrompida: o card pode ser excluído" data-kind="delete" data-people="{{ people.get('card-%d' % c.id, [])|join('|') }}">
     <small class="mm-where"><a href="{{ link }}">Ao vivo · {{ c.context|join(' · ') }}</a> · <span class="mm-what">{% if c.delete.by %}{{ c.delete.by|join(', ') }} já excluiu o card: exclua também{% else %}Partida interrompida: o card pode ser excluído{% endif %}</span></small>
     <a class="my-match-link" href="{{ link }}">
       {# "Time (jogador)"; sem o time identificado, só o jogador. #}
@@ -84,8 +112,10 @@
     <span class="my-match-status">Interrompida · {{ c.when }}</span>
   </div>
   {% endfor %}
+  </div>
 </section>
 {% endif %}
 
+{% if waiting_total > 1 %}<script src="{{ url_for('static', filename='js/mm-filter.js') }}" defer></script>{% endif %}
 {% include 'tournaments/_history.html' %}
 {% endblock %}

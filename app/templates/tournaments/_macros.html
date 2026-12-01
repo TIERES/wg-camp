@@ -69,6 +69,11 @@
   {% elif live_link %}<a class="standings-live" href="{{ url_for('live.index', campeonato=t.id) }}" title="Ver os jogos ao vivo deste campeonato">Ao vivo</a>{% endif %}
   {{ standings(g.table, names, view.highlight or 0, view.playoff or 0, live, confirm_hours) }}</div>
 {% endfor %}
+{%- endmacro %}
+
+{# Critérios de desempate da fase de tabela, embaixo do título (aba Tabela): fora da grade
+   das tabelas, que fica com a largura toda. #}
+{% macro tiebreak_legend(view) -%}
 {% if view.groups %}<p class="legend tiebreak-legend muted">Desempate: vitórias, saldo, gols pró, confronto direto, cartões (amarelo 1 ponto, expulsão por 2 amarelos 3, vermelho direto 4: menos pontos fica à frente) e sorteio.</p>{% endif %}
 {%- endmacro %}
 
@@ -160,13 +165,15 @@
 
 {# Botões Ida/Volta que giram entre duas listas de jogos (aba Jogos, Gerenciar).
    caller(0) desenha a ida e caller(1) a volta. Abre na volta quando ela já tem
-   placar ou a ida está toda confirmada. #}
-{% macro leg_flip(ida, volta, counts=false) -%}
+   placar ou a ida está toda confirmada. title: o nome do card (a rodada), na
+   mesma linha dos botões. #}
+{% macro leg_flip(ida, volta, counts=false, title='') -%}
 {% set show_back = volta|rejectattr('status', 'eq', 'scheduled')|list or not ida|rejectattr('status', 'eq', 'confirmed')|list %}
 <div class="leg-box">
-  <div class="leg-toggle" role="group" aria-label="Escolher os jogos">
+  {% if title %}<div class="leg-head"><h4 class="round-title">{{ title }}</h4>{% endif %}
+  <div class="leg-toggle" role="group" aria-label="Escolher os jogos{% if title %} da {{ title }}{% endif %}">
     <button type="button" data-leg="0" aria-pressed="{{ 'false' if show_back else 'true' }}">Ida{% if counts %} <small>({{ ida|selectattr('status', 'eq', 'confirmed')|list|length }}/{{ ida|length }})</small>{% endif %}</button><button type="button" data-leg="1" aria-pressed="{{ 'true' if show_back else 'false' }}">Volta{% if counts %} <small>({{ volta|selectattr('status', 'eq', 'confirmed')|list|length }}/{{ volta|length }})</small>{% endif %}</button>
-  </div>
+  </div>{% if title %}</div>{% endif %}
   <div class="tie-flip{% if show_back %} flipped{% endif %}">
     <div class="leg-face front"{% if show_back %} inert{% endif %}>{{ caller(0) }}</div>
     <div class="leg-face back"{% if not show_back %} inert{% endif %}>{{ caller(1) }}</div>
@@ -178,9 +185,22 @@
    Ida e volta: botões Ida/Volta fora do card, como na chave. #}
 {# live: app/live.py tournament_live() - placar e "Ao vivo" nos jogos rolando agora;
    a legenda aparece quando a fase tem placar ainda não confirmado. #}
-{% macro stage_rounds(view, names, slug, live=none, confirm_hours=24) -%}
+{# grid (aba Jogos): fase de tabela (pontos corridos, grupos, suíço) em cards por rodada
+   (view.round_cards), até 3 por linha, cada um com o seu Ida/Volta. #}
+{% macro stage_rounds(view, names, slug, live=none, confirm_hours=24, grid=false) -%}
 {% set urls = live.match_urls if live else {} %}
 {% set scores = live.matches if live else {} %}
+{% set trophies = view.match_trophies or {} %}
+{% if grid and view.round_cards %}
+<div class="round-grid">
+{% for rnd in view.round_cards %}
+<div class="round-legs round-box">
+  {% if rnd.legs %}{% call(leg) leg_flip(rnd.legs[0], rnd.legs[1], title=rnd.name) %}<div class="round-card">{% for m in rnd.legs[leg] %}{{ match_line(m, names, slug, urls.get(m.id), scores.get(m.id), trophies.get(m.id)) }}{% endfor %}</div>{% endcall %}
+  {% else %}<div class="leg-head"><h4 class="round-title">{{ rnd.name }}</h4></div><div class="round-card">{% for m in rnd.matches %}{{ match_line(m, names, slug, urls.get(m.id), scores.get(m.id), trophies.get(m.id)) }}{% endfor %}</div>{% endif %}
+</div>
+{% endfor %}
+</div>
+{% else %}
 {% for rnd in view.rounds %}
 <div class="round-legs">
   {% if rnd.name != 'Turno e returno' %}<h4 class="round-title">{{ rnd.name }}</h4>{% endif %}
@@ -189,6 +209,7 @@
   {% else %}<div class="round-card">{% for m in rnd.matches %}{{ match_line(m, names, slug, urls.get(m.id), scores.get(m.id), trophies.get(m.id)) }}{% endfor %}</div>{% endif %}
 </div>
 {% else %}<p class="muted">Sem jogos.</p>{% endfor %}
+{% endif %}
 {% if view.pending or (view.match_ids and scores.keys()|select('in', view.match_ids)|list) %}{{ pending_legend(confirm_hours) }}{% endif %}
 {%- endmacro %}
 
