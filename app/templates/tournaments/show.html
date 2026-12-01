@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from '_avatar.html' import avatar_button %}{% from '_share.html' import share_tags, share_button %}{% from 'tournaments/_macros.html' import standings, stage_groups, bracket, match_line, stage_rounds %}
+{% extends 'base.html' %}{% from '_avatar.html' import avatar_button %}{% from '_share.html' import share_tags, share_button %}{% from 'tournaments/_macros.html' import standings, stage_groups, bracket, match_line, stage_rounds %}{% from 'tournaments/_messages.html' import talk_status, talk_actions, talk_dialogs, thread_card %}
 {# O time na inscrição e no "escolha o seu time" (quem ficou sem: store.choose_team). #}
 {% macro team_fields() %}
           {% if t.team_mode == 'free' %}
@@ -171,10 +171,20 @@
    nas próprias tabelas, e a aba Jogos um link "Ao vivo" no jogo rolando (app/live.py). #}
 {% if live_table is not none %}<script src="{{ url_for('static', filename='js/live-table.js', v='20261107c') }}" defer></script>{% endif %}
 
-{% if my_pending %}
+{% if my_threads %}
+{# Um bloco por confronto (a ida e a volta juntas) com os botões do convite para a
+   partida na mesma linha (tournament/messages.py, _messages.html): convidar,
+   confirmar ou propor outra data; no celular, embaixo dos times, centralizados.
+   A situação por extenso fica na página do jogo e na aba Mensagens. #}
 <section class="my-pending">
   <h2>Seus jogos pendentes</h2>
-  {% for m in my_pending %}{{ match_line(m, names, t.slug) }}{% endfor %}
+  {% for th in my_threads %}
+  <div class="pending-talk{% if th.waiting_me %} waiting-me{% endif %}">
+    <div class="pending-games">{% for m in th.open %}{{ match_line(m, names, t.slug) }}{% endfor %}</div>
+    {% if th.active %}{{ talk_actions(th, 'p', sent_button=true) }}{% endif %}
+  </div>
+  {% if th.active %}{{ talk_dialogs(t, th, names, 'pendentes', 'p', invite_dates) }}{% endif %}
+  {% endfor %}
 </section>
 {% endif %}
 
@@ -183,6 +193,7 @@
   {% if stages %}<a href="?aba=tabela" class="{{ 'active' if tab == 'tabela' }}">Tabela e chaves</a>
   <a href="?aba=jogos" class="{{ 'active' if tab == 'jogos' }}">Jogos</a>
   <a href="?aba=artilharia" class="{{ 'active' if tab == 'artilharia' }}">Artilharia</a>{% endif %}
+  {% if talks %}<a href="?aba=mensagens" class="{{ 'active' if tab == 'mensagens' }}">Mensagens{% if waiting %} <span class="todo-badge" title="Convites esperando a sua resposta">{{ waiting }}</span>{% endif %}</a>{% endif %}
 </nav>
 
 {% if tab == 'geral' %}
@@ -258,6 +269,38 @@
   {% endif %}
   {{ scorer_boards(scorers, 'do campeonato', t.team_mode == 'round') }}
 
+{% elif tab == 'mensagens' %}
+  {# Central de mensagens (tournament/messages.py): os convites para as partidas. Os
+     jogadores veem as próprias conversas; o organizador e a administração, todas,
+     e o resumo de quem está tentando jogar. #}
+  <section class="talk-center">
+    <h2>Central de mensagens</h2>
+    <p class="muted">{% if can_manage %}Os convites para as partidas entre os jogadores do campeonato: veja quem está tentando combinar os jogos. Cada jogador vê só as próprias conversas.{% else %}Os seus convites para as partidas e as respostas dos adversários. Combine aqui os seus jogos: o organizador também acompanha as conversas.{% endif %}</p>
+    {% if talk_summary %}
+    <h3>Quem está tentando jogar</h3>
+    <div class="table-scroll">
+    <table class="standings talk-summary">
+      <thead><tr><th class="name-col">Jogador</th><th title="Jogos ainda sem resultado confirmado na fase em andamento">Pendentes</th><th title="Convites para a partida enviados (também os com outra data)">Convites</th><th title="Convites do adversário que ele confirmou">Confirmou</th><th title="Convites recebidos que ele ainda não respondeu">Sem resposta</th><th>Último contato</th></tr></thead>
+      <tbody>
+      {% for r in talk_summary %}
+        <tr{% if r.withdrawn %} class="muted"{% endif %}><td class="name-col">{{ names[r.entry_id] }}</td><td>{{ r.open }}</td><td>{{ r.sent }}</td><td>{{ r.accepted }}</td>
+          <td>{% if r.unanswered %}<strong class="talk-late">{{ r.unanswered }}</strong>{% else %}0{% endif %}</td><td>{{ r.last_at|localtime('%d/%m %H:%M') if r.last_at else '-' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% endif %}
+    {% if can_manage and threads|length > 3 %}{% from '_user_picker.html' import entry_picker %}
+    <div class="match-filter" data-talk-filter>
+      {{ entry_picker('conversa', entries, names, field_id='filtro-conversa', aria_label='Filtrar as conversas por jogador ou time') }}
+      <button type="button" class="secondary" data-talk-filter-clear hidden>Limpar filtro</button>
+    </div>
+    <p class="muted" data-talk-filter-empty hidden>Nenhuma conversa desse jogador.</p>
+    {% endif %}
+    {% for th in threads %}{{ thread_card(t, th, names, invite_dates) }}
+    {% else %}<p class="muted">Nenhuma conversa ainda: quando um jogador convidar o adversário para a partida, a conversa aparece aqui.</p>{% endfor %}
+  </section>
+
 {% else %}
   {% if stages and entries %}{% from '_user_picker.html' import entry_picker %}
   {# Filtro por jogador ou time (static/js/match-filter.js): só os jogos dele, sem recarregar;
@@ -270,18 +313,29 @@
   <p class="muted match-filter-empty" data-match-filter-empty hidden>Nenhum jogo desse jogador.</p>
   {% endif %}
   <div data-match-filter-list>
+  {# Mais de uma fase (Fase de grupos e Mata-mata...): uma aba por fase (phase-tabs.js);
+     abre na fase em andamento ou na de ?fase=<seq> (tournaments.show). #}
+  {% if phase is not none %}
+  <div class="phase-tabs" role="tablist" aria-label="Fases do campeonato" data-phase-tabs>
+    {% for view in stages %}{% set on = view.stage.seq == phase %}<a role="tab" id="fase-{{ view.stage.seq }}" href="?aba=jogos&amp;fase={{ view.stage.seq }}" data-phase="{{ view.stage.seq }}" aria-controls="fase-{{ view.stage.seq }}-jogos" aria-selected="{{ 'true' if on else 'false' }}" tabindex="{{ 0 if on else -1 }}">{{ view.stage.name }}</a>{% endfor %}
+  </div>
+  {% endif %}
   {% for view in stages %}
+  {% if phase is not none %}<div role="tabpanel" id="fase-{{ view.stage.seq }}-jogos" aria-labelledby="fase-{{ view.stage.seq }}" data-phase-panel="{{ view.stage.seq }}"{% if view.stage.seq != phase %} hidden{% endif %}>{% endif %}
   <section class="stage">
-    <h2>{{ view.stage.name }}</h2>
+    {% if phase is none %}<h2>{{ view.stage.name }}</h2>{% endif %}
     {% if view.stage.kind == 'knockout' and view.stage.arranging %}<p class="notice">O organizador está definindo o chaveamento do mata-mata: os jogos aparecem aqui quando ele confirmar.</p>{% endif %}
     {{ stage_rounds(view, names, t.slug, live_table, confirm_hours) }}
   </section>
+  {% if phase is not none %}<p class="muted" data-phase-empty hidden>Nenhum jogo desse jogador nesta fase.</p></div>{% endif %}
   {% endfor %}
   </div>
-  <script src="{{ url_for('static', filename='js/match-filter.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/match-filter.js', v='20261201') }}" defer></script>
+  {% if phase is not none %}<script src="{{ url_for('static', filename='js/phase-tabs.js') }}" defer></script>{% endif %}
 {% endif %}
 {% include 'tournaments/_credits.html' %}
 <script src="{{ url_for('static', filename='js/leg-flip.js') }}" defer></script>
+{% if my_threads or tab == 'mensagens' %}<script src="{{ url_for('static', filename='js/talk.js') }}" defer></script>{% endif %}
 {% if t.status == 'registration' and t.team_mode == 'choose' %}
 <script>
 (function () {

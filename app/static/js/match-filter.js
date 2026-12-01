@@ -34,6 +34,11 @@
     area.querySelectorAll('section.stage').forEach(function (stage) {
       stage.hidden = !!id && !stage.querySelector('.round-legs:not([hidden])');
     });
+    // Uma aba por fase (phase-tabs.js): o aviso na fase sem jogo dele.
+    area.querySelectorAll('[data-phase-panel]').forEach(function (panel) {
+      var note = panel.querySelector('[data-phase-empty]');
+      if (note) note.hidden = !id || !!panel.querySelector('section.stage:not([hidden])');
+    });
     clear.hidden = !id;
     if (empty) empty.hidden = !id || shown > 0;
     var url = new URL(window.location.href);

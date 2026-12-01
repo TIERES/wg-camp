@@ -1312,3 +1312,44 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 /* "Só as minhas" no meio da altura do campo de busca (embaixo, com a altura dele). */
 .isos-tools .isos-mine { align-self:flex-end; align-items:center; min-height:2.75rem; white-space:nowrap }
 @media (max-width:600px) { .isos-tools .isos-search { flex-basis:100% } }
+/* Aba Jogos: uma aba por fase (Fase de grupos, Mata-mata... - phase-tabs.js) */
+.phase-tabs { display:flex; flex-wrap:wrap; gap:.4rem; margin:.25rem 0 1rem }
+.phase-tabs a { padding:.4rem 1rem; border:1px solid #374151; border-radius:999px; color:#9ca3af; text-decoration:none; font-weight:700; font-size:.9rem; white-space:nowrap }
+.phase-tabs a[aria-selected="true"] { background:var(--accent); border-color:var(--accent); color:#06281d }
+.phase-tabs a:hover:not([aria-selected="true"]) { color:var(--text); border-color:#4b5563 }
+.tabs a .todo-badge { margin-left:.2rem; vertical-align:.1em }
+/* Convite para a partida e Central de mensagens (tournament/messages.py, _messages.html) */
+.pending-talk { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.4rem 1rem; border-top:1px solid #3b5272; padding:.3rem 0 } .pending-talk:first-of-type { border-top:0 }
+.pending-talk .talk-actions { margin-left:0; justify-content:flex-end }
+/* Celular: os botões descem para baixo dos times, centralizados. */
+@media (max-width:600px) { .pending-talk { grid-template-columns:minmax(0,1fr); padding-bottom:.6rem } .pending-talk .talk-actions { justify-content:center } }
+.pending-talk .match-line { border-top:0; padding:.35rem 0 }
+.pending-talk.waiting-me { box-shadow:inset 3px 0 0 #f97316; padding-left:.6rem; margin-left:-.6rem }
+.talk-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1rem; margin-top:.25rem }
+.talk-state { flex:1 1 16rem; font-size:.9rem; color:#cbd5e1 } .talk-state small { display:block; color:#9ca3af; font-size:.8rem; margin-top:.1rem }
+.talk-state.talk-ok strong { color:var(--accent) } .talk-state.talk-me strong { color:#fdba74 }
+.talk-quote { font-style:italic; overflow-wrap:anywhere }
+.talk-actions { display:flex; flex-wrap:wrap; gap:.4rem; margin-left:auto }
+.talk-games { display:grid; gap:.15rem; margin:.25rem 0 } .talk-game { display:grid; gap:0 } .talk-game .match-line { border-top:0; padding:.2rem 0 }
+.talk-label { color:var(--accent); font-size:.7rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; text-align:center }
+.talk-dialog .talk-games { background:#111827; border-radius:8px; padding:.35rem .6rem }
+.talk-dates { border:1px solid #374151; border-radius:8px; padding:.5rem .75rem .65rem; margin:0; display:flex; flex-wrap:wrap; gap:.5rem 1rem; min-width:0 }
+.talk-dates legend { padding:0 .35rem; color:var(--accent); font-weight:700; font-size:.9rem }
+.talk-dates label { display:grid; gap:.2rem; flex:1 1 9rem } .talk-dates input { width:100% }
+.talk-hint { font-size:.82rem }
+.talk-center h3 { margin:1rem 0 .4rem }
+.talk-summary td, .talk-summary th { text-align:center } .talk-summary .name-col { text-align:left }
+.talk-late { color:#fca5a5 }
+.talk-thread { background:var(--card); border:1px solid #374151; border-radius:8px; padding:.6rem .9rem .75rem; margin:.75rem 0; scroll-margin-top:1rem }
+.talk-thread.waiting-me { border-color:#f97316 } .talk-thread:target { box-shadow:0 0 0 2px var(--accent) }
+.talk-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem; font-size:.85rem }
+.talk-chip { display:inline-block; padding:.12rem .55rem; border-radius:999px; background:#374151; color:#e5e7eb; font-size:.75rem; font-weight:700 }
+.talk-chip-wait { background:#78350f; color:#fde68a } .talk-chip-ok { background:#064e3b; color:#a7f3d0 } .talk-chip-done { background:#1e3a8a; color:#bfdbfe }
+.talk-list { list-style:none; padding:0; margin:.5rem 0; display:grid; gap:.45rem }
+.talk-msg { background:#111827; border-left:3px solid #4b5563; border-radius:6px; padding:.45rem .7rem; font-size:.9rem }
+.talk-msg.mine { border-left-color:var(--accent) } .talk-msg.talk-accept { border-left-color:#34d399; background:#0f2a22 }
+.talk-meta { color:#cbd5e1 } .talk-meta time { color:#9ca3af; font-size:.82rem }
+.talk-when { color:#fde68a; font-size:.85rem; margin-top:.1rem }
+.talk-body { margin:.3rem 0 0; white-space:pre-line; overflow-wrap:anywhere }
+.talk-empty { margin:.4rem 0 }
+.talk-match .talk-row { margin:.25rem 0 .5rem }

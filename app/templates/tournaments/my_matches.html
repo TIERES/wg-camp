@@ -28,6 +28,10 @@
         <button>Confirmar partida</button>
       </form>
     {% elif action == 'report' %}
+      {# Convite para a partida (tournament/messages.py): abre a janela na página do jogo. #}
+      {% set th = talks.get(row.id) %}
+      {% if th and th.waiting_me %}<a class="button secondary" href="{{ url_for('tournaments.match', slug=row.slug, match_id=row.id, _anchor='combinar') }}">Responder ao convite</a>
+      {% elif th and th.can_invite %}<a class="button secondary" href="{{ url_for('tournaments.match', slug=row.slug, match_id=row.id, _anchor='convite-' ~ th.key) }}">{{ 'Convidar para a partida' if th.status == 'none' else 'Propor outra data' }}</a>{% endif %}
       <a class="button" href="{{ url_for('tournaments.match', slug=row.slug, match_id=row.id) }}">Informar placar</a>
     {% else %}
       <a class="button" href="{{ url_for('tournaments.match', slug=row.slug, match_id=row.id) }}">Ver a contestação</a>
@@ -47,6 +51,10 @@
     {% endcall %}
     {% if deadlines[row.id] %}<span class="my-match-status">Confirmação automática em {{ deadlines[row.id]|localtime }}</span>
     {% elif row.interrupted %}<span class="my-match-status">Partida interrompida: vale se um dos dois confirmar</span>{% endif %}
+    {% elif action == 'report' and talks.get(row.id) %}{% set th = talks[row.id] %}
+      {% if th.waiting_me %}<span class="my-match-status">{{ th.names[th.other] }} convidou você para a partida · {{ invite_period(th.proposal.date_from, th.proposal.date_to) }}</span>
+      {% elif th.status == 'accepted' %}<span class="my-match-status">Partida combinada · {{ invite_period(th.proposal.date_from, th.proposal.date_to) }}</span>
+      {% elif th.status == 'pending' %}<span class="my-match-status">Você convidou {{ th.names[th.other] }}: aguardando a resposta</span>{% endif %}
     {% endif %}
   </div>
   {% endfor %}

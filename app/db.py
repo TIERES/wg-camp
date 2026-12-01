@@ -489,6 +489,28 @@ CREATE TABLE IF NOT EXISTS tournament_invites (
 );
 CREATE INDEX IF NOT EXISTS tournament_invites_player_idx ON tournament_invites(player_id, status);
 
+-- Central de mensagens do campeonato (app/tournament/messages.py): o convite para a partida
+-- ('invite', com o período opcional) e a confirmação ('accept') entre os dois jogadores de um
+-- confronto - a dupla de inscrições (entry_a < entry_b) na fase; vale para todos os jogos
+-- ainda sem resultado entre eles nela (ida e volta).
+CREATE TABLE IF NOT EXISTS tournament_messages (
+    id INTEGER PRIMARY KEY,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    stage_id INTEGER NOT NULL REFERENCES tournament_stages(id) ON DELETE CASCADE,
+    entry_a INTEGER NOT NULL REFERENCES tournament_entries(id) ON DELETE CASCADE,
+    entry_b INTEGER NOT NULL REFERENCES tournament_entries(id) ON DELETE CASCADE,
+    from_entry_id INTEGER NOT NULL REFERENCES tournament_entries(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('invite', 'accept')),
+    -- Período proposto (AAAA-MM-DD), opcional; na confirmação, o do convite confirmado.
+    date_from TEXT,
+    date_to TEXT,
+    body TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    CHECK (entry_a < entry_b)
+);
+CREATE INDEX IF NOT EXISTS tournament_messages_pair_idx
+    ON tournament_messages(tournament_id, stage_id, entry_a, entry_b, id);
+
 -- ISOs cadastradas pela administração do WE Camp (app/tournament/iso_catalog.py),
 -- para os amistosos: nome, jogo base, imagem opcional (TOURNAMENT_IMAGES_DIR) e o
 -- arquivo - uma ISO já enviada num Campeonato (file_id) ou enviada aqui, com o

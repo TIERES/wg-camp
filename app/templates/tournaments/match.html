@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from 'tournaments/_macros.html' import score, pending_legend %}{% from '_dialog.html' import form_dialog, info_button, info_dialog %}{% from 'tournaments/_pick_dialog.html' import pick_button, pick_dialog %}
+{% extends 'base.html' %}{% from 'tournaments/_macros.html' import score, pending_legend %}{% from '_dialog.html' import form_dialog, info_button, info_dialog %}{% from 'tournaments/_pick_dialog.html' import pick_button, pick_dialog %}{% from 'tournaments/_messages.html' import talk_status, talk_actions, talk_dialogs %}
 {% block title %}Jogo · {{ t.name }}{% endblock %}{% block content %}
 <p><a href="{{ url_for('tournaments.show', slug=t.slug, aba='jogos') }}">← {{ t.name }}</a></p>
 <section class="match-head">
@@ -44,6 +44,17 @@
   {% if me and m.status == 'scheduled' and open %}<p class="friendly-note muted">Com os dois logados no WE Camp, o RetroArch TIERES manda o placar sozinho. Joguem até o fim, mesmo faltando pouco tempo: quem sai no meio do jogo (até por queda de conexão) perde o triplo de XP se o placar for confirmado. Se a conexão cair, usem o Reconectar do Kaillera para continuar de onde parou ou joguem de novo.</p>{% endif %}
   {% if live_now or m.status in ('reported', 'disputed') %}{{ pending_legend(confirm_hours) }}{% endif %}
 </section>
+
+{% if talk and m.status != 'confirmed' %}
+{# Convite para a partida (tournament/messages.py): vale para os jogos do confronto ainda sem resultado (ida e volta). #}
+<section class="talk-match" id="combinar">
+  <h2>Combinar a partida</h2>
+  <div class="talk-row">{{ talk_status(talk) }}{{ talk_actions(talk) }}</div>
+  {{ talk_dialogs(t, talk, names, 'jogo', '', invite_dates) }}
+  <p class="muted"><a href="{{ url_for('tournaments.show', slug=t.slug, aba='mensagens', _anchor='conversa-' ~ talk.key) }}">Ver a conversa na Central de mensagens</a></p>
+</section>
+<script src="{{ url_for('static', filename='js/talk.js') }}" defer></script>
+{% endif %}
 
 {% if open %}
   {% if me %}

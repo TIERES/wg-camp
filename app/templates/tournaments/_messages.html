@@ -1,0 +1,112 @@
+{# Convite para a partida e Central de mensagens (app/tournament/messages.py).
+   th: a conversa do confronto (messages._thread) - a ida e a volta juntas.
+   prefix: separa os ids das janelas quando a mesma conversa aparece duas vezes
+   na página (Seus jogos pendentes e a aba Mensagens). dates: (primeiro, último)
+   dia aceito no convite (messages.date_bounds). #}
+{% from 'tournaments/_macros.html' import score %}
+
+{# Um jogo do confronto, sem o id da linha (a página já tem o #jogo-N). #}
+{% macro talk_game(m, names, label, slug=none) -%}
+<div class="talk-game"><small class="talk-label">{{ label }}</small>
+<{{ 'a' if slug else 'div' }} class="match-line{% if m.status == 'confirmed' %} done{% endif %}"{% if slug %} href="{{ url_for('tournaments.match', slug=slug, match_id=m.id) }}"{% endif %}>
+  <span class="home">{{ side_name(names, m, 'home') }}</span><span class="score">{{ score(m) if slug else 'x' }}</span><span class="away">{{ side_name(names, m, 'away') }}</span>
+</{{ 'a' if slug else 'div' }}></div>
+{%- endmacro %}
+
+{# Onde a conversa está, numa frase (para um dos dois jogadores). #}
+{% macro talk_status(th) -%}
+{% set other = th.names[th.other] %}{% set p = th.proposal %}
+{% if th.status == 'none' %}<span class="talk-state">Ninguém convidou ainda: combine a partida com <strong>{{ other }}</strong>.</span>
+{% elif th.status == 'accepted' %}<span class="talk-state talk-ok"><strong>Partida combinada</strong> · {{ invite_period(p.date_from, p.date_to) }}
+  <small>{{ 'Você confirmou' if th.answer.from_entry_id == th.me else other ~ ' confirmou' }} em {{ th.answer.created_at|localtime('%d/%m às %H:%M') }}.{% if not th.can_invite and th.invite_after %} Outra data a partir de {{ th.invite_after|localtime('%d/%m às %H:%M') }}, ou antes, se {{ other }} escrever.{% endif %}</small></span>
+{% elif p.from_entry_id == th.me %}<span class="talk-state talk-wait">Você convidou <strong>{{ other }}</strong> em {{ p.created_at|localtime('%d/%m às %H:%M') }} · {{ invite_period(p.date_from, p.date_to) }}
+  <small>Aguardando a resposta.{% if th.invite_after %} Novo convite a partir de {{ th.invite_after|localtime('%d/%m às %H:%M') }}, ou antes, se {{ other }} responder.{% endif %}</small></span>
+{% else %}<span class="talk-state talk-me"><strong>{{ other }}</strong> convidou você · {{ invite_period(p.date_from, p.date_to) }}
+  {% if p.body %}<small class="talk-quote">“{{ p.body|truncate(160) }}”</small>{% endif %}</span>
+{% endif %}
+{%- endmacro %}
+
+{# sent_button: sem a frase de situação (Seus jogos pendentes), o convite já enviado,
+   esperando a resposta, aparece como o botão "Convite enviado" desabilitado. #}
+{% macro talk_actions(th, prefix='', sent_button=false) -%}
+{% if th.can_accept or th.can_invite %}<span class="talk-actions">
+{% if th.can_accept %}<button type="button" class="secondary" data-dialog="{{ prefix }}convite-{{ th.key }}" aria-haspopup="dialog">Propor outra data</button><button type="button" data-dialog="{{ prefix }}confirmar-{{ th.key }}" aria-haspopup="dialog">Confirmar a partida</button>
+{% else %}<button type="button"{% if th.status != 'none' %} class="secondary"{% endif %} data-dialog="{{ prefix }}convite-{{ th.key }}" aria-haspopup="dialog">{{ 'Propor outra data' if th.status == 'accepted' else 'Convidar de novo' if th.status == 'pending' else 'Convidar para a partida' }}</button>{% endif %}
+</span>
+{% elif sent_button and th.status == 'pending' %}{% set tip = 'Aguardando a resposta de ' ~ th.names[th.other] ~ ('. Novo convite a partir de ' ~ th.invite_after|localtime('%d/%m às %H:%M') ~ ', ou antes, se ele responder.' if th.invite_after else '.') %}
+<span class="talk-actions" title="{{ tip }}"><button type="button" class="secondary" disabled aria-describedby="{{ prefix }}enviado-{{ th.key }}">Convite enviado</button><span class="visually-hidden" id="{{ prefix }}enviado-{{ th.key }}">{{ tip }}</span></span>
+{% endif %}
+{%- endmacro %}
+
+{# As janelas do convite (convidar / propor outra data) e da confirmação. #}
+{% macro talk_dialogs(t, th, names, back, prefix='', dates=(none, none)) -%}
+{% set other = th.names[th.other] %}{% set first = th.open[0] %}
+{% if th.can_invite or th.can_accept %}{% set id = prefix ~ 'convite-' ~ th.key %}
+<dialog class="form-dialog talk-dialog" id="{{ id }}" aria-labelledby="{{ id }}-t">
+  <form method="post" action="{{ url_for('tournaments.match_invite', slug=t.slug, match_id=first.id) }}" class="form-dialog-body talk-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}">
+    <h2 id="{{ id }}-t">{{ 'Propor outra data' if th.status != 'none' and not (th.status == 'pending' and th.proposal.from_entry_id == th.me) else 'Convidar para a partida' }}</h2>
+    <div class="talk-games">{% for m in th.open %}{{ talk_game(m, names, th.labels[m.id]) }}{% endfor %}</div>
+    {% if th.open|length > 1 %}<p class="muted">O convite vale para os {{ th.open|length }} jogos{% if th.labels[th.open[0].id] == 'Ida' %} (ida e volta){% endif %}.</p>{% endif %}
+    {% if dates[0] %}
+    <fieldset class="talk-dates"><legend>Quando (opcional)</legend>
+      <label>De <input type="date" name="data_inicio" min="{{ dates[0] }}"{% if dates[1] %} max="{{ dates[1] }}"{% endif %} data-date-from></label>
+      <label>Até <input type="date" name="data_fim" min="{{ dates[0] }}"{% if dates[1] %} max="{{ dates[1] }}"{% endif %} data-date-to></label>
+    </fieldset>
+    <p class="muted talk-hint">{% if dates[1] %}De hoje até o fim do campeonato ({{ dates[1]|date_br }}).{% else %}A partir de hoje.{% endif %} Deixe em branco para combinar pela mensagem.</p>
+    {% else %}<p class="muted talk-hint">O fim provável do campeonato já passou: combine o dia e o horário pela mensagem.</p>{% endif %}
+    <label>Mensagem para {{ other }}
+      <textarea name="mensagem" rows="4" minlength="{{ invite_rules.min }}" maxlength="{{ invite_rules.max }}" required data-talk-text
+                placeholder="Ex.: Bora jogar? Posso de segunda a quarta, depois das 20h."></textarea></label>
+    <p class="muted withdraw-help"><span>{{ other }} recebe o convite por e-mail. Depois de enviar, um novo convite seu fica liberado em {{ invite_rules.hours }} h, ou antes, quando {{ other }} responder. Mínimo de {{ invite_rules.min }} caracteres.</span> <span class="withdraw-count" aria-live="polite" data-talk-count>0/{{ invite_rules.max }}</span></p>
+    <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button data-talk-submit>Enviar convite</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% if th.can_accept %}{% set id = prefix ~ 'confirmar-' ~ th.key %}{% set p = th.proposal %}
+<dialog class="form-dialog talk-dialog" id="{{ id }}" aria-labelledby="{{ id }}-t">
+  <form method="post" action="{{ url_for('tournaments.match_invite_accept', slug=t.slug, match_id=first.id) }}" class="form-dialog-body talk-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}">
+    <h2 id="{{ id }}-t">Confirmar a partida</h2>
+    <div class="talk-games">{% for m in th.open %}{{ talk_game(m, names, th.labels[m.id]) }}{% endfor %}</div>
+    <p><strong>{{ other }}</strong> convidou você · Quando: {{ invite_period(p.date_from, p.date_to) }}</p>
+    {% if p.body %}<p class="quote talk-body">“{{ p.body }}”</p>{% endif %}
+    <label>Mensagem para {{ other }} (opcional)
+      <textarea name="mensagem" rows="3" maxlength="{{ invite_rules.max }}" data-talk-text data-optional placeholder="Ex.: Fechado! Quarta às 21h."></textarea></label>
+    <p class="muted withdraw-help"><span>{{ other }} recebe a confirmação por e-mail.</span> <span class="withdraw-count" aria-live="polite" data-talk-count>0/{{ invite_rules.max }}</span></p>
+    <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button data-talk-submit>Confirmar a partida</button></div>
+  </form>
+</dialog>
+{% endif %}
+{%- endmacro %}
+
+{# A situação da conversa no alto do card da Central de mensagens. #}
+{% macro talk_chip(th) -%}
+{% if not th.active %}{% if not th.open %}<span class="talk-chip talk-chip-done">Jogado</span>{% else %}<span class="talk-chip">Encerrada</span>{% endif %}
+{% elif th.status == 'none' %}<span class="talk-chip">Sem convite</span>
+{% elif th.status == 'accepted' %}<span class="talk-chip talk-chip-ok">Combinado</span>
+{% else %}<span class="talk-chip talk-chip-wait">Aguardando {{ 'você' if th.waiting_for == th.me else th.names[th.waiting_for] }}</span>{% endif %}
+{%- endmacro %}
+
+{# Uma conversa na Central de mensagens: os jogos, as mensagens e, para os dois jogadores, as ações. #}
+{% macro thread_card(t, th, names, dates) -%}
+<article class="talk-thread{% if th.waiting_me %} waiting-me{% endif %}" id="conversa-{{ th.key }}" data-entries="{{ th.a }} {{ th.b }}">
+  <div class="talk-head"><span class="muted">{{ th.stage.name }}</span> {{ talk_chip(th) }}</div>
+  <div class="talk-games">{% for m in th.matches %}{{ talk_game(m, names, th.labels[m.id], t.slug) }}{% endfor %}</div>
+  {% if th.messages %}
+  <ol class="talk-list">
+    {% for msg in th.messages %}{% set prev = loop.previtem %}
+    <li class="talk-msg talk-{{ msg.kind }}{% if th.me and msg.from_entry_id == th.me %} mine{% endif %}">
+      <div class="talk-meta"><strong>{{ msg.username }}</strong> {% if msg.kind == 'accept' %}confirmou a partida{% elif prev and prev.from_entry_id != msg.from_entry_id %}propôs outra data{% else %}convidou para a partida{% endif %} · <time datetime="{{ msg.created_at }}">{{ msg.created_at|localtime('%d/%m/%Y %H:%M') }}</time></div>
+      {% if msg.kind == 'invite' %}<div class="talk-when">Quando: {{ invite_period(msg.date_from, msg.date_to) }}</div>{% endif %}
+      {% if msg.body %}<p class="talk-body">{{ msg.body }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% elif th.active %}<p class="muted talk-empty">Ninguém convidou ainda.</p>{% endif %}
+  {% if th.me and th.active %}
+  <div class="talk-row">{{ talk_status(th) }}{{ talk_actions(th, 'm') }}</div>
+  {{ talk_dialogs(t, th, names, 'mensagens', 'm', dates) }}
+  {% endif %}
+</article>
+{%- endmacro %}
