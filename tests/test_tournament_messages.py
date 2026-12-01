@@ -364,6 +364,10 @@ class MessagesWebTest(Base):
         self.assertIn('class="round-grid"', page)
         self.assertIn('aria-label="Escolher os jogos da Rodada 3"', page)
         self.assertNotIn("Rodada 4", page.split('data-phase-panel="2"')[0])  # 3 rodadas no grupo de 4
+        # O mata-mata também em cards por rodada (a Semifinal num card próprio).
+        knockout_panel = page.split('data-phase-panel="2"')[1]
+        self.assertIn('class="round-grid"', knockout_panel)
+        self.assertRegex(knockout_panel, r'<div class="round-legs round-box">\s*<div class="leg-head"><h4 class="round-title">Semifina')
         page = client.get("/torneios/copa-msg?aba=jogos&fase=1").get_data(as_text=True)
         tabs = re.findall(r'<a role="tab"[^>]*aria-selected="(true|false)"[^>]*>([^<]+)</a>', page)
         self.assertEqual(tabs, [("true", groups), ("false", knockout)])
