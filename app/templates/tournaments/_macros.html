@@ -185,15 +185,19 @@
    Ida e volta: botões Ida/Volta fora do card, como na chave. #}
 {# live: app/live.py tournament_live() - placar e "Ao vivo" nos jogos rolando agora;
    a legenda aparece quando a fase tem placar ainda não confirmado. #}
-{# grid (aba Jogos): fase de tabela (pontos corridos, grupos, suíço) em cards por rodada
-   (view.round_cards), até 3 por linha, cada um com o seu Ida/Volta. #}
+{# grid (aba Jogos e Conferência do Gerenciar): um card por rodada, até 3 por linha (2 e 1 nas
+   telas menores), cada um com o seu Ida/Volta - na fase de tabela (pontos corridos, grupos,
+   suíço) as rodadas do turno com as do returno (view.round_cards); no mata-mata as rodadas da
+   chave (Oitavas, Quartas, Semifinal, Final, e a Repescagem, o Desempate e a Disputa de 3º
+   lugar em cards próprios - view.rounds). #}
 {% macro stage_rounds(view, names, slug, live=none, confirm_hours=24, grid=false) -%}
 {% set urls = live.match_urls if live else {} %}
 {% set scores = live.matches if live else {} %}
 {% set trophies = view.match_trophies or {} %}
-{% if grid and view.round_cards %}
+{% set cards = view.round_cards or (view.rounds if view.stage.kind == 'knockout' else none) %}
+{% if grid and cards %}
 <div class="round-grid">
-{% for rnd in view.round_cards %}
+{% for rnd in cards %}
 <div class="round-legs round-box">
   {% if rnd.legs %}{% call(leg) leg_flip(rnd.legs[0], rnd.legs[1], title=rnd.name) %}<div class="round-card">{% for m in rnd.legs[leg] %}{{ match_line(m, names, slug, urls.get(m.id), scores.get(m.id), trophies.get(m.id)) }}{% endfor %}</div>{% endcall %}
   {% else %}<div class="leg-head"><h4 class="round-title">{{ rnd.name }}</h4></div><div class="round-card">{% for m in rnd.matches %}{{ match_line(m, names, slug, urls.get(m.id), scores.get(m.id), trophies.get(m.id)) }}{% endfor %}</div>{% endif %}
