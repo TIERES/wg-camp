@@ -2141,6 +2141,10 @@ def manage(slug):
         can_advance, can_finish = complete and next_stage, complete and not next_stage
     # Reabrir as inscrições (store.reopen_registration): só sem nenhum jogo disputado.
     reopen_block = store.reopen_block(db, tournament) if tournament["status"] == "running" else None
+    # Desfazer o mata-mata (store.undo_advance): gerado e sem nenhum jogo dele disputado.
+    undo_advance_from = None
+    if tournament["status"] == "running" and not store.undo_advance_block(db, tournament):
+        undo_advance_from = PREVIOUS_STAGE.get(stages[-2]["stage"]["kind"], "fase anterior")
     open_reports = db.execute(
         "SELECT m.* FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
         "WHERE s.tournament_id = ? AND m.status IN ('disputed', 'reported') ORDER BY m.status = 'reported', m.id",
@@ -2245,7 +2249,7 @@ def manage(slug):
                            current=current, stages=stages, names=_names(db, tournament), decisive=decisive,
                            auto_finish_at=notify.auto_finish_at(tournament),
                            can_advance=can_advance, can_finish=can_finish, is_admin=is_admin(), reopen_block=reopen_block,
-                           status_labels=STATUS_LABELS, iso=iso_row, iso_uploading=iso.uploading(iso_row),
+                           undo_advance_from=undo_advance_from, status_labels=STATUS_LABELS, iso=iso_row, iso_uploading=iso.uploading(iso_row),
                            iso_source=iso_catalog.source_view(db, iso_row["source"]) if iso.chosen(iso_row) else None,
                            iso_options=iso_catalog.tournament_options(db, me, current_app,
                                                                       game_ids={tournament["game_title_id"]},
@@ -2663,6 +2667,35 @@ def reopen_registration(tournament):
                 + ". Quando o campeonato iniciar de novo, você recebe por e-mail os jogos do novo sorteio.")
         notify.entry_notices(db, tournament, [(player_id, f"🔄 {tournament['name']}: inscrições reabertas", text)
                                               for player_id in players])
+    return redirect(url_for("tournaments.manage", slug=tournament["slug"]))
+
+
+# A fase antes do mata-mata, para os textos de Desfazer o mata-mata.
+PREVIOUS_STAGE = {"groups": "fase de grupos", "league": "tabela dos pontos corridos", "swiss": "fase de liga"}
+
+
+@bp.post("/<slug>/desfazer-mata-mata")
+@manager_required
+def undo_advance(tournament):
+    """Desfaz o mata-mata gerado sem nenhum jogo disputado (store.undo_advance):
+    a fase anterior volta a ficar completa e o mata-mata é sorteado de novo em
+    "Gerar próxima fase". Com a chave já liberada (fora do rascunho da Ordem
+    dinâmica), todos os inscritos recebem o aviso de que o sorteio será refeito."""
+    db = get_db()
+    draft = store.arranging_stage(db, tournament) is not None
+    stages = store.stages_of(db, tournament["id"])
+    previous = PREVIOUS_STAGE.get(stages[-2]["kind"], "fase anterior") if len(stages) > 1 else "fase anterior"
+    players = [row["player_id"] for row in store.entries_of(db, tournament["id"]) if not row["withdrawn_at"]]
+    ok = _run(store.undo_advance, tournament, f"Mata-mata desfeito: a {previous} voltou a ficar completa. Use "
+              "Gerar próxima fase para sortear o mata-mata de novo" + ("." if draft else
+                                                                       "; os inscritos foram avisados por e-mail."))
+    if ok and not draft:
+        text = (f"Houve uma discordância no sorteio do mata-mata de {tournament['name']} e esse sorteio será refeito. "
+                "Os confrontos do mata-mata que você recebeu não valem mais.\n\n"
+                f"A classificação e os resultados da {previous} continuam os mesmos. Quando o novo sorteio for "
+                "feito, os classificados recebem por e-mail os jogos do mata-mata.")
+        notify.entry_notices(db, tournament, [(player_id, f"🔄 {tournament['name']}: o mata-mata será sorteado de novo",
+                                               text) for player_id in players])
     return redirect(url_for("tournaments.manage", slug=tournament["slug"]))
 
 

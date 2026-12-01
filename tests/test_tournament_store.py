@@ -234,7 +234,8 @@ class TournamentStoreTest(unittest.TestCase):
         self.play_stage(tid)
         store.advance(self.db, self.t(tid))
         self.db.commit()
-        # 6 classificados -> chave de 8: os 2 melhores 1ºs esperam na repescagem
+        # 6 classificados -> chave de 8: os 2 melhores enfrentam os 2 piores e os do meio
+        # esperam na repescagem (engine.repechage_pairs)
         byes = self.db.execute("SELECT COUNT(*) FROM tournament_ties WHERE is_bye = 1").fetchone()[0]
         self.assertEqual(byes, 0)
         self.assertEqual(len(self.repechage_ties()), 2)

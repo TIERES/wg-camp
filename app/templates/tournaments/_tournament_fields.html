@@ -135,7 +135,7 @@
   {% endcall %}
   {% call info_dialog('ajuda-playoff', 'Classificação para o mata-mata') %}
     <p>Os primeiros da tabela vão ao mata-mata: 1º contra o último classificado, 2º contra o penúltimo... Precisa ser menor que o número de vagas.</p>
-    <p>Se não fechar uma chave (2, 4, 8, 16...), os melhores colocados esperam na repescagem.</p>
+    <p>Se não fechar uma chave (2, 4, 8, 16...), há repescagem. Com 3, 6, 12 ou 24 classificados, os melhores enfrentam os piores e os do meio esperam o perdedor (com 6: 1º x 6º e 2º x 5º; o 4º e o 3º esperam). Nos outros casos, os melhores colocados esperam na repescagem.</p>
   {% endcall %}
   {% call info_dialog('ajuda-grupos', 'Fase de grupos') %}
     <p><strong>Confronto na fase de grupos:</strong></p>
@@ -145,7 +145,7 @@
       <li><strong>Entre todos os grupos:</strong> cada um joga contra todos os inscritos.</li>
     </ul>
     <p>Em todos, a classificação é por grupo e os primeiros de cada grupo vão ao mata-mata; os jogos são montados ao fechar as inscrições e sortear.</p>
-    <p><strong>Mata-mata depois dos grupos:</strong> com os grupos em jogo único, ele é cruzado como na Copa do Mundo (1º do grupo A contra o 2º do B...), com 2 classificados por grupo e 2, 4, 8 ou 16 grupos. Com os grupos em ida e volta (ou nos outros casos), os 1ºs enfrentam os 2ºs pela campanha, como na Libertadores. Se não fechar uma chave, os melhores colocados esperam na repescagem.</p>
+    <p><strong>Mata-mata depois dos grupos:</strong> com os grupos em jogo único, ele é cruzado como na Copa do Mundo (1º do grupo A contra o 2º do B...), com 2 classificados por grupo e 2, 4, 8 ou 16 grupos. Com os grupos em ida e volta (ou nos outros casos), os 1ºs enfrentam os 2ºs pela campanha, como na Libertadores. Com 3 classificados por grupo (em 2, 4 ou 8 grupos), os 1ºs enfrentam os 3ºs e os 2ºs esperam na repescagem o perdedor desse jogo: o melhor 1º pega o pior 3º, sem cruzar times do mesmo grupo quando dá. Nos outros casos em que a chave não fecha, os melhores colocados esperam na repescagem.</p>
   {% endcall %}
   {% call info_dialog('ajuda-nomes-grupos', 'Grupos dinâmicos') %}
     <p>Cada jogador escolhe o seu grupo na inscrição, e cada grupo aceita até Vagas ÷ Grupos jogadores.</p>

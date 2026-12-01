@@ -312,6 +312,67 @@ def seeded_pairs(seeded):
     return [(slots[i], slots[i + 1]) for i in range(0, size, 2)]
 
 
+def _match_in_order(heads, candidates, allowed, limit=100000):
+    """Para cada um de heads, na ordem, o primeiro de candidates (na ordem de
+    preferência) ainda livre e com allowed(índice do head, candidato); volta
+    atrás quando alguém fica sem opção. None se não houver como (ou se a busca
+    passar de limit passos)."""
+    chosen, used, steps = [None] * len(heads), set(), [0]
+
+    def place(i):
+        if i == len(heads):
+            return True
+        for candidate in candidates:
+            steps[0] += 1
+            if steps[0] > limit:
+                return False
+            if candidate in used or not allowed(i, candidate):
+                continue
+            used.add(candidate)
+            chosen[i] = candidate
+            if place(i + 1):
+                return True
+            used.discard(candidate)
+        return False
+    return chosen if place(0) else None
+
+
+def repechage_pairs(seeded, group_of=None):
+    """Repescagem 1º x 3º: quando os classificados ocupam 3/4 da chave (3 numa
+    chave de 4, 6 numa de 8, 12 numa de 16, 24 numa de 32), cada quarto da chave
+    tem um jogo e uma espera. O terço de cima da campanha (com 3 classificados
+    por grupo, os 1ºs) enfrenta o terço de baixo (os 3ºs), e o terço do meio (os
+    2ºs) espera na repescagem o perdedor desse jogo: quem fez a melhor campanha
+    pega o adversário mais fraco e, se perder, ainda tem a repescagem.
+
+    seeded: do melhor para o pior. O melhor 1º pega o pior 3º e o pior 2º, e
+    assim por diante; com group_of ({inscrição: grupo}), ninguém do mesmo grupo
+    fica no mesmo quarto da chave quando dá. Cada quarto fica na posição do seu
+    1º na chave padrão (os dois melhores 1ºs só se encontram na final).
+
+    Os confrontos da primeira rodada na ordem da chave - (1º, 3º) e logo depois
+    (2º, None), que store._build_bracket transforma na espera pelo perdedor - ou
+    None quando os classificados não ocupam 3/4 da chave."""
+    size = bracket_size(max(len(seeded), 2))
+    third = size // 4
+    if not third or len(seeded) != 3 * third:
+        return None
+    tops, middles, bottoms = seeded[:third], seeded[third:2 * third], seeded[2 * third:]
+    groups = group_of or {}
+
+    def clash(entry, *others):
+        group = groups.get(entry)
+        return group is not None and any(groups.get(other) == group for other in others)
+    rivals = (_match_in_order(tops, bottoms[::-1], lambda i, c: not clash(tops[i], c))
+              or bottoms[::-1])
+    waiters = (_match_in_order(tops, middles[::-1], lambda i, c: not clash(c, tops[i], rivals[i]))
+               or middles[::-1])
+    pairs = []
+    for seed in seed_positions(third):
+        pairs += [(tops[seed - 1], rivals[seed - 1]), (waiters[seed - 1], None)]
+    return pairs
+
+
 def cross_pairs(group_tables):
     """Cruzamento estilo Copa do Mundo (2 classificados por grupo, número de
     grupos potência de 2): 1ºA x 2ºB e 1ºC x 2ºD numa metade da chave, 1ºB x

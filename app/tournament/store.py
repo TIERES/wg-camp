@@ -944,6 +944,13 @@ def start(db, tournament, rng=random):
 # que pagaram e com o time (no modo sorteio, o time sorteado fica; o
 # organizador pode trocar em Participantes).
 
+# Jogo que já conta como disputado (m = tournament_matches): placar, WO, quem
+# saiu no meio ou jogo do Ao vivo ligado.
+_PLAYED = ("(m.status != 'scheduled' OR m.walkover_entry_id IS NOT NULL OR m.live_session_id IS NOT NULL "
+           "OR m.quitter_id IS NOT NULL OR EXISTS (SELECT 1 FROM match_reports r WHERE r.match_id = m.id) "
+           "OR EXISTS (SELECT 1 FROM live_matches l WHERE l.tournament_match_id = m.id))")
+
+
 def reopen_block(db, tournament):
     """Por que as inscrições deste campeonato não podem ser reabertas, ou None."""
     if tournament["status"] != "running":
@@ -951,12 +958,8 @@ def reopen_block(db, tournament):
     tid = tournament["id"]
     if db.execute("SELECT count(*) FROM tournament_stages WHERE tournament_id = ?", (tid,)).fetchone()[0] > 1:
         return "O campeonato já passou da primeira fase."
-    played = db.execute(
-        "SELECT 1 FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id WHERE s.tournament_id = ? "
-        "AND (m.status != 'scheduled' OR m.walkover_entry_id IS NOT NULL OR m.live_session_id IS NOT NULL "
-        "OR m.quitter_id IS NOT NULL OR EXISTS (SELECT 1 FROM match_reports r WHERE r.match_id = m.id) "
-        "OR EXISTS (SELECT 1 FROM live_matches l WHERE l.tournament_match_id = m.id)) LIMIT 1", (tid,)).fetchone()
-    if played:
+    if db.execute(f"SELECT 1 FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
+                  f"WHERE s.tournament_id = ? AND {_PLAYED} LIMIT 1", (tid,)).fetchone():
         return "Já há jogo com placar (ou jogo do Ao vivo ligado) neste campeonato."
     if db.execute("SELECT 1 FROM tournament_entries WHERE tournament_id = ? AND withdrawn_at IS NOT NULL",
                   (tid,)).fetchone():
@@ -985,6 +988,47 @@ def reopen_registration(db, tournament):
     db.execute("DELETE FROM tournament_notices_seen WHERE tournament_id = ?", (tid,))
     db.execute("UPDATE tournaments SET status = 'registration', started_at = NULL, all_played_at = NULL, "
                "updated_at = ? WHERE id = ?", (now(), tid))
+
+
+# --- Desfazer o mata-mata -----------------------------------------------------
+#
+# O mata-mata gerado depois dos grupos, dos pontos corridos ou da fase de liga
+# (advance) sem nenhum jogo disputado: o organizador desfaz a geração. A fase
+# anterior volta a ficar em andamento, completa e com os resultados como
+# estavam, e o mata-mata sai de novo em "Gerar próxima fase".
+
+def undo_advance_block(db, tournament):
+    """Por que o mata-mata deste campeonato não pode ser desfeito, ou None."""
+    if tournament["status"] != "running":
+        return "Só um campeonato em andamento pode ter o mata-mata desfeito."
+    stages = stages_of(db, tournament["id"])
+    if len(stages) < 2 or stages[-1]["kind"] != "knockout":
+        return "O mata-mata ainda não foi gerado."
+    stage = stages[-1]
+    if db.execute(f"SELECT 1 FROM tournament_matches m WHERE m.stage_id = ? AND {_PLAYED} LIMIT 1",
+                  (stage["id"],)).fetchone():
+        return "Já há jogo do mata-mata com placar (ou jogo do Ao vivo ligado)."
+    if db.execute("SELECT 1 FROM tournament_entries WHERE tournament_id = ? AND withdrawn_at >= ?",
+                  (tournament["id"], stage["created_at"])).fetchone():
+        return "Um jogador desistiu depois que o mata-mata foi gerado."
+    return None
+
+
+def undo_advance(db, tournament):
+    """Desfaz o advance: apaga a fase de mata-mata (confrontos e jogos ainda sem
+    placar) e a fase anterior volta a ficar em andamento."""
+    reason = undo_advance_block(db, tournament)
+    if reason:
+        raise TournamentError("Não dá para desfazer o mata-mata: " + reason)
+    stages = stages_of(db, tournament["id"])
+    stage, previous = stages[-1], stages[-2]
+    db.execute("DELETE FROM tournament_matches WHERE stage_id = ?", (stage["id"],))
+    db.execute("UPDATE tournament_ties SET next_tie_id = NULL, loser_next_tie_id = NULL WHERE stage_id = ?",
+               (stage["id"],))
+    db.execute("DELETE FROM tournament_ties WHERE stage_id = ?", (stage["id"],))
+    db.execute("DELETE FROM tournament_stages WHERE id = ?", (stage["id"],))
+    db.execute("UPDATE tournament_stages SET status = 'running' WHERE id = ?", (previous["id"],))
+    db.execute("UPDATE tournaments SET updated_at = ? WHERE id = ?", (now(), tournament["id"]))
 
 
 # --- Mata-mata: confrontos ----------------------------------------------------
@@ -1411,6 +1455,17 @@ def advance(db, tournament):
     gone = withdrawn_ids(db, tournament["id"])
     tables = [(group, [row for row in table if row["entry_id"] not in gone])
               for group, table in group_tables(db, stage["id"])]
+
+    def bracket(seeded, group_of=None):
+        # Classificados em 3/4 da chave: repescagem 1º x 3º, com o 2º esperando o
+        # perdedor (engine.repechage_pairs). Na Ordem dinâmica do mata-mata não há
+        # repescagem (quem fica sem adversário passa direto): as vagas ficam com os
+        # melhores, como nos outros casos.
+        if not (config.get("ko_arrange") and len(seeded) >= ARRANGE_MIN):
+            pairs = engine.repechage_pairs(seeded, group_of)
+            if pairs:
+                return pairs
+        return engine.seeded_pairs(seeded)
     if stage["kind"] == "swiss":
         table = tables[0][1]
         seeded = [row["entry_id"] for row in table[:config["direct"] * 3]]
@@ -1418,7 +1473,7 @@ def advance(db, tournament):
     elif stage["kind"] == "league":
         # Pontos corridos + mata-mata: os N primeiros da tabela, 1º x último classificado...
         seeded = [row["entry_id"] for row in tables[0][1][:config["playoff_qualifiers"]]]
-        pairs, first_round_name = engine.seeded_pairs(seeded), None
+        pairs, first_round_name = bracket(seeded), None
     else:
         qualifiers = config["qualifiers"]
         groups = len(tables)
@@ -1431,11 +1486,12 @@ def advance(db, tournament):
         else:
             # Classificados ordenados por colocação no grupo e depois campanha
             # (estilo Libertadores: 1ºs contra 2ºs, melhor campanha decide em casa;
-            # depois os cartões, como na tabela).
-            ranked = [(row["position"], -row["points"], -row["goal_diff"], -row["goals_for"], -row["won"],
-                       row["discipline"], index, row["entry_id"])
-                      for index, (_, table) in enumerate(tables) for row in table[:qualifiers]]
-            pairs = engine.seeded_pairs([item[-1] for item in sorted(ranked)])
+            # depois os cartões, como na tabela). Com 3 por grupo numa chave de 3/4,
+            # 1ºs x 3ºs e os 2ºs na repescagem, sem cruzar gente do mesmo grupo.
+            ranked = sorted((row["position"], -row["points"], -row["goal_diff"], -row["goals_for"], -row["won"],
+                             row["discipline"], index, row["entry_id"])
+                            for index, (_, table) in enumerate(tables) for row in table[:qualifiers])
+            pairs = bracket([item[-1] for item in ranked], {item[-1]: item[-2] for item in ranked})
         first_round_name = None
     db.execute("UPDATE tournament_stages SET status = 'done' WHERE id = ?", (stage["id"],))
     # Na Liga dos Campeões os primeiros passam direto por mérito (não há repescagem).
