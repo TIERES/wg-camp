@@ -201,7 +201,9 @@ class FriendlyTest(unittest.TestCase):
                                                        "mensagem": "bora"})
         fid = self.db.execute("SELECT id FROM friendly_matches").fetchone()[0]
         self.assertTrue(r.headers["Location"].endswith(f"/torneios/amistosos/{fid}"))
-        self.assertIn("Aceitar amistoso", c1.get(f"/torneios/amistosos/{fid}").data.decode())
+        page = c1.get(f"/torneios/amistosos/{fid}").data.decode()
+        self.assertIn("Aceitar amistoso", page)
+        self.assertIn('<a class="button" href="/torneios/amistosos">Ver todos os meus amistosos</a>', page)
         self.assertIn('title="Amistosos esperando você">1<', c1.get("/torneios/amistosos").data.decode())
         self.assertEqual(self.client(p3).get(f"/torneios/amistosos/{fid}").status_code, 404)  # ainda não confirmado
         c1.post(f"/torneios/amistosos/{fid}/aceitar", data={"csrf_token": CSRF})

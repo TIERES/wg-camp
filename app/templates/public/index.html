@@ -1,8 +1,10 @@
-{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from '_dialog.html' import info_dialog %}{% from '_icons.html' import icon %}
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}
 {% block content %}
   {# Partidas ao vivo agora (app/live.py): aparece só quando há alguma. #}
   <section class="live-home" data-live-section hidden>
-    <div class="live-home-head"><h2>Ao vivo agora</h2><a href="{{ url_for('live.index') }}">Ver todas</a></div>
+    {# Seções da página inicial: o título e, embaixo, o botão padrão para a lista completa (nada de link solto). #}
+    <h2 class="home-section-title">Ao vivo agora</h2>
+    <div class="card-actions section-actions"><a class="button" href="{{ url_for('live.index') }}">Ver todas</a></div>
     {% call carousel('Partidas anteriores', 'Próximas partidas', 'live-cards per-2', live_src=url_for('live.cards_fragment', so_ao_vivo=1)) %}{% endcall %}
   </section>
   <script src="{{ url_for('static', filename='js/live-cards.js', v='20261122a') }}"></script>
@@ -70,45 +72,17 @@
       <a class="button" href="{{ url_for('updates.download', arch='x64') }}">Baixar kailleraclient.dll (x64)</a>
     </section>
   {% endif %}
-  <section class="intro"><h1>Campeonatos e downloads</h1><p>Encontre os arquivos necessários para cada campeonato de Winning Eleven 2002.</p></section>
-  {% if championships %}
-    {# Cards em carrossel, como a lista de campeonatos do portal (tournaments/index.html):
-       a descrição e os links extras ficam no selo (i) de cada card. #}
-    <section class="championship-list" aria-label="Campeonatos">
-    {% call carousel('Campeonatos anteriores', 'Próximos campeonatos', 't-cards per-3 championship-cards', fit=false) %}
-      {% for championship in championships %}
-        {% set file = files_by_championship.get(championship.id, [])|first %}
-        {% set game = championship_games.get(championship.id) %}
-        {% set details_id = 'campeonato-info-%d' % championship.id %}
-        <div class="t-card championship-card">
-          <span class="t-side"><span class="t-side-images">
-            <img class="t-cover" src="{{ game_cover(game.code if game else None, mini=True) }}" alt="{{ game.name if game else '' }}" width="200" height="250" loading="lazy">
-          </span></span>
-          <span class="t-body">
-            <span class="badge championship-league">{{ championship.league_name or 'Campeonato' }}</span>
-            <strong class="t-name">{{ championship.name }}</strong>
-            {% if game %}<span class="muted">{{ game.name }}</span>{% endif %}
-            <span class="t-meta"><span>{{ icon('calendar') }}{% if championship.start_date %}{{ championship.start_date[8:10] }}/{{ championship.start_date[5:7] }}/{{ championship.start_date[0:4] }}{% else %}Início não informado{% endif %}{% if championship.end_date %} – {{ championship.end_date[8:10] }}/{{ championship.end_date[5:7] }}/{{ championship.end_date[0:4] }}{% endif %}</span></span>
-          </span>
-          <div class="t-foot">
-            {% if file %}<a class="button icon-button" href="{{ url_for('public.download', file_id=file.id) }}">{{ icon('download') }}Baixar {{ file.file_type|upper }}</a>{% else %}<small class="muted">Download indisponível</small>{% endif %}
-            <button type="button" class="secondary icon-button" data-dialog="{{ details_id }}" aria-haspopup="dialog">{{ icon('info') }}Detalhes</button>
-          </div>
-        </div>
-      {% endfor %}
-    {% endcall %}
-    </section>
-    {% for championship in championships %}
-      {% set file = files_by_championship.get(championship.id, [])|first %}
-      {% call info_dialog('campeonato-info-%d' % championship.id, championship.name) %}
-        {% if championship.league_name %}<p class="muted">{{ championship.league_name }}</p>{% endif %}
-        {% if championship.description %}<p class="description">{{ championship.description }}</p>{% else %}<p class="muted">Nenhuma descrição informada.</p>{% endif %}
-        {% if file and file.description %}<p class="muted">{{ file.description }}</p>{% endif %}
-        {% if championship.arena17_url or (file and file.archive_url) %}<p class="championship-links">
-          {% if championship.arena17_url %}<a href="{{ championship.arena17_url }}" rel="noopener noreferrer" target="_blank">Ver campeonato no Arena17</a>{% endif %}
-          {% if file and file.archive_url %}<a href="{{ file.archive_url }}" rel="noopener noreferrer" target="_blank">Baixar {{ file.file_type|upper }} pelo archive.org</a>{% endif %}
-        </p>{% endif %}
-      {% endcall %}
-    {% endfor %}
-  {% else %}<section><h2>Nenhum campeonato publicado</h2><p>Em breve, os arquivos dos campeonatos estarão disponíveis aqui.</p></section>{% endif %}
+  {# Campeonatos ativos do portal (tournaments.py: active_tournament_cards): inscrições
+     abertas e em andamento, os abertos a todos e os "Somente amigos" que quem está vendo
+     pode ver, nos mesmos cards do /torneios, sem os filtros. #}
+  <section class="home-tournaments" aria-labelledby="home-tournaments-title">
+    <h1 id="home-tournaments-title" class="home-section-title">Campeonatos</h1>
+    <p class="muted home-section-note">{% if tournaments %}Inscrições abertas e em andamento.{% else %}Nenhum campeonato com inscrições abertas ou em andamento agora.{% endif %}</p>
+    <div class="card-actions section-actions">
+      <a class="button" href="{{ url_for('tournaments.index') }}">Ver todos</a>
+      {% if not tournaments %}{% if session.player_id %}<a class="button secondary" href="{{ url_for('tournaments.new') }}">Criar campeonato</a>
+      {% else %}<a class="button secondary" href="{{ url_for('players.login', next=url_for('tournaments.new')) }}">Entre para criar um campeonato</a>{% endif %}{% endif %}
+    </div>
+    {% if tournaments %}{% include 'tournaments/_cards.html' %}{% endif %}
+  </section>
 {% endblock %}

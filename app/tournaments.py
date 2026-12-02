@@ -563,62 +563,35 @@ def _stage_views(db, tournament, provisional=None):
     return views
 
 
-def _tournament_list(template, player_id=None, **extra):
-    """Cards de torneios com os filtros de status, jogo, nome e organizador.
-    Com `player_id` (Meus campeonatos), só os torneios em que esse jogador está
-    inscrito, que ele criou, que ajuda a editar ou, se forem "Somente para amigos", de um amigo dele;
-    sem escolher o status, só os com inscrições abertas e em andamento.
-    Sem `player_id` (lista pública), os "Somente para amigos" só aparecem para
-    quem pode vê-los (can_view)."""
+# A consulta dos cards de torneio (tournaments/_cards.html) e a ordem deles:
+# inscrições abertas, em andamento, encerrados e cancelados; os mais mexidos antes.
+_CARDS_SQL = ("SELECT t.*, g.name AS game_name, g.code AS game_code, p.username AS organizer_name, "
+              "(SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id) AS entries, "
+              "i.original_filename AS iso_name, i.archive_url AS iso_archive_url, i.local_removed_at AS iso_removed "
+              "FROM tournaments t JOIN game_titles g ON g.id = t.game_title_id JOIN players p ON p.id = t.organizer_id "
+              "LEFT JOIN tournament_isos i ON i.tournament_id = t.id WHERE t.status != 'draft'")
+_CARDS_ORDER = (" ORDER BY CASE t.status WHEN 'registration' THEN 0 WHEN 'running' THEN 1 WHEN 'finished' THEN 2 "
+                "ELSE 3 END, t.updated_at DESC")
+_CARDS_LIMIT = 200
+
+
+def _public_scope():
+    """O filtro SQL (trecho, parâmetros) da lista pública: tudo para a administração;
+    para os outros, os torneios abertos a todos e os "Somente para amigos" que a
+    pessoa pode ver (can_view: quem criou, os inscritos, os ajudantes e os amigos de quem criou)."""
+    if is_admin():
+        return "", []
+    me = session.get("player_id") or 0
+    return (f" AND (t.friends_only = 0 OR t.organizer_id = ? OR {_ENROLLED} OR {_HELPER} OR {_FRIEND_OF_ORGANIZER})",
+            [me] * 5)
+
+
+def _card_context(tournaments):
+    """O contexto dos cards de torneio (tournaments/_cards.html) para a lista `tournaments`."""
     db = get_db()
-    status = request.args.get("status", "")
-    game = request.args.get("jogo", type=int)
-    sql = ("SELECT t.*, g.name AS game_name, g.code AS game_code, p.username AS organizer_name, "
-           "(SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id) AS entries, "
-           "i.original_filename AS iso_name, i.archive_url AS iso_archive_url, i.local_removed_at AS iso_removed "
-           "FROM tournaments t JOIN game_titles g ON g.id = t.game_title_id JOIN players p ON p.id = t.organizer_id "
-           "LEFT JOIN tournament_isos i ON i.tournament_id = t.id WHERE t.status != 'draft'")
-    if player_id:
-        scope = (f" AND (t.organizer_id = ? OR {_ENROLLED} OR {_HELPER} "
-                 f"OR (t.friends_only = 1 AND {_FRIEND_OF_ORGANIZER}))")
-        scope_params = [player_id] * 5
-    elif is_admin():
-        scope, scope_params = "", []
-    else:
-        me = session.get("player_id") or 0
-        scope = f" AND (t.friends_only = 0 OR t.organizer_id = ? OR {_ENROLLED} OR {_HELPER} OR {_FRIEND_OF_ORGANIZER})"
-        scope_params = [me] * 5
-    sql += scope
-    params = list(scope_params)
-    if status in STATUS_LABELS:
-        sql += " AND t.status = ?"
-        params.append(status)
-    elif player_id and status != "todos":
-        # Meus campeonatos: ao abrir, só inscrições abertas e em andamento; "Todos os status" traz tudo.
-        sql += " AND t.status IN ('registration', 'running')"
-    if game:
-        sql += " AND t.game_title_id = ?"
-        params.append(game)
-    sql += (" ORDER BY CASE t.status WHEN 'registration' THEN 0 WHEN 'running' THEN 1 WHEN 'finished' THEN 2 "
-            "ELSE 3 END, t.updated_at DESC")
-    tournaments = db.execute(sql, params).fetchall()
-    # Nome e organizador: trecho do texto, sem diferenciar acentos nem maiúsculas
-    # (o LIKE do SQLite só ignora maiúsculas sem acento), por isso o filtro é aqui.
-    name = request.args.get("nome", "").strip()
-    organizer = request.args.get("organizador", "").strip()
-    suggestions = db.execute(
-        "SELECT DISTINCT t.name, p.id AS player_id, p.username FROM tournaments t JOIN players p ON p.id = t.organizer_id "
-        "WHERE t.status != 'draft'" + scope, scope_params).fetchall()
-    if name or organizer:
-        # Organizador escolhido na lista (nome exato) não traz quem só começa igual (TIERES x TIERES1).
-        exact = any(_plain(r["username"]) == _plain(organizer) for r in suggestions)
-        tournaments = [t for t in tournaments if _plain(name) in _plain(t["name"]) and (
-            _plain(organizer) == _plain(t["organizer_name"]) if exact else _plain(organizer) in _plain(t["organizer_name"]))]
-    tournaments = tournaments[:200]
     # Rodapé do card: "Download ISO" só quando a ISO já pode ser baixada (a mesma regra da página do torneio).
     iso_ready = {t["id"] for t in tournaments if t["iso_name"] and iso.downloadable(
         {"archive_url": t["iso_archive_url"], "local_removed_at": t["iso_removed"]}, current_app)}
-    games = db.execute("SELECT id, name, code FROM game_titles WHERE is_active = 1 ORDER BY year, name").fetchall()
     # Campeonatos que o jogador ajuda a editar: o card leva o botão para os dados e a ISO.
     helping = {row[0] for row in db.execute("SELECT tournament_id FROM tournament_editors WHERE player_id = ?",
                                             (session.get("player_id") or 0,))}
@@ -631,13 +604,66 @@ def _tournament_list(template, player_id=None, **extra):
         if tournament is None or not (is_admin() or me == tournament["organizer_id"] or row["tournament_id"] in helping):
             continue
         pending_changes[row["tournament_id"]] = "confirm" if is_admin() or row["requested_by"] != me else "mine"
-    return render_template(template, tournaments=tournaments, games=games, status=status, helping=helping,
-                           pending_changes=pending_changes,
-                           game=game, name=name, organizer=organizer,
+    return {"tournaments": tournaments, "iso_ready": iso_ready, "helping": helping,
+            "pending_changes": pending_changes, "status_labels": STATUS_LABELS, "format_labels": formats.FORMATS}
+
+
+def active_tournament_cards():
+    """Os campeonatos ativos da página inicial (public.index): os com inscrições
+    abertas e em andamento que a lista pública (/torneios) mostra a quem está
+    vendo, na mesma ordem e sem os filtros - o contexto de tournaments/_cards.html."""
+    scope, params = _public_scope()
+    tournaments = get_db().execute(_CARDS_SQL + scope + " AND t.status IN ('registration', 'running')" + _CARDS_ORDER,
+                                   params).fetchall()
+    return _card_context(tournaments[:_CARDS_LIMIT])
+
+
+def _tournament_list(template, player_id=None, **extra):
+    """Cards de torneios com os filtros de status, jogo, nome e organizador.
+    Com `player_id` (Meus campeonatos), só os torneios em que esse jogador está
+    inscrito, que ele criou, que ajuda a editar ou, se forem "Somente para amigos", de um amigo dele;
+    sem escolher o status, só os com inscrições abertas e em andamento.
+    Sem `player_id` (lista pública), os "Somente para amigos" só aparecem para
+    quem pode vê-los (can_view)."""
+    db = get_db()
+    status = request.args.get("status", "")
+    game = request.args.get("jogo", type=int)
+    if player_id:
+        scope = (f" AND (t.organizer_id = ? OR {_ENROLLED} OR {_HELPER} "
+                 f"OR (t.friends_only = 1 AND {_FRIEND_OF_ORGANIZER}))")
+        scope_params = [player_id] * 5
+    else:
+        scope, scope_params = _public_scope()
+    sql = _CARDS_SQL + scope
+    params = list(scope_params)
+    if status in STATUS_LABELS:
+        sql += " AND t.status = ?"
+        params.append(status)
+    elif player_id and status != "todos":
+        # Meus campeonatos: ao abrir, só inscrições abertas e em andamento; "Todos os status" traz tudo.
+        sql += " AND t.status IN ('registration', 'running')"
+    if game:
+        sql += " AND t.game_title_id = ?"
+        params.append(game)
+    tournaments = db.execute(sql + _CARDS_ORDER, params).fetchall()
+    # Nome e organizador: trecho do texto, sem diferenciar acentos nem maiúsculas
+    # (o LIKE do SQLite só ignora maiúsculas sem acento), por isso o filtro é aqui.
+    name = request.args.get("nome", "").strip()
+    organizer = request.args.get("organizador", "").strip()
+    suggestions = db.execute(
+        "SELECT DISTINCT t.name, p.id AS player_id, p.username FROM tournaments t JOIN players p ON p.id = t.organizer_id "
+        "WHERE t.status != 'draft'" + scope, scope_params).fetchall()
+    if name or organizer:
+        # Organizador escolhido na lista (nome exato) não traz quem só começa igual (TIERES x TIERES1).
+        exact = any(_plain(r["username"]) == _plain(organizer) for r in suggestions)
+        tournaments = [t for t in tournaments if _plain(name) in _plain(t["name"]) and (
+            _plain(organizer) == _plain(t["organizer_name"]) if exact else _plain(organizer) in _plain(t["organizer_name"]))]
+    games = db.execute("SELECT id, name, code FROM game_titles WHERE is_active = 1 ORDER BY year, name").fetchall()
+    return render_template(template, games=games, status=status, game=game, name=name, organizer=organizer,
                            name_options=sorted({r["name"] for r in suggestions}, key=_plain),
                            organizer_options=sorted({r["player_id"]: {"id": r["player_id"], "username": r["username"]}
                                                      for r in suggestions}.values(), key=lambda p: _plain(p["username"])),
-                           status_labels=STATUS_LABELS, format_labels=formats.FORMATS, iso_ready=iso_ready, **extra)
+                           **_card_context(tournaments[:_CARDS_LIMIT]), **extra)
 
 
 @bp.get("/")

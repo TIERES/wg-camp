@@ -445,7 +445,9 @@ class LiveMatchesTest(unittest.TestCase):
         # O placar leva ao Ao vivo filtrado naquela partida.
         self.assertEqual(self.cards(partida=str(live_id)).count('<article class="live-card'), 1)
         self.assertEqual(self.cards(partida="999").count('<article class="live-card'), 0)
-        self.assertIn("Mostrando só a partida", self.app.test_client().get("/ao-vivo?partida=%d" % live_id).get_data(as_text=True))
+        filtered = self.app.test_client().get("/ao-vivo?partida=%d" % live_id).get_data(as_text=True)
+        self.assertIn("Mostrando só a partida", filtered)
+        self.assertIn('<a class="button" href="/ao-vivo">Ver todas</a>', filtered)  # botão, não link solto
         # Sem sinal há mais de 2 minutos: some da tabela (e da conta).
         with self.app.app_context():
             db = get_db()

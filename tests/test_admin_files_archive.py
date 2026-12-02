@@ -80,8 +80,6 @@ class AdminFilesArchiveTest(unittest.TestCase):
 
         page = self.client.get("/admin/championships/1/files")
         self.assertIn(b"https://archive.org/download/one-two-iso/Copa%20Teste.bin", page.data)
-        public = self.client.get("/")
-        self.assertIn(b"pelo archive.org", public.data)
 
     @mock.patch("app.admin.upload_file")
     @mock.patch("app.admin.list_item_files", return_value={"Copa Teste.bin": remote(ISO_MD5)})

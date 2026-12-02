@@ -52,6 +52,50 @@ class TournamentsWebTest(unittest.TestCase):
         self.assertNotIn('<a href="/torneios/">Campeonatos</a>', admin)
         self.assertNotIn('- <a href="/admin/">Administração</a>', admin)
 
+    def test_home_lists_active_tournaments_without_filters(self):
+        with self.app.app_context():
+            db = get_db()
+            game = db.execute("INSERT INTO game_titles (name, created_at, updated_at) VALUES ('WE', ?, ?)",
+                              (now(), now())).lastrowid
+            for slug, status, friends_only in (("aberto", "registration", 0), ("rolando", "running", 0),
+                                               ("fim", "finished", 0), ("cancelado", "cancelled", 0),
+                                               ("rascunho", "draft", 0), ("amigos", "registration", 1)):
+                db.execute("INSERT INTO tournaments (slug, name, game_title_id, organizer_id, format, status, max_players, "
+                           "settings_json, friends_only, created_at, updated_at) VALUES (?, ?, ?, ?, 'league', ?, 4, "
+                           "'{\"legs\": 1}', ?, ?, ?)", (slug, f"Copa {slug}", game, self.players[0], status,
+                                                       friends_only, now(), now()))
+            # Inscrito no "Somente amigos" (direto no banco: o store.enroll exige a amizade).
+            db.execute("INSERT INTO tournament_entries (tournament_id, player_id, team_name, created_at) "
+                       "SELECT id, ?, 'Time', ? FROM tournaments WHERE slug = 'amigos'", (self.players[2], now()))
+            db.commit()
+        anon = self.client().get("/").data.decode()
+        self.assertIn('id="home-tournaments-title" class="home-section-title">Campeonatos<', anon)
+        # "Ver todos" é o botão padrão embaixo do título (nada de link solto no cabeçalho).
+        self.assertIn('<a class="button" href="/torneios/">Ver todos</a>', anon)
+        self.assertIn('<a class="button" href="/ao-vivo">Ver todas</a>', anon)
+        self.assertNotIn("Campeonatos e downloads", anon)
+        self.assertNotIn('id="t-filters"', anon)  # só os cards, sem os filtros do /torneios
+        self.assertNotIn('class="game-filter"', anon)
+        # Ativos (inscrições abertas e em andamento), inscrições abertas primeiro, com o card do /torneios.
+        self.assertLess(anon.index('t-name">Copa aberto<'), anon.index('t-name">Copa rolando<'))
+        self.assertIn('href="/torneios/aberto" aria-label="Copa aberto"', anon)
+        for slug in ("fim", "cancelado", "rascunho", "amigos"):
+            self.assertNotIn(f"Copa {slug}", anon)
+        # "Somente amigos": quem criou e os inscritos veem; outro jogador não.
+        self.assertNotIn("Copa amigos", self.client(self.players[1]).get("/").data.decode())
+        self.assertIn('t-name">Copa amigos<', self.client(self.players[2]).get("/").data.decode())
+        owner = self.client(self.players[0]).get("/").data.decode()
+        self.assertIn('t-name">Copa amigos<', owner)
+        self.assertIn('href="/torneios/amigos/gerenciar"', owner)
+        # Sem campeonato ativo: o aviso, com o convite para criar.
+        with self.app.app_context():
+            get_db().execute("UPDATE tournaments SET status = 'finished'")
+            get_db().commit()
+        empty = self.client(self.players[1]).get("/").data.decode()
+        self.assertIn("Nenhum campeonato com inscrições abertas ou em andamento agora.", empty)
+        self.assertIn('<a class="button secondary" href="/torneios/novo">Criar campeonato</a>', empty)
+        self.assertIn("Entre para criar um campeonato", self.client().get("/").data.decode())
+
     def test_free_mode_enroll_finds_existing_team(self):
         with self.app.app_context():
             db = get_db()
