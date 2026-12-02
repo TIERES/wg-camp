@@ -25,8 +25,8 @@
   {% endif %}
   {% if evolution %}
   {# O Histórico é o gráfico da evolução do aproveitamento, com os filtros acima
-     (tournaments._evolution): cada bolinha abre a partida; em páginas de 50
-     partidas com setas (_evolution_pages). Sem login: as últimas
+     (tournaments._evolution): cada bolinha abre a partida; em páginas de 50, 30
+     ou 20 partidas conforme a tela, com setas (_evolution_pages). Sem login: as últimas
      HISTORY_PUBLIC_LIMIT, sem filtros. #}
   {% if evolution|length > 1 %}{{ evolution_chart(evolution, evolution_total, evolution_pages) }}
   {% else %}<p class="muted">O gráfico aparece a partir da segunda partida{% if history_filtered %} com esses filtros{% endif %}.</p>{% endif %}

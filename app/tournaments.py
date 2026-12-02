@@ -3388,7 +3388,7 @@ def _history_context(db, player_id, game=None):
     """O Histórico de partidas (tournaments/_history.html - a página do jogador
     e Meus jogos): os jogos dos três cards juntos (stats.all_history), os
     filtros da URL (adversário, datas, campeonato) e o gráfico da evolução com
-    os jogos filtrados, em páginas de EVOLUTION_PAGE (_evolution_pages). Sem login:
+    os jogos filtrados, em páginas de 50, 30 ou 20 conforme a tela (EVOLUTION_PAGE_SIZES). Sem login:
     só as últimas HISTORY_PUBLIC_LIMIT partidas, sem filtros. "everything" = todos
     os jogos, do mais recente."""
     everything = stats.all_history(db, player_id, game)
@@ -3401,7 +3401,8 @@ def _history_context(db, player_id, game=None):
     evolution, evolution_total = _evolution(filtered, player_id, None if logged else HISTORY_PUBLIC_LIMIT)
     return {"everything": everything, "has_history": bool(everything), "logged": logged,
             "evolution": evolution, "evolution_total": evolution_total,
-            "evolution_pages": _evolution_pages(len(evolution)),
+            "evolution_pages": [(screen, size, _evolution_pages(len(evolution), size))
+                                for screen, size in EVOLUTION_PAGE_SIZES],
             "history_filters": filters, "history_filtered": any(filters.values()),
             "history_args": {arg: filters[key] for arg, key in HISTORY_FILTERS.items() if filters[key]},
             "opponent_options": [{"id": o["player_id"], "username": o["username"]} for o in faced],
@@ -3412,19 +3413,20 @@ def _history_context(db, player_id, game=None):
 
 # Últimos resultados (V/E/D clicáveis) do popup do jogador e da página dele.
 PLAYER_CARD_RESULTS = 10
-# Partidas por página no gráfico de evolução do Histórico: abre nas últimas e as
-# setas (carrossel) vão para as anteriores, até a primeira (o aproveitamento é
+# Partidas por página no gráfico de evolução do Histórico, conforme a largura da
+# tela (as classes evo-size-<tela> do site.css: wide a partir de 860 px, mid de 600
+# a 859 px, narrow abaixo de 600 - os mesmos cortes dos cards). Abre nas últimas e
+# as setas (carrossel) vão para as anteriores, até a primeira (o aproveitamento é
 # sempre o acumulado desde a primeira partida).
-EVOLUTION_PAGE = 50
+EVOLUTION_PAGE_SIZES = (("wide", 50), ("mid", 30), ("narrow", 20))
 
 
-def _evolution_pages(count, size=None):
+def _evolution_pages(count, size):
     """As páginas do gráfico de evolução: [início, fim) nos `count` pontos, da mais
     antiga à mais recente. A última tem as `size` partidas mais recentes e cada
     uma antes dela, as `size` anteriores; a mais antiga começa na 1ª partida e,
     quando sobram menos de `size`, completa com as seguintes (como a última tela
     do carrossel) - toda página tem `size` partidas (ou todas, se forem menos)."""
-    size = size or EVOLUTION_PAGE
     pages, end = [], count
     while end > 0:
         start = max(0, end - size)

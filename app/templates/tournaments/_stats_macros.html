@@ -142,28 +142,32 @@
    por jogo (V/E/D), a linha do aproveitamento acumulado e, ao passar o mouse
    (ou tocar), o balão com o jogo - placar, adversário, de onde é, data e XP.
    Clicar na bolinha abre a partida (no toque: o 1º mostra o balão, o 2º abre).
-   Em páginas de EVOLUTION_PAGE partidas (tournaments._evolution_pages, da mais
-   antiga à mais recente) num carrossel sem contador: abre na mais recente e as
-   setas vão para as anteriores e voltam. data-i = o índice do jogo em `evolution`. #}
+   Em páginas (tournaments._evolution_pages, da mais antiga à mais recente) num
+   carrossel sem contador: abre na mais recente e as setas vão para as anteriores
+   e voltam. `pages` = [(tela, partidas por página, páginas)] (EVOLUTION_PAGE_SIZES):
+   um carrossel por tela (50, 30 ou 20 por página) e o CSS (.evo-size-<tela>) mostra
+   só o da largura da vez. data-i = o índice do jogo em `evolution`. #}
 {% macro evolution_chart(evolution, total, pages) -%}
 {% set W, H, L, R, T, B = 640, 220, 40, 12, 12, 28 %}
 {% set pw, ph = W - L - R, H - T - B %}
 {% set colors = {'V': '#34d399', 'E': '#9ca3af', 'D': '#f87171', 'WV': '#34d399', 'WD': '#f87171'} %}
 <div class="evo-history" id="evo-history">
+  {% for screen, size, screen_pages in pages %}
+  <div class="evo-size-{{ screen }}">
   {% call carousel('Partidas anteriores', 'Partidas seguintes', 'evo-pages', fit=false, cls='evo-carousel', count=false, start='end') %}
-  {% for first, last in pages %}{% set part = evolution[first:last] %}{% set step = pw / (part|length - 1) %}
+  {% for first, last in screen_pages %}{% set part = evolution[first:last] %}{% set step = pw / (part|length - 1) %}
   <div class="evo-chart">
     <svg viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Aproveitamento acumulado do {{ part[0].n }}º ao {{ part[-1].n }}º jogo, terminando em {{ part[-1].efficiency }}%">
       {% for v in (0, 25, 50, 75, 100) %}{% set y = T + (100 - v) / 100 * ph %}
       <line class="evo-grid" x1="{{ L }}" x2="{{ W - R }}" y1="{{ y }}" y2="{{ y }}"></line>
       <text class="evo-axis" x="{{ L - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
       {% endfor %}
-      <polyline class="evo-line" points="{% for p in part %}{{ L + loop.index0 * step }},{{ T + (100 - p.efficiency) / 100 * ph }} {% endfor %}"></polyline>
+      <polyline class="evo-line" points="{% for p in part %}{{ (L + loop.index0 * step)|round(1) }},{{ (T + (100 - p.efficiency) / 100 * ph)|round(1) }} {% endfor %}"></polyline>
       <line class="evo-cross" x1="0" x2="0" y1="{{ T }}" y2="{{ T + ph }}" visibility="hidden"></line>
       {% for p in part %}{% set x = L + loop.index0 * step %}
       <g class="evo-pt" data-i="{{ first + loop.index0 }}">
-        <rect class="evo-hit" x="{{ x - step / 2 }}" y="{{ T }}" width="{{ step }}" height="{{ ph }}"></rect>
-        <circle cx="{{ x }}" cy="{{ T + (100 - p.efficiency) / 100 * ph }}" r="{{ 4 if part|length <= 40 else 3 }}" fill="{{ colors[p.outcome] }}"></circle>
+        <rect class="evo-hit" x="{{ (x - step / 2)|round(1) }}" y="{{ T }}" width="{{ step|round(1) }}" height="{{ ph }}"></rect>
+        <circle cx="{{ x|round(1) }}" cy="{{ (T + (100 - p.efficiency) / 100 * ph)|round(1) }}" r="{{ 4 if part|length <= 30 else 3 }}" fill="{{ colors[p.outcome] }}"></circle>
       </g>
       {% endfor %}
       <text class="evo-axis" x="{{ L }}" y="{{ H - 8 }}">{{ part[0].n }}º jogo</text>
@@ -172,12 +176,13 @@
   </div>
   {% endfor %}
   {% endcall %}
+  </div>
+  {% endfor %}
   {# O balão fica fora da faixa do carrossel (que corta o que passa da página). #}
   <div class="evo-tip evo-tip-arrow" id="evo-tip" hidden></div>
 </div>
 <script src="{{ url_for('static', filename='js/chart-tip.js', v='20261113a') }}"></script>
-{% set per = pages[-1][1] - pages[-1][0] %}
-<p class="muted">Aproveitamento acumulado (pontos ganhos ÷ pontos disputados) depois de cada partida. Bolinhas: <span class="recent"><span class="f-V">V</span><span class="f-E">E</span><span class="f-D">D</span></span>{% if total > evolution|length %} · últimas {{ evolution|length }} de {{ total }} partidas{% elif pages|length > 1 %} · {{ total }} partidas, {{ per }} por vez: use as setas para ver as anteriores{% endif %}.</p>
+<p class="muted">Aproveitamento acumulado (pontos ganhos ÷ pontos disputados) depois de cada partida. Bolinhas: <span class="recent"><span class="f-V">V</span><span class="f-E">E</span><span class="f-D">D</span></span>{% if total > evolution|length %} · últimas {{ evolution|length }} de {{ total }} partidas{% else %}{% for screen, size, screen_pages in pages if screen_pages|length > 1 %}<span class="evo-size-{{ screen }}"> · {{ total }} partidas, {{ size }} por vez: use as setas para ver as anteriores</span>{% endfor %}{% endif %}.</p>
 <script>
 (function () {
   var data = {{ evolution|tojson }};
@@ -211,8 +216,9 @@
   });
   box.addEventListener('mouseleave', hide);
   // Trocou de página (setas ou arrastando): o balão da página anterior some.
-  var track = box.querySelector('[data-carousel-track]');
-  if (track) track.addEventListener('scroll', function () { if (shown) hide(); }, { passive: true });
+  box.querySelectorAll('[data-carousel-track]').forEach(function (track) {
+    track.addEventListener('scroll', function () { if (shown) hide(); }, { passive: true });
+  });
 })();
 </script>
 {%- endmacro %}

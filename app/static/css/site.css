@@ -479,6 +479,11 @@ header nav { align-items:center }
    O balão fica no .evo-history, fora da faixa que corta o que passa da página; as setas entre
    as linhas de 50% e 25% (no meio, cobririam o rótulo dos 50%). */
 .evo-history { position:relative } .evo-carousel .carousel-arrow { top:57% }
+/* Partidas por página conforme a tela (tournaments.EVOLUTION_PAGE_SIZES): 20 abaixo de 600 px,
+   30 de 600 a 859 px e 50 a partir de 860 px - um carrossel (div) e a nota (span) por tela. */
+div.evo-size-mid, div.evo-size-wide, span.evo-size-mid, span.evo-size-wide { display:none }
+@media (min-width:600px) { div.evo-size-narrow, span.evo-size-narrow { display:none } div.evo-size-mid { display:block } span.evo-size-mid { display:inline } }
+@media (min-width:860px) { div.evo-size-mid, span.evo-size-mid { display:none } div.evo-size-wide { display:block } span.evo-size-wide { display:inline } }
 .evo-grid { stroke:#374151; stroke-width:1 } .evo-axis { fill:#9ca3af; font-size:11px }
 .evo-line { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round }
 .evo-cross { stroke:#6b7280; stroke-width:1; stroke-dasharray:3 3 }
