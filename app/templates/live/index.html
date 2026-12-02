@@ -10,7 +10,8 @@
 </div>
 <p class="muted">As partidas jogadas no RetroArch TIERES, com o placar extraído direto do jogo, ficam armazenadas aqui. As partidas com status "Ao vivo" estão sendo transmitidas em tempo real e exibem as informações de Tempo de jogo, Gols, Assistências e Cartões. Ao final, é exibido todo o histórico de Chutes ao gol, Faltas, Cartões, Impedimentos e Escanteios. Caso esteja procurando uma partida, pode utilizar o filtro abaixo.</p>
 {% set filtered = filters.player or filters.player2 or filters.tournament_id or filters.kind or filters.tournament_query or filters.date_from or filters.date_to or filters.match_id or filters.iso_query or filters.interrupted %}
-{% if filters.match_id %}<p class="muted">Mostrando só a partida escolhida na tabela do campeonato. <a href="{{ url_for('live.index') }}">Ver todas</a></p>{% endif %}
+{% if filters.match_id %}<p class="muted">Mostrando só a partida escolhida na tabela do campeonato.</p>
+<div class="card-actions section-actions"><a class="button" href="{{ url_for('live.index') }}">Ver todas</a></div>{% endif %}
 <section data-live-section>
   {% call carousel('Partidas anteriores', 'Próximas partidas', 'live-cards per-2', live_src=cards_url, total=total) %}{% include 'live/_cards.html' %}{% endcall %}
   <p class="muted" data-live-empty {% if cards %}hidden{% endif %}>Nenhuma partida{% if filtered %} com esses filtros{% else %} ainda{% endif %}.</p>

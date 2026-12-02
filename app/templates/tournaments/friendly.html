@@ -1,6 +1,6 @@
 {% extends 'base.html' %}{% from 'tournaments/_friendly.html' import friendly_card %}{% from 'tournaments/_team_picker.html' import team_create_dialog %}{% block title %}Amistoso {{ f.home_name }} x {{ f.away_name }} · WE Camp{% endblock %}{% block content %}
 <h1>Amistoso</h1>
-{{ friendly_card(f, labels, needs_me, '', card_games) }}{% if session.player_id in (f.home_id, f.away_id) %}<p><a href="{{ url_for('tournaments.friendlies') }}">Ver todos os meus amistosos</a></p>{% endif %}
+{{ friendly_card(f, labels, needs_me, '', card_games) }}{% if session.player_id in (f.home_id, f.away_id) %}<div class="card-actions section-actions"><a class="button" href="{{ url_for('tournaments.friendlies') }}">Ver todos os meus amistosos</a></div>{% endif %}
 {# O aceite com o time (convite para mim, Rank E): a janela "Cadastrar meu time" e o recorte do escudo. #}
 {% if f.status == 'invited' and f.away_id == session.player_id and friendly_team_options() %}{{ team_create_dialog() }}
 <script src="{{ url_for('static', filename='js/image-resize.js', v='20261129a') }}" defer></script>{% endif %}
