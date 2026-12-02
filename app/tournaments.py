@@ -3388,8 +3388,9 @@ def _history_context(db, player_id, game=None):
     """O Histórico de partidas (tournaments/_history.html - a página do jogador
     e Meus jogos): os jogos dos três cards juntos (stats.all_history), os
     filtros da URL (adversário, datas, campeonato) e o gráfico da evolução com
-    os jogos filtrados. Sem login: só as últimas HISTORY_PUBLIC_LIMIT partidas,
-    sem filtros. "everything" = todos os jogos, do mais recente."""
+    os jogos filtrados, em páginas de EVOLUTION_PAGE (_evolution_pages). Sem login:
+    só as últimas HISTORY_PUBLIC_LIMIT partidas, sem filtros. "everything" = todos
+    os jogos, do mais recente."""
     everything = stats.all_history(db, player_id, game)
     logged = bool(session.get("player_id")) or is_admin()
     filters = _history_filters() if logged else dict.fromkeys(HISTORY_FILTERS.values(), "")
@@ -3397,9 +3398,10 @@ def _history_context(db, player_id, game=None):
                     for row in everything}.values(), key=lambda o: _plain(o["username"]))
     exact = any(_plain(o["username"]) == _plain(filters["opponent"]) for o in faced)
     filtered = [row for row in everything if _history_matches(row, filters, exact)]
-    evolution, evolution_total = _evolution(filtered, player_id, EVOLUTION_POINTS if logged else HISTORY_PUBLIC_LIMIT)
+    evolution, evolution_total = _evolution(filtered, player_id, None if logged else HISTORY_PUBLIC_LIMIT)
     return {"everything": everything, "has_history": bool(everything), "logged": logged,
             "evolution": evolution, "evolution_total": evolution_total,
+            "evolution_pages": _evolution_pages(len(evolution)),
             "history_filters": filters, "history_filtered": any(filters.values()),
             "history_args": {arg: filters[key] for arg, key in HISTORY_FILTERS.items() if filters[key]},
             "opponent_options": [{"id": o["player_id"], "username": o["username"]} for o in faced],
@@ -3410,17 +3412,33 @@ def _history_context(db, player_id, game=None):
 
 # Últimos resultados (V/E/D clicáveis) do popup do jogador e da página dele.
 PLAYER_CARD_RESULTS = 10
-# Pontos no gráfico de evolução do Histórico: as últimas partidas (o
-# aproveitamento é o acumulado desde a primeira, mesmo fora do gráfico).
-EVOLUTION_POINTS = 100
+# Partidas por página no gráfico de evolução do Histórico: abre nas últimas e as
+# setas (carrossel) vão para as anteriores, até a primeira (o aproveitamento é
+# sempre o acumulado desde a primeira partida).
+EVOLUTION_PAGE = 50
 
 
-def _evolution(rows, player_id, limit=EVOLUTION_POINTS):
+def _evolution_pages(count, size=None):
+    """As páginas do gráfico de evolução: [início, fim) nos `count` pontos, da mais
+    antiga à mais recente. A última tem as `size` partidas mais recentes e cada
+    uma antes dela, as `size` anteriores; a mais antiga começa na 1ª partida e,
+    quando sobram menos de `size`, completa com as seguintes (como a última tela
+    do carrossel) - toda página tem `size` partidas (ou todas, se forem menos)."""
+    size = size or EVOLUTION_PAGE
+    pages, end = [], count
+    while end > 0:
+        start = max(0, end - size)
+        pages.append((start, min(count, size) if start == 0 else end))
+        end = start
+    return pages[::-1]
+
+
+def _evolution(rows, player_id, limit=None):
     """O gráfico de evolução do aproveitamento do Histórico de partidas, com os
     filtros da página: os jogos filtrados que contam (sem as partidas livres
-    interrompidas ainda sem placar final), do mais antigo ao mais recente, os
-    últimos `limit` - cada ponto com a data, de onde é o jogo, o XP que ele
-    deu (rankeados) e o link da partida. Devolve (pontos, quantos jogos no total)."""
+    interrompidas ainda sem placar final), do mais antigo ao mais recente (os
+    últimos `limit`, ou todos) - cada ponto com a data, de onde é o jogo, o XP que
+    ele deu (rankeados) e o link da partida. Devolve (pontos, quantos jogos no total)."""
     points = stats.evolution([row for row in rows if not row["pending"]])
     origin = {stats.row_key(row): row for row in rows}
     for point in points:
@@ -3432,7 +3450,7 @@ def _evolution(rows, player_id, limit=EVOLUTION_POINTS):
         delta = xp.match_deltas(row["match_key"]).get(player_id) if row["scope"] == "ranked" else None
         point["xp"] = "%+d XP" % delta if delta is not None else ""
         point["url"] = history_url(row)
-    return points[-limit:], len(points)
+    return (points[-limit:] if limit else points), len(points)
 
 
 @bp.get("/jogadores/<nome>/resumo")

@@ -444,9 +444,9 @@ class TrophyGalleryTest(unittest.TestCase):
         self.assertNotIn("Confronto", top)
 
     def test_player_history_chart_and_top_ten_opponents(self):
-        """Histórico (o gráfico): todos os jogos (até tournaments.EVOLUTION_POINTS);
-        sem login, só as últimas HISTORY_PUBLIC_LIMIT. Adversários mais
-        enfrentados: sempre os 10 primeiros."""
+        """Histórico (o gráfico): todos os jogos, em páginas de
+        tournaments.EVOLUTION_PAGE com setas; sem login, só as últimas
+        HISTORY_PUBLIC_LIMIT. Adversários mais enfrentados: sempre os 10 primeiros."""
         p0 = self.players[0]
         others = self.players[1:] + [add_player(self.db, f"x{i:02d}") for i in range(18)]
         tid = self.league([p0] + others)
@@ -464,14 +464,23 @@ class TrophyGalleryTest(unittest.TestCase):
         self.assertIn(">21º jogo</text>", history)
         self.assertNotIn("Ver em tabela", history)
         self.assertNotIn("per-page-form", history)
+        self.assertNotIn("por vez", history)  # até 50 partidas: uma página só
         self.assertIn('"xp": "+20 XP"', history)  # o XP de cada jogo no balão
         top = page[page.index("Adversários mais enfrentados"):page.index('id="historico"')]
         self.assertEqual(top.count("<tr><td class=\"name-col\">"), 10)
-        with mock.patch("app.tournaments.EVOLUTION_POINTS", 5):
+        # Páginas de 5: 17-21 (abre nela), 12-16, 7-11, 2-6 e a mais antiga 1-5 (completa
+        # com as seguintes, como a última tela do carrossel), sem contador de página.
+        with mock.patch("app.tournaments.EVOLUTION_PAGE", 5):
             history = client.get("/torneios/jogadores/p0").get_data(as_text=True).split('id="historico"')[1]
-        self.assertEqual(history.count(points), 5)
-        self.assertIn(">17º jogo</text>", history)  # o aproveitamento continua o acumulado desde o 1º
-        self.assertIn("últimas 5 de 21 partidas", history)
+        self.assertEqual(history.count('<div class="evo-chart">'), 5)
+        self.assertEqual(history.count(points), 25)
+        for first, last in ((1, 5), (2, 6), (7, 11), (12, 16), (17, 21)):
+            self.assertIn(f'aria-label="Aproveitamento acumulado do {first}º ao {last}º jogo', history)
+        self.assertLess(history.index("do 1º ao 5º jogo"), history.index("do 17º ao 21º jogo"))
+        self.assertIn('data-carousel-start="end"', history)  # abre na página mais recente
+        self.assertNotIn("data-carousel-count", history)
+        self.assertIn('data-i="20"', history)  # o índice do jogo em todos os pontos (o balão)
+        self.assertIn("21 partidas, 5 por vez: use as setas para ver as anteriores", history)
 
         # Sem login: só as 10 últimas partidas, sem filtros (os parâmetros são ignorados).
         page = self.app.test_client().get("/torneios/jogadores/p0?adversario=x01").get_data(as_text=True)

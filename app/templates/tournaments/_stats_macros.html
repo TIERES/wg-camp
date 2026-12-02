@@ -141,40 +141,57 @@
 {# Gráfico da evolução do aproveitamento (tournaments._evolution): uma bolinha
    por jogo (V/E/D), a linha do aproveitamento acumulado e, ao passar o mouse
    (ou tocar), o balão com o jogo - placar, adversário, de onde é, data e XP.
-   Clicar na bolinha abre a partida (no toque: o 1º mostra o balão, o 2º abre). #}
-{% macro evolution_chart(evolution, total) -%}
+   Clicar na bolinha abre a partida (no toque: o 1º mostra o balão, o 2º abre).
+   Em páginas de EVOLUTION_PAGE partidas (tournaments._evolution_pages, da mais
+   antiga à mais recente) num carrossel sem contador: abre na mais recente e as
+   setas vão para as anteriores e voltam. data-i = o índice do jogo em `evolution`. #}
+{% macro evolution_chart(evolution, total, pages) -%}
 {% set W, H, L, R, T, B = 640, 220, 40, 12, 12, 28 %}
 {% set pw, ph = W - L - R, H - T - B %}
-{% set step = pw / (evolution|length - 1) %}
 {% set colors = {'V': '#34d399', 'E': '#9ca3af', 'D': '#f87171', 'WV': '#34d399', 'WD': '#f87171'} %}
-<div class="evo-chart" id="evo-chart">
-  <svg viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Aproveitamento acumulado ao longo de {{ evolution|length }} partidas, terminando em {{ evolution[-1].efficiency }}%">
-    {% for v in (0, 25, 50, 75, 100) %}{% set y = T + (100 - v) / 100 * ph %}
-    <line class="evo-grid" x1="{{ L }}" x2="{{ W - R }}" y1="{{ y }}" y2="{{ y }}"></line>
-    <text class="evo-axis" x="{{ L - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
-    {% endfor %}
-    <polyline class="evo-line" points="{% for p in evolution %}{{ L + loop.index0 * step }},{{ T + (100 - p.efficiency) / 100 * ph }} {% endfor %}"></polyline>
-    <line class="evo-cross" id="evo-cross" x1="0" x2="0" y1="{{ T }}" y2="{{ T + ph }}" visibility="hidden"></line>
-    {% for p in evolution %}{% set x = L + loop.index0 * step %}
-    <g class="evo-pt" data-i="{{ loop.index0 }}">
-      <rect class="evo-hit" x="{{ x - step / 2 }}" y="{{ T }}" width="{{ step }}" height="{{ ph }}"></rect>
-      <circle cx="{{ x }}" cy="{{ T + (100 - p.efficiency) / 100 * ph }}" r="{{ 4 if evolution|length <= 40 else 3 }}" fill="{{ colors[p.outcome] }}"></circle>
-    </g>
-    {% endfor %}
-    <text class="evo-axis" x="{{ L }}" y="{{ H - 8 }}">{{ evolution[0].n }}º jogo</text>
-    <text class="evo-axis" x="{{ W - R }}" y="{{ H - 8 }}" text-anchor="end">{{ evolution[-1].n }}º jogo</text>
-  </svg>
+<div class="evo-history" id="evo-history">
+  {% call carousel('Partidas anteriores', 'Partidas seguintes', 'evo-pages', fit=false, cls='evo-carousel', count=false, start='end') %}
+  {% for first, last in pages %}{% set part = evolution[first:last] %}{% set step = pw / (part|length - 1) %}
+  <div class="evo-chart">
+    <svg viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Aproveitamento acumulado do {{ part[0].n }}º ao {{ part[-1].n }}º jogo, terminando em {{ part[-1].efficiency }}%">
+      {% for v in (0, 25, 50, 75, 100) %}{% set y = T + (100 - v) / 100 * ph %}
+      <line class="evo-grid" x1="{{ L }}" x2="{{ W - R }}" y1="{{ y }}" y2="{{ y }}"></line>
+      <text class="evo-axis" x="{{ L - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
+      {% endfor %}
+      <polyline class="evo-line" points="{% for p in part %}{{ L + loop.index0 * step }},{{ T + (100 - p.efficiency) / 100 * ph }} {% endfor %}"></polyline>
+      <line class="evo-cross" x1="0" x2="0" y1="{{ T }}" y2="{{ T + ph }}" visibility="hidden"></line>
+      {% for p in part %}{% set x = L + loop.index0 * step %}
+      <g class="evo-pt" data-i="{{ first + loop.index0 }}">
+        <rect class="evo-hit" x="{{ x - step / 2 }}" y="{{ T }}" width="{{ step }}" height="{{ ph }}"></rect>
+        <circle cx="{{ x }}" cy="{{ T + (100 - p.efficiency) / 100 * ph }}" r="{{ 4 if part|length <= 40 else 3 }}" fill="{{ colors[p.outcome] }}"></circle>
+      </g>
+      {% endfor %}
+      <text class="evo-axis" x="{{ L }}" y="{{ H - 8 }}">{{ part[0].n }}º jogo</text>
+      <text class="evo-axis" x="{{ W - R }}" y="{{ H - 8 }}" text-anchor="end">{{ part[-1].n }}º jogo</text>
+    </svg>
+  </div>
+  {% endfor %}
+  {% endcall %}
+  {# O balão fica fora da faixa do carrossel (que corta o que passa da página). #}
   <div class="evo-tip evo-tip-arrow" id="evo-tip" hidden></div>
 </div>
 <script src="{{ url_for('static', filename='js/chart-tip.js', v='20261113a') }}"></script>
-<p class="muted">Aproveitamento acumulado (pontos ganhos ÷ pontos disputados) depois de cada partida. Bolinhas: <span class="recent"><span class="f-V">V</span><span class="f-E">E</span><span class="f-D">D</span></span>{% if total > evolution|length %} · últimas {{ evolution|length }} de {{ total }} partidas{% endif %}.</p>
+{% set per = pages[-1][1] - pages[-1][0] %}
+<p class="muted">Aproveitamento acumulado (pontos ganhos ÷ pontos disputados) depois de cada partida. Bolinhas: <span class="recent"><span class="f-V">V</span><span class="f-E">E</span><span class="f-D">D</span></span>{% if total > evolution|length %} · últimas {{ evolution|length }} de {{ total }} partidas{% elif pages|length > 1 %} · {{ total }} partidas, {{ per }} por vez: use as setas para ver as anteriores{% endif %}.</p>
 <script>
 (function () {
   var data = {{ evolution|tojson }};
-  var box = document.getElementById('evo-chart'), tip = document.getElementById('evo-tip'), cross = document.getElementById('evo-cross');
+  var box = document.getElementById('evo-history'), tip = document.getElementById('evo-tip');
   var names = { V: 'Vitória', E: 'Empate', D: 'Derrota', WV: 'Vitória por WO', WD: 'Derrota por WO' };
+  var shown = null, cross = null;
+  function hide() {
+    tip.hidden = true; shown = null;
+    if (cross) cross.setAttribute('visibility', 'hidden');
+  }
   function show(g) {
     var p = data[+g.dataset.i], c = g.querySelector('circle');
+    if (cross) cross.setAttribute('visibility', 'hidden');
+    cross = g.closest('svg').querySelector('.evo-cross');  // a linha-guia da página da bolinha
     cross.setAttribute('x1', c.getAttribute('cx')); cross.setAttribute('x2', c.getAttribute('cx'));
     cross.setAttribute('visibility', 'visible');
     tip.innerHTML = '';
@@ -184,8 +201,6 @@
     tip.hidden = false;
     window.placeChartTip(box, tip, c);  // seta na bolinha, em cima ou embaixo (static/js/chart-tip.js)
   }
-  var shown = null;
-  function hide() { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); shown = null; }
   box.querySelectorAll('.evo-pt').forEach(function (g) {
     g.addEventListener('mouseenter', function () { show(g); shown = g; });
     g.addEventListener('click', function () {
@@ -195,6 +210,9 @@
     });
   });
   box.addEventListener('mouseleave', hide);
+  // Trocou de página (setas ou arrastando): o balão da página anterior some.
+  var track = box.querySelector('[data-carousel-track]');
+  if (track) track.addEventListener('scroll', function () { if (shown) hide(); }, { passive: true });
 })();
 </script>
 {%- endmacro %}

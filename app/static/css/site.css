@@ -475,6 +475,10 @@ header nav { align-items:center }
 /* Status: gráfico da evolução do aproveitamento. */
 .evo-chart { position:relative; background:var(--card); border:1px solid #374151; border-radius:8px; padding:.5rem }
 .evo-chart svg { display:block; width:100%; height:auto }
+/* Histórico: o gráfico em páginas de 50 partidas (carrossel sem contador, abre na mais recente).
+   O balão fica no .evo-history, fora da faixa que corta o que passa da página; as setas entre
+   as linhas de 50% e 25% (no meio, cobririam o rótulo dos 50%). */
+.evo-history { position:relative } .evo-carousel .carousel-arrow { top:57% }
 .evo-grid { stroke:#374151; stroke-width:1 } .evo-axis { fill:#9ca3af; font-size:11px }
 .evo-line { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round }
 .evo-cross { stroke:#6b7280; stroke-width:1; stroke-dasharray:3 3 }
