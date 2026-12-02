@@ -30,18 +30,15 @@ class SmokeTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_public_page_lists_published_championships(self):
+    def test_public_page_no_longer_lists_admin_championships(self):
+        # Desde 2026-12-02 a página inicial mostra os campeonatos ativos do portal
+        # (/torneios); o cadastro de campeonatos da administração saiu dela.
         response = self.app.test_client().get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Copa", response.data)
-        self.assertIn(b"Liga Arena17", response.data)
-        # Cards em carrossel; a descrição fica na janela do botão Detalhes.
-        self.assertIn(b'championship-cards" data-carousel-track', response.data)
-        self.assertIn(b'class="t-card championship-card"', response.data)
-        self.assertIn(b'data-dialog="campeonato-info-1"', response.data)
-        self.assertIn(b'id="campeonato-info-1"', response.data)
-        self.assertIn(b'/static/images/games/we2002.svg', response.data)
-        self.assertNotIn(b'<table class="championship-table">', response.data)
+        self.assertNotIn(b"Liga Arena17", response.data)
+        self.assertNotIn(b"championship-card", response.data)
+        self.assertNotIn(b'data-dialog="campeonato-info-1"', response.data)
+        self.assertIn(b'id="home-tournaments-title"', response.data)
 
     def test_arena17_info_parser_extracts_settings_and_details(self):
         parser = Arena17InfoParser()
