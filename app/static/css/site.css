@@ -747,9 +747,10 @@ button.small,.button.small { padding:.4rem .7rem; font-size:.78rem }
 .player-card-friend { margin:.75rem 0 1rem } .player-card-friend form { margin:0 }
 /* Partidas ao vivo (app/live.py, templates/live/): card no estilo do placar do Google. */
 .live-cards { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem } @media(min-width:860px){ .live-cards { grid-template-columns:repeat(2,minmax(0,1fr)) } }
-.live-home { margin:0 0 1.5rem } .live-home-head { display:flex; align-items:baseline; justify-content:space-between; gap:1rem } .live-home-head h2 { margin:.25rem 0 .75rem }
-/* Página inicial: campeonatos ativos do portal (os cards do /torneios). */
-.home-tournaments { margin:1.5rem 0 } .home-tournaments .live-home-head h1 { margin:.25rem 0 .25rem } .home-tournaments > p.muted { margin:0 0 .75rem }
+.live-home { margin:0 0 1.5rem }
+/* Página inicial: campeonatos ativos do portal (os cards do /torneios). Seções da home:
+   o título e, embaixo, o botão padrão para a lista completa. */
+.home-tournaments { margin:1.5rem 0 } .home-section-title { margin:.25rem 0 .25rem } .home-section-note { margin:0 0 .5rem } .home-section-actions { margin:.5rem 0 .75rem }
 .live-card { background:var(--card); border:1px solid #374151; border-radius:10px; padding:1rem 1.1rem; display:grid; grid-template-columns:minmax(0,1fr); gap:.85rem; min-width:0 }
 .live-card-head { display:flex; align-items:center; gap:.65rem; font-size:.875rem; color:#9ca3af }
 .live-logos { display:flex; gap:.4rem; align-items:center } .live-logos:empty { display:none } .live-game { width:34px; height:42px; object-fit:cover; border-radius:3px } .live-tournament { height:42px; max-width:64px; object-fit:contain; border-radius:4px; display:block }

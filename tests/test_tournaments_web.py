@@ -69,8 +69,10 @@ class TournamentsWebTest(unittest.TestCase):
                        "SELECT id, ?, 'Time', ? FROM tournaments WHERE slug = 'amigos'", (self.players[2], now()))
             db.commit()
         anon = self.client().get("/").data.decode()
-        self.assertIn('id="home-tournaments-title">Campeonatos<', anon)
-        self.assertIn('href="/torneios/">Ver todos<', anon)
+        self.assertIn('id="home-tournaments-title" class="home-section-title">Campeonatos<', anon)
+        # "Ver todos" é o botão padrão embaixo do título (nada de link solto no cabeçalho).
+        self.assertIn('<a class="button" href="/torneios/">Ver todos</a>', anon)
+        self.assertIn('<a class="button" href="/ao-vivo">Ver todas</a>', anon)
         self.assertNotIn("Campeonatos e downloads", anon)
         self.assertNotIn('id="t-filters"', anon)  # só os cards, sem os filtros do /torneios
         self.assertNotIn('class="game-filter"', anon)
@@ -91,7 +93,8 @@ class TournamentsWebTest(unittest.TestCase):
             get_db().commit()
         empty = self.client(self.players[1]).get("/").data.decode()
         self.assertIn("Nenhum campeonato com inscrições abertas ou em andamento agora.", empty)
-        self.assertIn('href="/torneios/novo"', empty)
+        self.assertIn('<a class="button secondary" href="/torneios/novo">Criar campeonato</a>', empty)
+        self.assertIn("Entre para criar um campeonato", self.client().get("/").data.decode())
 
     def test_free_mode_enroll_finds_existing_team(self):
         with self.app.app_context():
