@@ -1,5 +1,6 @@
 import json
 import re
+from html import unescape as html_unescape
 import random
 import tempfile
 import unittest
@@ -413,8 +414,9 @@ class TrophyGalleryTest(unittest.TestCase):
             page = client.get("/torneios/jogadores/p0", query_string=args).get_data(as_text=True)
             return page[page.index('id="historico"'):]
 
-        # O Histórico é o gráfico da evolução: uma bolinha (evo-pt) por jogo filtrado.
-        points = lambda page: page.count('<g class="evo-pt"')  # noqa: E731
+        # O Histórico é o gráfico da evolução: uma bolinha (evo-pt) por jogo filtrado
+        # (o mesmo jogo aparece no carrossel de cada tamanho de tela: conta os distintos).
+        points = lambda page: len(set(re.findall(r'<g class="evo-pt" data-i="(\d+)"', page)))  # noqa: E731
         one = "O gráfico aparece a partir da segunda partida com esses filtros."
         page = history()
         self.assertEqual(points(page), 3)
@@ -444,8 +446,9 @@ class TrophyGalleryTest(unittest.TestCase):
         self.assertNotIn("Confronto", top)
 
     def test_player_history_chart_and_top_ten_opponents(self):
-        """Histórico (o gráfico): todos os jogos (até tournaments.EVOLUTION_POINTS);
-        sem login, só as últimas HISTORY_PUBLIC_LIMIT. Adversários mais
+        """Histórico (o gráfico): todos os jogos, em páginas com setas - 50, 30 ou 20
+        partidas conforme a tela (tournaments.EVOLUTION_PAGE_SIZES, um carrossel por
+        tela); sem login, só as últimas HISTORY_PUBLIC_LIMIT. Adversários mais
         enfrentados: sempre os 10 primeiros."""
         p0 = self.players[0]
         others = self.players[1:] + [add_player(self.db, f"x{i:02d}") for i in range(18)]
@@ -455,28 +458,64 @@ class TrophyGalleryTest(unittest.TestCase):
         client = self.app.test_client()
         with client.session_transaction() as session:
             session["player_id"] = p0
-        points = '<g class="evo-pt"'
+        def points(html):  # jogos distintos no gráfico
+            return len(set(re.findall(r'<g class="evo-pt" data-i="(\d+)"', html)))
+
+        def screen(html, name):  # o quadro de um tamanho de tela
+            part = html.split(f'<div class="evo-size-{name} evo-stage"')[1]
+            return part.split('<div class="evo-size-')[0].split('id="evo-tip"')[0]
+
+        def pages(part):  # as páginas [início, fim) do quadro
+            return json.loads(html_unescape(re.search(r'data-pages="([^"]+)"', part).group(1)))
 
         page = client.get("/torneios/jogadores/p0").get_data(as_text=True)
         history = page[page.index('id="historico"'):]
-        self.assertEqual(history.count(points), 21)
+        self.assertEqual(points(history), 21)
         self.assertIn(">1º jogo</text>", history)
         self.assertIn(">21º jogo</text>", history)
         self.assertNotIn("Ver em tabela", history)
         self.assertNotIn("per-page-form", history)
+        # 21 partidas: uma página só na tela larga (50) e na média (30), sem setas; na estreita (20), duas.
+        self.assertEqual([pages(screen(history, s)) for s in ("wide", "mid", "narrow")],
+                         [[[0, 21]], [[0, 21]], [[0, 20], [1, 21]]])
+        self.assertNotIn("carousel-arrow", screen(history, "wide"))
+        self.assertIn("carousel-arrow prev", screen(history, "narrow"))
+        self.assertNotIn("50 por vez", history)
+        self.assertNotIn("30 por vez", history)
+        self.assertIn('<span class="evo-size-narrow"> · 21 partidas, 20 por vez: use as setas', history)
         self.assertIn('"xp": "+20 XP"', history)  # o XP de cada jogo no balão
         top = page[page.index("Adversários mais enfrentados"):page.index('id="historico"')]
         self.assertEqual(top.count("<tr><td class=\"name-col\">"), 10)
-        with mock.patch("app.tournaments.EVOLUTION_POINTS", 5):
+        # Páginas de 5, 4 e 3 (um quadro por tela): a última com as mais recentes (abre nela)
+        # e a mais antiga começando na 1ª, completada com as seguintes (como a última tela do
+        # carrossel). O quadro é um só: a faixa com todas as bolinhas desliza por trás do
+        # recorte, e os rótulos do eixo X começam na página mais recente.
+        with mock.patch("app.tournaments.EVOLUTION_PAGE_SIZES", (("wide", 5), ("mid", 4), ("narrow", 3))):
             history = client.get("/torneios/jogadores/p0").get_data(as_text=True).split('id="historico"')[1]
-        self.assertEqual(history.count(points), 5)
-        self.assertIn(">17º jogo</text>", history)  # o aproveitamento continua o acumulado desde o 1º
-        self.assertIn("últimas 5 de 21 partidas", history)
+        expected = {"wide": [[0, 5], [1, 6], [6, 11], [11, 16], [16, 21]],
+                    "mid": [[0, 4], [1, 5], [5, 9], [9, 13], [13, 17], [17, 21]],
+                    "narrow": [[0, 3], [3, 6], [6, 9], [9, 12], [12, 15], [15, 18], [18, 21]]}
+        for name, ranges in expected.items():
+            part = screen(history, name)
+            self.assertEqual(pages(part), ranges, name)  # da mais antiga à mais recente
+            self.assertEqual(part.count('<div class="evo-chart">'), 1, name)
+            self.assertEqual(part.count('<g class="evo-pt"'), 21, name)  # todas na faixa
+            first = ranges[-1][0] + 1
+            self.assertIn(f'aria-label="Aproveitamento acumulado do {first}º ao 21º jogo', part)
+            self.assertIn(f'class="evo-axis evo-from" x="40" y="212">{first}º jogo</text>', part)
+            self.assertIn('class="evo-axis evo-to" x="628" y="212" text-anchor="end">21º jogo</text>', part)
+            self.assertIn(f'clip-path="url(#evo-clip-{name})"', part)
+            self.assertRegex(part, r'class="evo-strip" style="transform:translateX\(-[\d.]+px\)"')
+            self.assertIn('data-carousel-next aria-label="Partidas seguintes" disabled', part)  # já na mais recente
+            self.assertNotIn("data-carousel-count", part)
+        for name, size in (("wide", 5), ("mid", 4), ("narrow", 3)):
+            self.assertIn(f'<span class="evo-size-{name}"> · 21 partidas, {size} por vez: use as setas para ver as anteriores',
+                          history)
 
         # Sem login: só as 10 últimas partidas, sem filtros (os parâmetros são ignorados).
         page = self.app.test_client().get("/torneios/jogadores/p0?adversario=x01").get_data(as_text=True)
         history = page[page.index('id="historico"'):]
-        self.assertEqual(history.count(points), 10)
+        self.assertEqual(points(history), 10)
         self.assertNotIn("history-filters", history)
         self.assertIn("últimas 10 de 21 partidas", history)
         self.assertIn("para ver o histórico completo", history)

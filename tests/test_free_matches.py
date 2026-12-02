@@ -1,4 +1,5 @@
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -271,7 +272,8 @@ class FreeMatchesTest(unittest.TestCase):
 
         # Histórico do perfil (o gráfico): cada opção fixa = um card.
         self.live("TIERES", "RIVAL", (0, 1))  # 2ª partida livre: com ela o filtro tem gráfico
-        points = lambda html: html.split('id="historico"')[1].count('<g class="evo-pt"')  # noqa: E731
+        # Bolinhas distintas (o mesmo jogo aparece no carrossel de cada tamanho de tela).
+        points = lambda html: len(set(re.findall(r'<g class="evo-pt" data-i="(\d+)"', html.split('id="historico"')[1])))  # noqa: E731
         self.assertEqual(points(self.get(self.a, "/torneios/jogadores/TIERES")), 4)
         for text in ("Rankeado", "amistoso"):
             self.assertIn("O gráfico aparece a partir da segunda partida com esses filtros.",
@@ -313,7 +315,8 @@ class FreeMatchesTest(unittest.TestCase):
         self.assertIn('id="historico-campeonato" value="Partida livre"', history)
         self.assertIn("O gráfico aparece a partir da segunda partida com esses filtros.", history)  # a interrompida não conta
         self.live("TIERES", "RIVAL", (2, 0))
-        self.assertEqual(self.get(self.a, "/torneios/meus-jogos").split('id="historico"')[1].count('<g class="evo-pt"'), 2)
+        history = self.get(self.a, "/torneios/meus-jogos").split('id="historico"')[1]
+        self.assertEqual(len(set(re.findall(r'<g class="evo-pt" data-i="(\d+)"', history))), 2)  # jogos distintos
         self.fresh()
         self.assertEqual(self.client(self.c).get("/torneios/partidas-livres/%d" % stopped).status_code, 404)
         page = self.get(self.a, "/torneios/partidas-livres/%d" % stopped)

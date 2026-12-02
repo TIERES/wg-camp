@@ -82,8 +82,10 @@
         if (paged) { count.textContent = n ? (n <= s.per ? '1–' + n : shown) + ' de' : ''; count.hidden = false; }
         else count.textContent = n ? shown + ' de ' + n : '';
       }
-      if (prev) prev.disabled = track.scrollLeft <= 1;
-      if (next) next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
+      // Folga de 3 px nas pontas: o encaixe (scroll-snap com scroll-padding-inline de 2 px)
+      // pode parar o último card um pouco antes do fim da rolagem (1082,4 de 1084).
+      if (prev) prev.disabled = track.scrollLeft <= 3;
+      if (next) next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 3;
       // Setas: altura fixa do CSS (--carousel-arrow-top), no máximo a metade do card
       // mais baixo da lista inteira - não só dos da vez, para não mexer ao navegar.
       var shortest = 0;

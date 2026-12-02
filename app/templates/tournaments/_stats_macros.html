@@ -1,4 +1,4 @@
-{% from '_carousel.html' import carousel %}{% from '_icons.html' import icon %}
+{% from '_carousel.html' import carousel, carousel_arrow %}{% from '_icons.html' import icon %}
 {# Filtro por jogo base: cards com a capa (como na lista de Campeonatos), só os
    jogos liberados para campeonato (tournaments._game_filter). Cada card é um
    link para a mesma página com ?jogo= (e os outros parâmetros de `extra`). #}
@@ -141,40 +141,70 @@
 {# Gráfico da evolução do aproveitamento (tournaments._evolution): uma bolinha
    por jogo (V/E/D), a linha do aproveitamento acumulado e, ao passar o mouse
    (ou tocar), o balão com o jogo - placar, adversário, de onde é, data e XP.
-   Clicar na bolinha abre a partida (no toque: o 1º mostra o balão, o 2º abre). #}
-{% macro evolution_chart(evolution, total) -%}
+   Clicar na bolinha abre a partida (no toque: o 1º mostra o balão, o 2º abre).
+   Páginas (tournaments._evolution_pages, da mais antiga à mais recente): o quadro
+   (grade, 0-100% e "Nº jogo") fica parado e só a faixa com todas as bolinhas e a
+   linha (.evo-strip) desliza por trás de um recorte - as partidas "andam" para a
+   direita e a esquerda. Abre na página mais recente; as setas (as do carrossel) e
+   o arrastar no toque vão para as anteriores e voltam, sem contador de página.
+   `pages` = [(tela, partidas por página, páginas)] (EVOLUTION_PAGE_SIZES): um quadro
+   por tela (50, 30 ou 20 por página) e o CSS (.evo-size-<tela>) mostra só o da
+   largura da vez. data-i = o índice do jogo em `evolution`. #}
+{% macro evolution_chart(evolution, total, pages) -%}
 {% set W, H, L, R, T, B = 640, 220, 40, 12, 12, 28 %}
 {% set pw, ph = W - L - R, H - T - B %}
-{% set step = pw / (evolution|length - 1) %}
 {% set colors = {'V': '#34d399', 'E': '#9ca3af', 'D': '#f87171', 'WV': '#34d399', 'WD': '#f87171'} %}
-<div class="evo-chart" id="evo-chart">
-  <svg viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Aproveitamento acumulado ao longo de {{ evolution|length }} partidas, terminando em {{ evolution[-1].efficiency }}%">
-    {% for v in (0, 25, 50, 75, 100) %}{% set y = T + (100 - v) / 100 * ph %}
-    <line class="evo-grid" x1="{{ L }}" x2="{{ W - R }}" y1="{{ y }}" y2="{{ y }}"></line>
-    <text class="evo-axis" x="{{ L - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
-    {% endfor %}
-    <polyline class="evo-line" points="{% for p in evolution %}{{ L + loop.index0 * step }},{{ T + (100 - p.efficiency) / 100 * ph }} {% endfor %}"></polyline>
-    <line class="evo-cross" id="evo-cross" x1="0" x2="0" y1="{{ T }}" y2="{{ T + ph }}" visibility="hidden"></line>
-    {% for p in evolution %}{% set x = L + loop.index0 * step %}
-    <g class="evo-pt" data-i="{{ loop.index0 }}">
-      <rect class="evo-hit" x="{{ x - step / 2 }}" y="{{ T }}" width="{{ step }}" height="{{ ph }}"></rect>
-      <circle cx="{{ x }}" cy="{{ T + (100 - p.efficiency) / 100 * ph }}" r="{{ 4 if evolution|length <= 40 else 3 }}" fill="{{ colors[p.outcome] }}"></circle>
-    </g>
-    {% endfor %}
-    <text class="evo-axis" x="{{ L }}" y="{{ H - 8 }}">{{ evolution[0].n }}º jogo</text>
-    <text class="evo-axis" x="{{ W - R }}" y="{{ H - 8 }}" text-anchor="end">{{ evolution[-1].n }}º jogo</text>
-  </svg>
+<div class="evo-history" id="evo-history">
+  {% for screen, size, screen_pages in pages %}
+  {% set span = [size, evolution|length]|min %}{% set step = pw / (span - 1) %}
+  {% set first, last = screen_pages[-1] %}{% set paged = screen_pages|length > 1 %}
+  <div class="evo-size-{{ screen }} evo-stage" data-pages="{{ screen_pages|tojson }}" data-step="{{ step|round(4) }}">
+    {% if paged %}{{ carousel_arrow('prev', 'Partidas anteriores') }}{% endif %}
+    <div class="evo-chart">
+      <svg viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Aproveitamento acumulado do {{ evolution[first].n }}º ao {{ evolution[last - 1].n }}º jogo, terminando em {{ evolution[last - 1].efficiency }}%">
+        {# O recorte da faixa: a área do gráfico, com folga para as bolinhas das pontas. #}
+        <defs><clipPath id="evo-clip-{{ screen }}"><rect x="{{ L - 7 }}" y="0" width="{{ pw + 14 }}" height="{{ T + ph + 7 }}"></rect></clipPath></defs>
+        {% for v in (0, 25, 50, 75, 100) %}{% set y = T + (100 - v) / 100 * ph %}
+        <line class="evo-grid" x1="{{ L }}" x2="{{ W - R }}" y1="{{ y }}" y2="{{ y }}"></line>
+        <text class="evo-axis" x="{{ L - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
+        {% endfor %}
+        <g clip-path="url(#evo-clip-{{ screen }})">
+          <g class="evo-strip" style="transform:translateX({{ (-first * step)|round(2) }}px)">
+            <polyline class="evo-line" points="{% for p in evolution %}{{ (L + loop.index0 * step)|round(1) }},{{ (T + (100 - p.efficiency) / 100 * ph)|round(1) }} {% endfor %}"></polyline>
+            <line class="evo-cross" x1="0" x2="0" y1="{{ T }}" y2="{{ T + ph }}" visibility="hidden"></line>
+            {% for p in evolution %}{% set x = L + loop.index0 * step %}
+            <g class="evo-pt" data-i="{{ loop.index0 }}">
+              <rect class="evo-hit" x="{{ (x - step / 2)|round(1) }}" y="{{ T }}" width="{{ step|round(1) }}" height="{{ ph }}"></rect>
+              <circle cx="{{ x|round(1) }}" cy="{{ (T + (100 - p.efficiency) / 100 * ph)|round(1) }}" r="{{ 4 if span <= 30 else 3 }}" fill="{{ colors[p.outcome] }}"></circle>
+            </g>
+            {% endfor %}
+          </g>
+        </g>
+        <text class="evo-axis evo-from" x="{{ L }}" y="{{ H - 8 }}">{{ evolution[first].n }}º jogo</text>
+        <text class="evo-axis evo-to" x="{{ W - R }}" y="{{ H - 8 }}" text-anchor="end">{{ evolution[last - 1].n }}º jogo</text>
+      </svg>
+    </div>
+    {% if paged %}{{ carousel_arrow('next', 'Partidas seguintes', disabled=true) }}{% endif %}
+  </div>
+  {% endfor %}
   <div class="evo-tip evo-tip-arrow" id="evo-tip" hidden></div>
 </div>
 <script src="{{ url_for('static', filename='js/chart-tip.js', v='20261113a') }}"></script>
-<p class="muted">Aproveitamento acumulado (pontos ganhos ÷ pontos disputados) depois de cada partida. Bolinhas: <span class="recent"><span class="f-V">V</span><span class="f-E">E</span><span class="f-D">D</span></span>{% if total > evolution|length %} · últimas {{ evolution|length }} de {{ total }} partidas{% endif %}.</p>
+<p class="muted">Aproveitamento acumulado (pontos ganhos ÷ pontos disputados) depois de cada partida. Bolinhas: <span class="recent"><span class="f-V">V</span><span class="f-E">E</span><span class="f-D">D</span></span>{% if total > evolution|length %} · últimas {{ evolution|length }} de {{ total }} partidas{% else %}{% for screen, size, screen_pages in pages if screen_pages|length > 1 %}<span class="evo-size-{{ screen }}"> · {{ total }} partidas, {{ size }} por vez: use as setas para ver as anteriores</span>{% endfor %}{% endif %}.</p>
 <script>
 (function () {
   var data = {{ evolution|tojson }};
-  var box = document.getElementById('evo-chart'), tip = document.getElementById('evo-tip'), cross = document.getElementById('evo-cross');
+  var box = document.getElementById('evo-history'), tip = document.getElementById('evo-tip');
   var names = { V: 'Vitória', E: 'Empate', D: 'Derrota', WV: 'Vitória por WO', WD: 'Derrota por WO' };
+  var shown = null, cross = null;
+  function hide() {
+    tip.hidden = true; shown = null;
+    if (cross) cross.setAttribute('visibility', 'hidden');
+  }
   function show(g) {
     var p = data[+g.dataset.i], c = g.querySelector('circle');
+    if (cross) cross.setAttribute('visibility', 'hidden');
+    cross = g.parentNode.querySelector('.evo-cross');  // a linha-guia da faixa da bolinha
     cross.setAttribute('x1', c.getAttribute('cx')); cross.setAttribute('x2', c.getAttribute('cx'));
     cross.setAttribute('visibility', 'visible');
     tip.innerHTML = '';
@@ -184,8 +214,6 @@
     tip.hidden = false;
     window.placeChartTip(box, tip, c);  // seta na bolinha, em cima ou embaixo (static/js/chart-tip.js)
   }
-  var shown = null;
-  function hide() { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); shown = null; }
   box.querySelectorAll('.evo-pt').forEach(function (g) {
     g.addEventListener('mouseenter', function () { show(g); shown = g; });
     g.addEventListener('click', function () {
@@ -195,6 +223,40 @@
     });
   });
   box.addEventListener('mouseleave', hide);
+
+  // Páginas: a faixa desliza (transição do CSS em .evo-strip) e os rótulos do eixo X
+  // trocam de número; o resto do quadro fica parado. Uma por tamanho de tela.
+  box.querySelectorAll('.evo-stage').forEach(function (stage) {
+    var pages = JSON.parse(stage.dataset.pages), step = parseFloat(stage.dataset.step);
+    var prev = stage.querySelector('[data-carousel-prev]'), next = stage.querySelector('[data-carousel-next]');
+    if (!prev || !next) return;
+    var strip = stage.querySelector('.evo-strip'), svg = stage.querySelector('svg[role="img"]');
+    var from = stage.querySelector('.evo-from'), to = stage.querySelector('.evo-to');
+    var page = pages.length - 1;
+    function go(k) {
+      k = Math.max(0, Math.min(pages.length - 1, k));
+      if (k === page) return;
+      page = k; hide();
+      var a = pages[page][0], b = pages[page][1] - 1;
+      strip.style.transform = 'translateX(' + (-a * step).toFixed(2) + 'px)';
+      from.textContent = data[a].n + 'º jogo';
+      to.textContent = data[b].n + 'º jogo';
+      svg.setAttribute('aria-label', 'Aproveitamento acumulado do ' + data[a].n + 'º ao ' + data[b].n + 'º jogo, terminando em ' + data[b].efficiency + '%');
+      prev.disabled = page === 0;
+      next.disabled = page === pages.length - 1;
+    }
+    prev.addEventListener('click', function () { go(page - 1); });
+    next.addEventListener('click', function () { go(page + 1); });
+    // No toque: arrastar para a direita mostra as anteriores; para a esquerda, as seguintes.
+    var sx = null, sy = 0;
+    stage.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    stage.addEventListener('touchend', function (e) {
+      if (sx === null) return;
+      var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+      sx = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) go(page + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+  });
 })();
 </script>
 {%- endmacro %}
