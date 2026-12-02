@@ -9,7 +9,6 @@
 // - Cards com hidden ficam de fora (filtro). Os cards podem ser trocados (Ao vivo
 //   recarrega a cada 10 s): a lista se atualiza e fica onde estava.
 // - O evento "carousel:refresh" no carrossel recalcula e volta para o começo.
-// - data-carousel-start="end": abre no último card (assim que a faixa tem largura).
 // - window.setupCarousels(raiz): liga os carrosséis de um trecho trocado da página.
 (function () {
   function setup(box) {
@@ -21,7 +20,6 @@
     var count = box.querySelector('[data-carousel-count]');
     var fit = box.getAttribute('data-carousel') === 'fit', frame = 0;
     var paged = box.hasAttribute('data-carousel-paged');
-    var toEnd = box.getAttribute('data-carousel-start') === 'end';
 
     function slides() {
       return Array.prototype.filter.call(track.children, function (s) { return !s.hidden; });
@@ -66,11 +64,6 @@
     function update() {
       frame = 0;
       place();
-      // Abre no fim (data-carousel-start="end"): só quando a faixa já tem largura (visível).
-      if (toEnd && track.clientWidth && track.scrollWidth > track.clientWidth) {
-        toEnd = false;
-        track.scrollLeft = track.scrollWidth;
-      }
       var s = state(), n = s.list.length, items = s.all.length;
       [prev, next, count].forEach(function (el) { if (el) el.hidden = n <= s.per; });
       if (count) {

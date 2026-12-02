@@ -2,9 +2,10 @@
    no base.html): contador no alto à direita, setas nas laterais dos cards.
    Setas e contador somem quando todos os cards cabem na tela. #}
 
-{# Seta, na lateral dos cards (.carousel-stage). #}
-{% macro carousel_arrow(direction, label, hidden=false) -%}
-<button type="button" class="secondary carousel-arrow {{ direction }}" data-carousel-{{ direction }} aria-label="{{ label }}"{% if hidden %} hidden{% endif %}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="{{ 'M15 5l-7 7 7 7' if direction == 'prev' else 'M9 5l7 7-7 7' }}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+{# Seta, na lateral dos cards (.carousel-stage). Também nas páginas do gráfico do
+   Histórico (tournaments/_stats_macros.html: evolution_chart), que já abre desativada. #}
+{% macro carousel_arrow(direction, label, hidden=false, disabled=false) -%}
+<button type="button" class="secondary carousel-arrow {{ direction }}" data-carousel-{{ direction }} aria-label="{{ label }}"{% if hidden %} hidden{% endif %}{% if disabled %} disabled{% endif %}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="{{ 'M15 5l-7 7 7 7' if direction == 'prev' else 'M9 5l7 7-7 7' }}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 {%- endmacro %}
 
 {# Contador ("1 de 4", "1–3 de 12"), no alto à direita, acima dos cards. #}
@@ -52,14 +53,11 @@
    - fit: a faixa na altura dos cards da vez (cards de alturas diferentes).
    - live_src: os cards que recarregam sozinhos (static/js/live-cards.js).
    - total: o total de uma lista limitada (app/listing.py: cap); com mais de 20,
-     o contador vira "1–3 de [20 ▾]" para escolher quantos mostrar.
-   - count=false: sem o contador (só as setas - as páginas do gráfico do Histórico).
-   - start='end': abre no último card (o mais recente, quando a lista vai do mais
-     antigo ao mais recente); a seta da esquerda volta para os anteriores. #}
-{% macro carousel(prev_label='Anteriores', next_label='Próximos', track_cls='', fit=true, live_src='', cls='', total=0, count=true, start='') -%}
+     o contador vira "1–3 de [20 ▾]" para escolher quantos mostrar. #}
+{% macro carousel(prev_label='Anteriores', next_label='Próximos', track_cls='', fit=true, live_src='', cls='', total=0) -%}
 {% set paged = total and total > 20 %}
-<div class="carousel{% if cls %} {{ cls }}{% endif %}" data-carousel{% if fit %}="fit"{% endif %}{% if paged %} data-carousel-paged{% endif %}{% if start == 'end' %} data-carousel-start="end"{% endif %}>
-  {% if count or paged %}<div class="carousel-top">{{ carousel_count(hidden=not paged) }}{% if paged %}{{ per_page_select(total) }}{% endif %}</div>{% endif %}
+<div class="carousel{% if cls %} {{ cls }}{% endif %}" data-carousel{% if fit %}="fit"{% endif %}{% if paged %} data-carousel-paged{% endif %}>
+  <div class="carousel-top">{{ carousel_count(hidden=not paged) }}{% if paged %}{{ per_page_select(total) }}{% endif %}</div>
   <div class="carousel-stage">
     {{ carousel_arrow('prev', prev_label, hidden=true) }}
     <div class="carousel-track{% if track_cls %} {{ track_cls }}{% endif %}" data-carousel-track{% if live_src %} data-live-src="{{ live_src }}"{% endif %}>{{ caller() }}</div>

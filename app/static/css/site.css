@@ -475,10 +475,12 @@ header nav { align-items:center }
 /* Status: gráfico da evolução do aproveitamento. */
 .evo-chart { position:relative; background:var(--card); border:1px solid #374151; border-radius:8px; padding:.5rem }
 .evo-chart svg { display:block; width:100%; height:auto }
-/* Histórico: o gráfico em páginas de 50 partidas (carrossel sem contador, abre na mais recente).
-   O balão fica no .evo-history, fora da faixa que corta o que passa da página; as setas entre
-   as linhas de 50% e 25% (no meio, cobririam o rótulo dos 50%). */
-.evo-history { position:relative } .evo-carousel .carousel-arrow { top:57% }
+/* Histórico: o gráfico em páginas (abre na mais recente). O quadro fica parado e só a faixa das
+   bolinhas e da linha (.evo-strip) desliza; as setas (as do carrossel) entre as linhas de 50% e
+   25% (no meio, cobririam o rótulo dos 50%). O balão fica no .evo-history. */
+.evo-history { position:relative } .evo-stage { position:relative } .evo-stage .carousel-arrow { top:57% }
+.evo-strip { transition:transform .45s ease }
+@media (prefers-reduced-motion:reduce) { .evo-strip { transition:none } }
 /* Partidas por página conforme a tela (tournaments.EVOLUTION_PAGE_SIZES): 20 abaixo de 600 px,
    30 de 600 a 859 px e 50 a partir de 860 px - um carrossel (div) e a nota (span) por tela. */
 div.evo-size-mid, div.evo-size-wide, span.evo-size-mid, span.evo-size-wide { display:none }

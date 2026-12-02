@@ -1,5 +1,6 @@
 import json
 import re
+from html import unescape as html_unescape
 import random
 import tempfile
 import unittest
@@ -460,9 +461,12 @@ class TrophyGalleryTest(unittest.TestCase):
         def points(html):  # jogos distintos no gráfico
             return len(set(re.findall(r'<g class="evo-pt" data-i="(\d+)"', html)))
 
-        def screen(html, name):  # o carrossel de um tamanho de tela
-            part = html.split(f'<div class="evo-size-{name}">')[1]
+        def screen(html, name):  # o quadro de um tamanho de tela
+            part = html.split(f'<div class="evo-size-{name} evo-stage"')[1]
             return part.split('<div class="evo-size-')[0].split('id="evo-tip"')[0]
+
+        def pages(part):  # as páginas [início, fim) do quadro
+            return json.loads(html_unescape(re.search(r'data-pages="([^"]+)"', part).group(1)))
 
         page = client.get("/torneios/jogadores/p0").get_data(as_text=True)
         history = page[page.index('id="historico"'):]
@@ -471,31 +475,39 @@ class TrophyGalleryTest(unittest.TestCase):
         self.assertIn(">21º jogo</text>", history)
         self.assertNotIn("Ver em tabela", history)
         self.assertNotIn("per-page-form", history)
-        # 21 partidas: uma página só na tela larga (50) e na média (30); na estreita (20), duas.
-        self.assertEqual([screen(history, s).count('<div class="evo-chart">') for s in ("wide", "mid", "narrow")],
-                         [1, 1, 2])
+        # 21 partidas: uma página só na tela larga (50) e na média (30), sem setas; na estreita (20), duas.
+        self.assertEqual([pages(screen(history, s)) for s in ("wide", "mid", "narrow")],
+                         [[[0, 21]], [[0, 21]], [[0, 20], [1, 21]]])
+        self.assertNotIn("carousel-arrow", screen(history, "wide"))
+        self.assertIn("carousel-arrow prev", screen(history, "narrow"))
         self.assertNotIn("50 por vez", history)
         self.assertNotIn("30 por vez", history)
         self.assertIn('<span class="evo-size-narrow"> · 21 partidas, 20 por vez: use as setas', history)
         self.assertIn('"xp": "+20 XP"', history)  # o XP de cada jogo no balão
         top = page[page.index("Adversários mais enfrentados"):page.index('id="historico"')]
         self.assertEqual(top.count("<tr><td class=\"name-col\">"), 10)
-        # Páginas de 5, 4 e 3 (uma por tela): a última com as mais recentes (abre nela) e a
-        # mais antiga começando na 1ª, completada com as seguintes (como a última tela do
-        # carrossel), sem contador de página.
+        # Páginas de 5, 4 e 3 (um quadro por tela): a última com as mais recentes (abre nela)
+        # e a mais antiga começando na 1ª, completada com as seguintes (como a última tela do
+        # carrossel). O quadro é um só: a faixa com todas as bolinhas desliza por trás do
+        # recorte, e os rótulos do eixo X começam na página mais recente.
         with mock.patch("app.tournaments.EVOLUTION_PAGE_SIZES", (("wide", 5), ("mid", 4), ("narrow", 3))):
             history = client.get("/torneios/jogadores/p0").get_data(as_text=True).split('id="historico"')[1]
-        expected = {"wide": ((1, 5), (2, 6), (7, 11), (12, 16), (17, 21)),
-                    "mid": ((1, 4), (2, 5), (6, 9), (10, 13), (14, 17), (18, 21)),
-                    "narrow": ((1, 3), (4, 6), (7, 9), (10, 12), (13, 15), (16, 18), (19, 21))}
+        expected = {"wide": [[0, 5], [1, 6], [6, 11], [11, 16], [16, 21]],
+                    "mid": [[0, 4], [1, 5], [5, 9], [9, 13], [13, 17], [17, 21]],
+                    "narrow": [[0, 3], [3, 6], [6, 9], [9, 12], [12, 15], [15, 18], [18, 21]]}
         for name, ranges in expected.items():
             part = screen(history, name)
-            self.assertEqual(part.count('<div class="evo-chart">'), len(ranges), name)
-            labels = re.findall(r'aria-label="Aproveitamento acumulado do (\d+)º ao (\d+)º jogo', part)
-            self.assertEqual([tuple(map(int, pair)) for pair in labels], list(ranges), name)  # da mais antiga à recente
-            self.assertIn('data-carousel-start="end"', part)  # abre na página mais recente
+            self.assertEqual(pages(part), ranges, name)  # da mais antiga à mais recente
+            self.assertEqual(part.count('<div class="evo-chart">'), 1, name)
+            self.assertEqual(part.count('<g class="evo-pt"'), 21, name)  # todas na faixa
+            first = ranges[-1][0] + 1
+            self.assertIn(f'aria-label="Aproveitamento acumulado do {first}º ao 21º jogo', part)
+            self.assertIn(f'class="evo-axis evo-from" x="40" y="212">{first}º jogo</text>', part)
+            self.assertIn('class="evo-axis evo-to" x="628" y="212" text-anchor="end">21º jogo</text>', part)
+            self.assertIn(f'clip-path="url(#evo-clip-{name})"', part)
+            self.assertRegex(part, r'class="evo-strip" style="transform:translateX\(-[\d.]+px\)"')
+            self.assertIn('data-carousel-next aria-label="Partidas seguintes" disabled', part)  # já na mais recente
             self.assertNotIn("data-carousel-count", part)
-            self.assertIn('data-i="20"', part)  # o índice do jogo em todos os pontos (o balão)
         for name, size in (("wide", 5), ("mid", 4), ("narrow", 3)):
             self.assertIn(f'<span class="evo-size-{name}"> · 21 partidas, {size} por vez: use as setas para ver as anteriores',
                           history)
