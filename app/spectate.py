@@ -104,12 +104,13 @@ def _parse_header(body: bytes):
     }
 
 
-def _ensure_session_row(db, session_id, stored_name, owner_name):
+def _ensure_session_row(db, session_id, stored_name, owner_name, resume_of=None):
     db.execute(
-        """INSERT INTO live_sessions (session_id, owner_name, status, stored_name, bytes_received, started_at, updated_at)
-           VALUES (?, ?, 'live', ?, 0, ?, ?)
+        """INSERT INTO live_sessions (session_id, owner_name, status, stored_name, bytes_received, started_at,
+                                      updated_at, resume_of)
+           VALUES (?, ?, 'live', ?, 0, ?, ?, ?)
            ON CONFLICT(session_id) DO NOTHING""",
-        (session_id, owner_name, stored_name, now(), now()),
+        (session_id, owner_name, stored_name, now(), now(), resume_of),
     )
 
 
@@ -187,6 +188,10 @@ def ingest():
 
     session_end = request.headers.get("X-Session-End", "").strip().lower() == "true"
     owner_name = request.headers.get("X-Owner-Name", "")[:64]
+    # A Reconectar's game: the replay it continues (replays.REPLAY_SQL).
+    resume_of = request.headers.get("X-Resume-Of", "").strip()
+    if not SESSION_ID_RE.match(resume_of):
+        resume_of = None
 
     if request.content_length and request.content_length > MAX_BATCH_BYTES:
         abort(413)
@@ -204,7 +209,7 @@ def ingest():
     # writer in at a time: a second request for the same batch (the host
     # retrying while this one is still running on the other thread) waits
     # here until this one commits, then sees its last_sequence below.
-    _ensure_session_row(db, session_id, stored_name, owner_name)
+    _ensure_session_row(db, session_id, stored_name, owner_name, resume_of)
     row = db.execute(
         "SELECT stored_name, bytes_received, last_sequence FROM live_sessions WHERE session_id = ?",
         (session_id,),
