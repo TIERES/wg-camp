@@ -85,6 +85,7 @@ class SpectateIngestTest(unittest.TestCase):
         states.mkdir(parents=True)
         day_ago = time.time() - 25 * 3600
         names = {"old-golive": "1-1.state", "old-card": "1-1.c3450.state", "old-part": "1-1.c900.state.part",
+                 "old-packed": "1-1.c3450.state.n02z",  # a cópia compactada (app/state_pack.py)
                  "new-golive": "2-2.state", "new-card": "2-2.c41070.state"}
         for key, name in names.items():
             (states / name).write_bytes(b"x")

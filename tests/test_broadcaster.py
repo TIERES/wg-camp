@@ -459,6 +459,41 @@ class BroadcasterTest(unittest.TestCase):
         job = self.poll()[1]["jobs"][0]
         self.assertEqual((job["start_frame"], job["checkpoint"]), (900, 0))
 
+    def test_packed_states_go_packed_to_a_new_dll_and_raw_to_an_older_one(self):
+        """Compactados desde o kaillera-client de 2026-12-03 (app/state_pack.py):
+        o state do "Ir ao vivo!" e o do começo do card."""
+        import lzma
+        from app.spectate import has_checkpoint
+        self.session()
+        client = self.app.test_client()
+        self.app.config["SERVE_DOWNLOADS_LOCALLY"] = True
+        raw = b"savestate " * 500
+        header = b"\x01\x00\x00\x00\x40\x00\x00\x00"  # [quadro][offset no stream]
+        packed = header + b"N02Z" + lzma.compress(raw, format=lzma.FORMAT_ALONE)
+        key = {"X-Api-Key": base.KEY}
+        new_dll = dict(key, **{"X-N02-State-Accept": "lzma"})
+        self.assertEqual(self.upload_checkpoint(900, body=packed).status_code, 204)
+        self.assertEqual(client.post("/spectate/sess1/state", data=packed, headers=key).status_code, 204)
+        for path in ("/spectate/sess1/checkpoint?card=900", "/spectate/sess1/state"):
+            for headers, want in ((new_dll, packed), (key, header + raw)):
+                reply = client.get(path, headers=headers)
+                data = reply.data
+                reply.close()  # (no Windows, o arquivo aberto não deixa apagar a pasta do teste)
+                self.assertEqual(data, want, (path, headers))
+        # Danificado: recusado, e esse card continua sem state (o broadcaster espera ou avança).
+        self.assertEqual(self.upload_checkpoint(5000, body=packed[:len(packed) // 2]).status_code, 400)
+        with self.app.app_context():
+            self.assertFalse(has_checkpoint("sess1", 5000))
+            self.assertTrue(has_checkpoint("sess1", 900))
+        # Um DLL antigo manda cru: o compactado de antes sai, todo mundo recebe o novo.
+        older = header + b"raw-from-an-older-dll"
+        self.assertEqual(self.upload_checkpoint(900, body=older).status_code, 204)
+        for headers in (new_dll, key):
+            reply = client.get("/spectate/sess1/checkpoint?card=900", headers=headers)
+            data = reply.data
+            reply.close()
+            self.assertEqual(data, older)
+
     def test_checkpoint_upload_and_download(self):
         self.session()
         client = self.app.test_client()
