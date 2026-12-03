@@ -1,6 +1,8 @@
+import lzma
 import struct
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -231,6 +233,60 @@ class ReplaysTest(unittest.TestCase):
     def test_state_upload_rejects_invalid_session_id(self):
         upload = self.client.post("/replays/../../etc/state", data=self._state_blob(), content_type="application/octet-stream")
         self.assertIn(upload.status_code, (400, 404))
+
+    # Compactado (kaillera-client 2026-12-03, common/n02_pack.h): depois do
+    # frame vem "N02Z" + o formato .lzma ("alone").
+    def _packed_blob(self, frame_index=1234, raw=b"savestate " * 500):
+        return struct.pack("<I", frame_index) + b"N02Z" + lzma.compress(raw, format=lzma.FORMAT_ALONE)
+
+    def test_packed_state_goes_packed_to_a_client_that_asks_and_raw_to_an_older_one(self):
+        self._finish_session("777-888", started_ago_seconds=400)
+        raw = b"savestate " * 500
+        packed = self._packed_blob(1234, raw)
+        self.assertLess(len(packed), len(raw))
+        upload = self.client.post("/replays/777-888/state", data=packed, content_type="application/octet-stream")
+        self.assertEqual(upload.status_code, 204)
+
+        new_dll = self.client.get("/replays/777-888/state", headers={"X-N02-State-Accept": "lzma"})
+        self.assertEqual(new_dll.status_code, 200)
+        self.assertEqual(new_dll.data, packed)
+        new_dll.close()
+
+        old_dll = self.client.get("/replays/777-888/state")
+        self.assertEqual(old_dll.status_code, 200)
+        self.assertEqual(old_dll.data, struct.pack("<I", 1234) + raw)
+        old_dll.close()
+
+    def test_raw_state_after_a_packed_one_replaces_it_for_everyone(self):
+        self._finish_session("777-888", started_ago_seconds=400)
+        self.client.post("/replays/777-888/state", data=self._packed_blob(1000), content_type="application/octet-stream")
+        newer = self._state_blob(2000, b"raw-from-an-older-dll")
+        self.client.post("/replays/777-888/state", data=newer, content_type="application/octet-stream")
+
+        for headers in ({"X-N02-State-Accept": "lzma"}, {}):
+            download = self.client.get("/replays/777-888/state", headers=headers)
+            self.assertEqual(download.data, newer)
+            download.close()
+
+    def test_damaged_packed_state_is_rejected_and_keeps_the_previous_one(self):
+        self._finish_session("777-888", started_ago_seconds=400)
+        good = self._packed_blob(1000)
+        self.client.post("/replays/777-888/state", data=good, content_type="application/octet-stream")
+
+        damaged = good[:len(good) // 2]
+        upload = self.client.post("/replays/777-888/state", data=damaged, content_type="application/octet-stream")
+        self.assertEqual(upload.status_code, 400)
+        download = self.client.get("/replays/777-888/state", headers={"X-N02-State-Accept": "lzma"})
+        self.assertEqual(download.data, good)
+        download.close()
+
+    def test_packed_state_that_unpacks_past_the_limit_is_rejected(self):
+        self._finish_session("777-888", started_ago_seconds=400)
+        from app import replays as replays_module
+        bomb = self._packed_blob(1, b"\x00" * 5000)
+        with mock.patch.object(replays_module, "MAX_STATE_BYTES", 4096):
+            upload = self.client.post("/replays/777-888/state", data=bomb, content_type="application/octet-stream")
+        self.assertEqual(upload.status_code, 400)
 
 
 if __name__ == "__main__":
