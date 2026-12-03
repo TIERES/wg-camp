@@ -158,6 +158,43 @@ class ReplaysTest(unittest.TestCase):
         text = self.client.get("/replays/list.txt?" + query).get_data(as_text=True)
         return [line.split("\t")[0] for line in text.strip("\n").split("\n") if line]
 
+    def test_resumed_match_under_five_minutes_is_listed_for_reconectar_only(self):
+        """Uma partida retomada pelo Reconectar (resume_of) começa no meio do
+        jogo: de 3 min ainda é partida, e o Reconectar pode retomá-la de novo
+        (Walter, 2026-12-03). Fora do Reconectar continua o mínimo de 5 min - o
+        replay dela começa no ponto salvo, não do começo."""
+        players = "TUTORIAL, TIERES"
+        self._replay("original", players, hours_ago=2, duration=418)
+        self._replay("retomada", players, hours_ago=1, duration=199)
+        self._replay("curta", players, hours_ago=1.5, duration=199)  # 3 min, sem resume_of
+        self._replay("tentativa", players, hours_ago=0.5, duration=20)  # retomada, mas 20 s
+        with self.app.app_context():
+            get_db().execute("UPDATE live_sessions SET resume_of = 'original' WHERE session_id IN ('retomada', 'tentativa')")
+            get_db().commit()
+
+        reconectar = "players=TIERES,TUTORIAL&game=PCSX%20ReARMed%3A%20WE2002.chd"
+        self.assertEqual(self._listed(reconectar), ["retomada", "original"])
+        self.live_dir.mkdir(parents=True, exist_ok=True)
+        (self.live_dir / "x.krec").write_bytes(build_header())  # o arquivo dos _replay()
+        for sid, status in (("retomada", 200), ("tentativa", 404), ("curta", 404)):
+            reply = self.client.get("/replays/%s/download" % sid)
+            reply.close()  # (no Windows, o arquivo aberto não deixa apagar a pasta do teste)
+            self.assertEqual(reply.status_code, status, sid)
+        # Replays Online (sem jogadores) e a página: só a de 5 min.
+        self.assertEqual(self._listed("limit=20"), ["original"])
+        self.assertNotIn("retomada", self.client.get("/replays/").get_data(as_text=True))
+
+    def test_ingest_keeps_the_replay_a_resumed_match_continues(self):
+        for sid, header in (("232-1", "111-222"), ("232-2", "../etc"), ("232-3", None)):
+            headers = {"X-Session-Id": sid, "X-Sequence": "0"}
+            if header:
+                headers["X-Resume-Of"] = header
+            self.client.post("/spectate/ingest", data=build_header(), headers=headers,
+                             content_type="application/octet-stream")
+        with self.app.app_context():
+            rows = dict(get_db().execute("SELECT session_id, resume_of FROM live_sessions").fetchall())
+        self.assertEqual(rows, {"232-1": "111-222", "232-2": None, "232-3": None})
+
     def test_list_txt_with_players_brings_the_last_replays_between_them(self):
         """O Reconectar: as 20 últimas partidas entre os jogadores da sala, no
         jogo da sala, mesmo com muitas outras partidas do servidor depois."""

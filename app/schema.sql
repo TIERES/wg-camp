@@ -65,7 +65,10 @@ CREATE TABLE IF NOT EXISTS live_sessions (
     -- X-Sequence of the last batch written (-1 = none yet) and how many
     -- sequences were skipped (lost on the way) - see spectate.ingest().
     last_sequence INTEGER NOT NULL DEFAULT -1,
-    lost_batches INTEGER NOT NULL DEFAULT 0
+    lost_batches INTEGER NOT NULL DEFAULT 0,
+    -- A partida retomada pelo Reconectar: o session_id do replay que ela
+    -- continua (X-Resume-Of do DLL, desde 2026-12-03) - ver replays.REPLAY_SQL.
+    resume_of TEXT
 );
 
 CREATE INDEX IF NOT EXISTS live_sessions_game_name_idx ON live_sessions(game_name);

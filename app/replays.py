@@ -13,6 +13,14 @@ from .timeutil import format_local
 bp = Blueprint("replays", __name__, url_prefix="/replays")
 
 MIN_REPLAY_DURATION_SECONDS = 300
+# Uma partida retomada pelo Reconectar (live_sessions.resume_of, mandado pelo
+# DLL desde 2026-12-03) começa no meio do jogo: mesmo curta é uma partida de
+# verdade, e o Reconectar pode retomá-la de novo (Walter, 2026-12-03 - uma de
+# 3 min, retomada, sumia da lista). Só no Reconectar: o replay dela começa no
+# ponto salvo, então não serve para assistir do começo (Replays Online).
+MIN_RESUMED_DURATION_SECONDS = 30
+RECONNECTABLE_SQL = ("status = 'finished' AND (duration_seconds >= ? "
+                     "OR (resume_of IS NOT NULL AND duration_seconds >= ?))")
 DEFAULT_LIST_LIMIT = 20
 MAX_LIST_LIMIT = 50
 
@@ -50,8 +58,8 @@ def _replays_between(db, players, game, limit):
     """O Reconectar: os `limit` replays mais novos entre exatamente estes
     jogadores (ninguém a mais, ninguém a menos) e, com `game`, neste jogo."""
     from .listing import like
-    sql = "SELECT * FROM live_sessions WHERE status = 'finished' AND duration_seconds >= ?"
-    params = [MIN_REPLAY_DURATION_SECONDS]
+    sql = "SELECT * FROM live_sessions WHERE " + RECONNECTABLE_SQL
+    params = [MIN_REPLAY_DURATION_SECONDS, MIN_RESUMED_DURATION_SECONDS]
     if game:
         sql += " AND game_name = ?"
         params.append(game)
@@ -156,10 +164,10 @@ def list_txt():
 def _finished_replay_or_404(session_id):
     if not SESSION_ID_RE.match(session_id):
         abort(400, "Session id inválido.")
+    # (the Reconectar downloads a resumed one too - RECONNECTABLE_SQL)
     entry = get_db().execute(
-        """SELECT * FROM live_sessions
-           WHERE session_id = ? AND status = 'finished' AND duration_seconds >= ?""",
-        (session_id, MIN_REPLAY_DURATION_SECONDS),
+        "SELECT * FROM live_sessions WHERE session_id = ? AND " + RECONNECTABLE_SQL,
+        (session_id, MIN_REPLAY_DURATION_SECONDS, MIN_RESUMED_DURATION_SECONDS),
     ).fetchone()
     if not entry:
         abort(404)
