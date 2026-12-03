@@ -2384,6 +2384,32 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertEqual(self.rows("SELECT game_report FROM live_matches WHERE id = ?", live_id)[0]["game_report"],
                          "reportado")
 
+    def test_second_reconnect_of_the_resumed_replay_continues_the_same_card(self):
+        """O 2º Reconectar escolhe o replay da partida retomada (live_sessions.
+        resume_of = o replay do 1º): continua o mesmo card. Abria outro - o card
+        guardava o replay do 1º e o fim da retomada anterior ficava fora da
+        janela de tempo (TUTORIAL x TIERES, 03/12/2026)."""
+        self.post(state(kickoff=1000, frame=5000, goals=(0, 2)))
+        self.abandon(1000)
+        self.stream([("TIERES", 5400)])  # t0: o replay da partida
+        live_id = self.rows("SELECT id FROM live_matches")[0]["id"]
+        resumed = dict(kickoff=0, clock=6000)
+        self.assertIn("id=%d" % live_id, self.reconnect("t0").get_data(as_text=True))
+        self.post(state(frame=30, goals=(0, 2), **resumed), resume="t0")
+        self.post(state(frame=900, goals=(1, 2), **resumed), resume="t0")
+        self.abandon(1000, minutes=5)  # a partida retomada parou também, há 5 min
+        self.stream([("TIERES", 1000)])  # t1: o replay da partida retomada, que começou depois
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_sessions SET resume_of = 't0', started_at = ? WHERE session_id = 't1'",
+                       ((datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat(),))
+            db.commit()
+        self.assertIn("id=%d" % live_id, self.reconnect("t1").get_data(as_text=True))
+        self.post(state(frame=30, goals=(1, 2), **resumed), resume="t1")
+        rows = self.rows("SELECT * FROM live_matches")
+        self.assertEqual(len(rows), 1)  # o mesmo card
+        self.assertEqual((rows[0]["status"], rows[0]["reconnect_session"], rows[0]["local_goals"]), ("live", "t1", 1))
+
     def test_resumed_score_reopens_even_without_the_reconnect_notice(self):
         live_id, match_id = self.interrupted_league_game()
         self.post(state(kickoff=0, frame=30, goals=(0, 2), clock=6000), resume="t0")
