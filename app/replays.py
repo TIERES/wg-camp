@@ -1,4 +1,3 @@
-import lzma
 import re
 from pathlib import Path
 from urllib.parse import parse_qsl
@@ -6,6 +5,7 @@ from urllib.parse import parse_qsl
 from flask import Blueprint, Response, abort, current_app, render_template, request, send_from_directory
 from werkzeug.utils import secure_filename
 
+from . import state_pack
 from .db import get_db
 from .spectate import reap_stale_live_sessions
 from .timeutil import format_local
@@ -23,15 +23,6 @@ SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # Generous ceiling for a single N64 core savestate (retro_serialize() output).
 MAX_STATE_BYTES = 32 * 1024 * 1024
-
-# Since 2026-12-03 kaillera-client packs the state (common/n02_pack.h): after
-# the 4-byte frame comes "N02Z" + the standard .lzma ("alone") format - ~1.5
-# MB instead of ~5. A client that asks for it packed (STATE_ACCEPT_HEADER)
-# gets it as uploaded; an older DLL doesn't know the format, so it gets it
-# unpacked.
-STATE_PACK_MAGIC = b"N02Z"
-STATE_ACCEPT_HEADER = "X-N02-State-Accept"
-PACKED_STATE_SUFFIX = ".n02z"
 
 
 def _download_name(entry):
@@ -207,9 +198,9 @@ def upload_state(session_id):
     stops, everyone else loads this exact state.
 
     Body: 4-byte little-endian frame index the state was taken at, followed
-    by the raw retro_serialize() bytes. Only the latest state matters for a
-    given replay session, so a new upload just overwrites the last one -
-    nothing here needs cleaning up by callers.
+    by the retro_serialize() bytes - packed since 2026-12-03 (state_pack).
+    Only the latest state matters for a given replay session, so a new upload
+    just overwrites the last one - nothing here needs cleaning up by callers.
     """
     _finished_replay_or_404(session_id)
 
@@ -221,32 +212,9 @@ def upload_state(session_id):
     if len(body) < 4:
         abort(400, "Corpo do state save inválido.")
 
-    states = _retryconnect_states_dir()
-    packed_path = states / f"{session_id}.state{PACKED_STATE_SUFFIX}"
-    if body[4:8] == STATE_PACK_MAGIC:
-        raw = _unpack_state(body)
-        if raw is None:
-            abort(400, "State save compactado inválido.")
-        packed_path.write_bytes(body)
-        (states / f"{session_id}.state").write_bytes(raw)
-    else:
-        # An older DLL's raw state: a packed one left from before is stale now.
-        packed_path.unlink(missing_ok=True)
-        (states / f"{session_id}.state").write_bytes(body)
+    if not state_pack.write_state(_retryconnect_states_dir(), f"{session_id}.state", body, 4, MAX_STATE_BYTES):
+        abort(400, "State save compactado inválido.")
     return ("", 204)
-
-
-def _unpack_state(body):
-    """[frame][N02Z + .lzma] -> [frame][raw state], or None if it's damaged
-    or unpacks to more than MAX_STATE_BYTES."""
-    decompressor = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
-    try:
-        raw = decompressor.decompress(body[8:], max_length=MAX_STATE_BYTES)
-    except lzma.LZMAError:
-        return None
-    if not decompressor.eof:
-        return None  # cut short, or bigger than the limit
-    return body[:4] + raw
 
 
 @bp.get("/<session_id>/state")
@@ -256,11 +224,8 @@ def download_state(session_id):
     state_name = f"{session_id}.state"
     if not (_retryconnect_states_dir() / state_name).exists():
         abort(404)
-    # Packed for a client that asks (see STATE_PACK_MAGIC), when there is one.
-    if request.headers.get(STATE_ACCEPT_HEADER, "").strip().lower() == "lzma":
-        packed_name = state_name + PACKED_STATE_SUFFIX
-        if (_retryconnect_states_dir() / packed_name).exists():
-            state_name = packed_name
+    # Packed for a client that asks, when there is one (state_pack).
+    state_name = state_pack.served_name(_retryconnect_states_dir(), state_name)
 
     if current_app.config["SERVE_DOWNLOADS_LOCALLY"]:
         return send_from_directory(str(_retryconnect_states_dir()), state_name, as_attachment=True, download_name=state_name)

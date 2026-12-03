@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl
 
 from flask import Blueprint, abort, current_app, jsonify, request, send_from_directory
 
+from . import state_pack
 from .db import get_db, now
 
 bp = Blueprint("spectate", __name__, url_prefix="/spectate")
@@ -448,12 +449,12 @@ def check_state_request(session_id):
 
 @bp.post("/<session_id>/state")
 def upload_state(session_id):
-    """Host uploads the state request_state() above asked for. Body: 4-byte
-    little-endian frame index followed by the raw retro_serialize() bytes -
-    same shape as retry-connect's /replays/<id>/state (see that endpoint's
-    docstring for why). Clears the pending request as a side effect;
-    overwrites any previous upload for this session, since only the latest
-    ever matters to a spectator jumping to "now"."""
+    """Host uploads the state request_state() above asked for. Body: the
+    frame index and the stream's byte offset (int32 little-endian each), then
+    the retro_serialize() bytes - packed since 2026-12-03 (state_pack). Clears
+    the pending request as a side effect; overwrites any previous upload for
+    this session, since only the latest ever matters to a spectator jumping
+    to "now"."""
     _check_api_key()
     _known_session_or_404(session_id)
 
@@ -466,7 +467,8 @@ def upload_state(session_id):
         abort(400, "Corpo do state save inválido.")
 
     prune_live_states()
-    (_live_states_dir() / f"{session_id}.state").write_bytes(body)
+    if not state_pack.write_state(_live_states_dir(), f"{session_id}.state", body, 8, MAX_STATE_BYTES):
+        abort(400, "State save compactado inválido.")
     db = get_db()
     db.execute("UPDATE live_sessions SET state_requested_at = NULL WHERE session_id = ?", (session_id,))
     db.commit()
@@ -484,7 +486,8 @@ def download_state(session_id):
     if not (_live_states_dir() / state_name).exists():
         abort(404)
 
-    return _send_state(state_name)
+    # Packed for a client that asks, when there is one (state_pack).
+    return _send_state(state_pack.served_name(_live_states_dir(), state_name))
 
 
 def _send_state(state_name):
@@ -523,8 +526,9 @@ def _card_arg():
 def upload_checkpoint(session_id):
     """O host (o PC que manda o Stream ao vivo) sobe o state do começo de um
     card: ?card=<o quadro do começo>, corpo como o de POST .../state abaixo
-    ([quadro:int32][offset no stream:int32][retro_serialize()]) - do mesmo
-    ponto do quadro, então o offset é exato."""
+    ([quadro:int32][offset no stream:int32][retro_serialize()], compactado
+    desde 2026-12-03 - state_pack) - do mesmo ponto do quadro, então o
+    offset é exato."""
     _check_api_key()
     _known_session_or_404(session_id)
     card = _card_arg()
@@ -536,10 +540,8 @@ def upload_checkpoint(session_id):
     if len(body) < 8:
         abort(400, "Corpo do state save inválido.")
     prune_live_states()
-    folder = _live_states_dir()
-    temp = folder / (checkpoint_name(session_id, card) + ".part")
-    temp.write_bytes(body)
-    temp.replace(folder / checkpoint_name(session_id, card))
+    if not state_pack.write_state(_live_states_dir(), checkpoint_name(session_id, card), body, 8, MAX_STATE_BYTES):
+        abort(400, "State save compactado inválido.")
     return ("", 204)
 
 
@@ -551,4 +553,4 @@ def download_checkpoint(session_id):
     card = _card_arg()
     if not has_checkpoint(session_id, card):
         abort(404)
-    return _send_state(checkpoint_name(session_id, card))
+    return _send_state(state_pack.served_name(_live_states_dir(), checkpoint_name(session_id, card)))
