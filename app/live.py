@@ -367,11 +367,22 @@ def _reconnect_target(db, session_id, players=None, content=None):
     """A partida que o Reconectar retoma: a que ele já reabriu com esta sessão
     ou a última partida (não de teste, com os dois logados) jogada no replay
     escolhido (live_sessions.session_id) - entre os jogadores dele e, com
-    players/content, dos mesmos jogadores e ISO. None sem nenhuma."""
-    row = db.execute("SELECT * FROM live_matches WHERE reconnect_session = ? AND is_test = 0 "
-                     "ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
-    if row is not None:
-        return row
+    players/content, dos mesmos jogadores e ISO. None sem nenhuma.
+
+    O replay de uma partida retomada (live_sessions.resume_of, o 2º Reconectar
+    da mesma partida) leva à partida que o replay de antes reabriu: segue a
+    corrente. Abria outro card - o de antes guardava o replay do 1º Reconectar,
+    e o fim da retomada anterior ficava fora da janela de tempo abaixo
+    (TUTORIAL x TIERES, 03/12/2026)."""
+    sid, seen = session_id, set()
+    while sid and sid not in seen and len(seen) < 20:
+        seen.add(sid)
+        row = db.execute("SELECT * FROM live_matches WHERE reconnect_session = ? AND is_test = 0 "
+                         "ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+        if row is not None:
+            return row
+        link = db.execute("SELECT resume_of FROM live_sessions WHERE session_id = ?", (sid,)).fetchone()
+        sid = link["resume_of"] if link is not None else None
     replay = db.execute("SELECT * FROM live_sessions WHERE session_id = ?", (session_id,)).fetchone()
     if replay is None:
         return None
