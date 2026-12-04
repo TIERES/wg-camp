@@ -2521,16 +2521,44 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertIn("Jogos: 1 de 2 (soma 3 x 2) - falta 1 jogo.",
                       client.get("/torneios/amistosos/%d" % fid).get_data(as_text=True))
 
-    def test_reconnect_does_not_reopen_a_friendly_game_already_summed(self):
-        """O amistoso já fechou com a soma dos jogos: o jogo interrompido não volta."""
+    def test_reconnect_reopens_an_unconfirmed_reported_friendly_game_and_recalculates(self):
+        """Reconectar após a soma não confirmada continua o mesmo jogo e recompõe o agregado."""
         fid = self.tiebreak_friendly(5, games=1)
         self.post(state(kickoff=1000, frame=5000, goals=(0, 1)))
         self.abandon(1000)
         self.stream([("TIERES", 5400)])
         self.cards()
-        self.assertEqual(self.rows("SELECT status FROM friendly_matches WHERE id = ?", fid)[0]["status"], "reported")
-        self.assertIn("id=0", self.reconnect("t0").get_data(as_text=True))
-        self.assertEqual(self.rows("SELECT status FROM live_matches")[0]["status"], "abandoned")
+        live_id = self.rows("SELECT id FROM live_matches WHERE friendly_id = ?", fid)[0]["id"]
+        friendly = self.rows("SELECT * FROM friendly_matches WHERE id = ?", fid)[0]
+        self.assertEqual((friendly["status"], friendly["game_report"], friendly["home_goals"], friendly["away_goals"]),
+                         ("reported", 1, 0, 1))
+
+        self.assertIn("id=%d" % live_id, self.reconnect("t0").get_data(as_text=True))
+        friendly = self.rows("SELECT * FROM friendly_matches WHERE id = ?", fid)[0]
+        live = self.rows("SELECT * FROM live_matches WHERE id = ?", live_id)[0]
+        self.assertEqual((friendly["status"], friendly["game_report"], friendly["quitter_id"]),
+                         ("accepted", 0, None))
+        self.assertEqual((live["status"], live["reconnect_session"], live["game_report"]),
+                         ("live", "t0", None))
+
+        resumed = dict(kickoff=0, clock=6000)
+        self.post(state(frame=30, goals=(1, 0), **resumed), resume="t0")
+        self.post(state(frame=90000, goals=(2, 1), period=1, final=True,
+                        **dict(resumed, clock=0)), resume="t0")
+        self.settle()
+        self.end_session()
+        self.cards()
+
+        live = self.rows("SELECT * FROM live_matches WHERE id = ?", live_id)[0]
+        friendly = self.rows("SELECT * FROM friendly_matches WHERE id = ?", fid)[0]
+        game = self.rows("SELECT * FROM friendly_games WHERE friendly_id = ? AND live_match_id = ?",
+                         fid, live_id)[0]
+        self.assertEqual((live["status"], live["local_goals"], live["visita_goals"], live["agreed"]),
+                         ("finished", 2, 1, 1))
+        self.assertEqual((friendly["status"], friendly["home_goals"], friendly["away_goals"], friendly["quitter_id"]),
+                         ("reported", 2, 1, None))
+        self.assertEqual((game["home_goals"], game["away_goals"], game["quit"]), (2, 1, 0))
+        self.assertEqual(self.rows("SELECT COUNT(*) AS n FROM live_matches WHERE friendly_id = ?", fid)[0]["n"], 1)
 
     def test_old_pending_interrupted_reports_lose_the_deadline(self):
         from app.db import ensure_live_columns

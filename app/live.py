@@ -374,40 +374,68 @@ def _reconnect_target(db, session_id, players=None, content=None):
     corrente. Abria outro card - o de antes guardava o replay do 1º Reconectar,
     e o fim da retomada anterior ficava fora da janela de tempo abaixo
     (TUTORIAL x TIERES, 03/12/2026)."""
-    sid, seen = session_id, set()
+    sid, seen, replay_chain = session_id, set(), []
     while sid and sid not in seen and len(seen) < 20:
         seen.add(sid)
         row = db.execute("SELECT * FROM live_matches WHERE reconnect_session = ? AND is_test = 0 "
                          "ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
         if row is not None:
             return row
-        link = db.execute("SELECT resume_of FROM live_sessions WHERE session_id = ?", (sid,)).fetchone()
-        sid = link["resume_of"] if link is not None else None
-    replay = db.execute("SELECT * FROM live_sessions WHERE session_id = ?", (session_id,)).fetchone()
-    if replay is None:
-        return None
-    names = _nickset((replay["player_names"] or "").split(","))
-    until = replay["ended_at"] or now()
-    for row in db.execute(
-            "SELECT * FROM live_matches WHERE is_test = 0 AND verified = 1 AND started_at <= ? "
-            "AND COALESCE(finished_at, updated_at) >= ? ORDER BY COALESCE(finished_at, updated_at) DESC, id DESC",
-            (until, replay["started_at"])):
-        nicks = _nickset(json.loads(row["players_json"]))
-        if not nicks or not nicks <= names:
-            continue
-        if players is not None and nicks != _nickset(players):
-            continue
-        if content is not None and row["content_id"] != content:
-            continue
-        return row  # a última dos jogadores no replay (terminada ou não)
+        replay = db.execute("SELECT * FROM live_sessions WHERE session_id = ?", (sid,)).fetchone()
+        if replay is None:
+            break
+        replay_chain.append(replay)
+        sid = replay["resume_of"]
+
+    # Um Reconectar pode começar depois do fim do card interrompido. Nesse caso,
+    # a janela da sessão retomada não cruza a partida original; use a sessão de
+    # origem da cadeia (a mais antiga) para achar a última partida jogada nela.
+    for replay in reversed(replay_chain):
+        names = _nickset((replay["player_names"] or "").split(","))
+        until = replay["ended_at"] or now()
+        for row in db.execute(
+                "SELECT * FROM live_matches WHERE is_test = 0 AND verified = 1 AND started_at <= ? "
+                "AND COALESCE(finished_at, updated_at) >= ? "
+                "ORDER BY COALESCE(finished_at, updated_at) DESC, id DESC",
+                (until, replay["started_at"])):
+            nicks = _nickset(json.loads(row["players_json"]))
+            if not nicks or not nicks <= names:
+                continue
+            if players is not None and nicks != _nickset(players):
+                continue
+            if content is not None and row["content_id"] != content:
+                continue
+            return row
     return None
+
+
+def _reported_friendly_reopenable(db, match):
+    """Um placar do amistoso ainda não confirmado pode voltar à sessão para
+    terminar a mesma partida. O jogo precisa estar na soma e ser o mais recente."""
+    if not (match["game_report"] or "").startswith("reportado"):
+        return False
+    friendly = db.execute(
+        "SELECT status, game_report, reported_by, first_confirmed_by, confirmed_at "
+        "FROM friendly_matches WHERE id = ?", (match["friendly_id"],)).fetchone()
+    if (friendly is None or friendly["status"] != "reported" or friendly["game_report"] != 1
+            or friendly["reported_by"] is not None or friendly["first_confirmed_by"] is not None
+            or friendly["confirmed_at"] is not None):
+        return False
+    if db.execute("SELECT 1 FROM friendly_game_confirms WHERE friendly_id = ? LIMIT 1",
+                  (match["friendly_id"],)).fetchone():
+        return False
+    if db.execute("SELECT 1 FROM friendly_games WHERE friendly_id = ? AND live_match_id = ?",
+                  (match["friendly_id"], match["id"])).fetchone() is None:
+        return False
+    return db.execute("SELECT 1 FROM live_matches WHERE friendly_id = ? AND is_test = 0 AND id > ? LIMIT 1",
+                      (match["friendly_id"], match["id"])).fetchone() is None
 
 
 def _can_reopen(db, match):
     """A partida ainda pode voltar a valer? Não terminada e, no jogo de
     campeonato, sem placar liberado (só o de quando parou, sem confirmação) e
     sem outra partida dos dois para o mesmo jogo depois dela; no amistoso,
-    antes de as partidas da sessão virarem o placar dele."""
+    antes da sessão fechar a soma, ou com a soma reportada sem confirmação."""
     if match["status"] == "finished" or match["is_test"] or match["deleted_at"]:
         return False  # (o card que os jogadores excluíram não volta: o Reconectar abre outro)
     if match["quit_nick"]:
@@ -430,10 +458,11 @@ def _can_reopen(db, match):
         # depois de os dois saírem da sala (TIERES x JeffersonCoimbra, 30/11/2026).
         if match["status"] == "live" or not match["game_report"]:
             return True
-        if match["game_report"] not in (FRIENDLY_WAITING_NOTE, FRIENDLY_PENDING_NOTE):
-            return False
-        friendly = db.execute("SELECT status FROM friendly_matches WHERE id = ?", (match["friendly_id"],)).fetchone()
-        return friendly is not None and friendly["status"] == "accepted"
+        if match["game_report"] in (FRIENDLY_WAITING_NOTE, FRIENDLY_PENDING_NOTE):
+            friendly = db.execute("SELECT status FROM friendly_matches WHERE id = ?",
+                                  (match["friendly_id"],)).fetchone()
+            return friendly is not None and friendly["status"] == "accepted"
+        return _reported_friendly_reopenable(db, match)
     return True
 
 
@@ -450,14 +479,24 @@ def reopen(db, match, session_id):
     if not _can_reopen(db, match):
         return False
     clear = False
+    reported_friendly = bool(match["friendly_id"] and _reported_friendly_reopenable(db, match))
     if match["tournament_match_id"]:
         if (match["game_report"] or "").startswith("reportado"):
             reports.withdraw_interrupted(db, match["tournament_match_id"], RECONNECT_NOTE % match["id"])
         clear = True  # sem placar no jogo: a partida retomada reporta no fim (ou ao parar de novo)
     elif match["friendly_id"] and match["game_report"]:
-        # Esperando os outros jogos do amistoso (_can_reopen): volta a ser um jogo da
-        # sessão, e o fim da partida retomada (ou ela parada de novo) entra na soma
-        # quando a sessão acabar (_report_friendlies só olha jogos sem game_report).
+        if reported_friendly:
+            # A soma ainda não confirmada volta a ficar aberta. Recoloca na fila
+            # todos os jogos que formavam o agregado para recalculá-lo ao fim
+            # da sessão, com o resultado da partida retomada.
+            db.execute("UPDATE live_matches SET game_report = NULL WHERE id IN "
+                       "(SELECT live_match_id FROM friendly_games WHERE friendly_id = ? AND live_match_id IS NOT NULL)",
+                       (match["friendly_id"],))
+            db.execute(
+                "UPDATE friendly_matches SET status = 'accepted', home_goals = 0, away_goals = 0, "
+                "home_pens = NULL, away_pens = NULL, reported_by = NULL, reported_at = NULL, game_report = 0, "
+                "first_confirmed_by = NULL, quitter_id = NULL, confirmed_at = NULL, updated_at = ? WHERE id = ?",
+                (now(), match["friendly_id"]))
         clear = True
     db.execute("UPDATE live_matches SET status = 'live', reconnecting_at = ?, reconnect_session = ?, "
                "game_report = CASE WHEN ? THEN NULL ELSE game_report END WHERE id = ?",
