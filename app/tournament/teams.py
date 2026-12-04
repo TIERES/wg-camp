@@ -1,7 +1,7 @@
 """Base de times dos torneios (clubes, seleções e times criados pelo admin).
 
-A base inicial vem de teams_seed.json (gerado a partir do football-logos.cc
-e do flag-icons - ver "source" no arquivo) e é carregada por seed_teams() no
+A base inicial vem de teams_seed.json (gerado a partir do football-logos.cc,
+Arena17 e flag-icons - ver "source" no arquivo) e é carregada por seed_teams() no
 migrate_db/init_db: só insere o que falta, então nomes e escudos editados
 pelo admin não são sobrescritos.
 
@@ -53,6 +53,9 @@ def seed_teams(db):
     for seq, group in enumerate(seed["groups"]):
         db.execute("INSERT OR IGNORE INTO team_groups (slug, name, seq, created_at) VALUES (?, ?, ?, ?)",
                    (group["slug"], group["name"], seq, stamp))
+        # Atualiza o rótulo e a posição do catálogo, sem apagar membros antigos.
+        db.execute("UPDATE team_groups SET name = ?, seq = ? WHERE slug = ?",
+                   (group["name"], seq, group["slug"]))
         group_id = db.execute("SELECT id FROM team_groups WHERE slug = ?", (group["slug"],)).fetchone()[0]
         for key in group["teams"]:
             db.execute("INSERT OR IGNORE INTO team_group_members (group_id, team_id) "

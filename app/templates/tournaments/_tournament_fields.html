@@ -210,6 +210,7 @@
       <p class="team-count-line">Times escolhidos: <strong id="team-count">0</strong> <small class="muted">(pelo menos um por vaga)</small></p>
       <div class="form-row team-tools">
         <label class="wide">Buscar time<input type="search" id="team-filter" maxlength="60" placeholder="Nome do time..." autocomplete="off"></label>
+        <label class="team-league-filter">Filtrar por liga<select id="team-league-filter"><option value="">Todas as ligas</option>{% for g in catalog %}<option value="{{ g.group.slug }}">{{ g.group.name }}</option>{% endfor %}</select></label>
         <button type="button" class="secondary" id="loose-add" hidden>Adicionar time avulso</button>
         <label class="button secondary team-csv-button">Importar CSV<input type="file" id="team-csv" accept=".csv,.txt,text/csv,text/plain" hidden></label>
         <label class="check only-checked"><input type="checkbox" id="only-checked"> Somente times escolhidos</label>

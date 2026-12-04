@@ -75,15 +75,16 @@
   var groupsBox = picker.querySelector('.team-groups');
   var chosen = document.getElementById('team-chosen'), chosenEmpty = document.getElementById('team-chosen-empty');
   var filter = document.getElementById('team-filter'), onlyChecked = document.getElementById('only-checked');
+  var leagueFilter = document.getElementById('team-league-filter');
   var looseAdd = document.getElementById('loose-add'), looseMsg = document.getElementById('loose-msg');
   function plain(s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
   // Cada time uma vez (o mesmo time pode estar em dois grupos): nome e escudo.
   function teamsById() {
     var out = {};
     groupsBox.querySelectorAll('input[name=team_ids]').forEach(function (el) {
-      if (out[el.value]) return;
       var opt = el.closest('.team-option'), img = opt.querySelector('img');
-      out[el.value] = { id: el.value, name: opt.textContent.trim(), image: img ? img.src : '' };
+      if (!out[el.value]) out[el.value] = { id: el.value, name: opt.textContent.trim(), image: img ? img.src : '', groups: {} };
+      out[el.value].groups[opt.closest('.team-group').dataset.group] = true;
     });
     return out;
   }
@@ -123,7 +124,10 @@
   // à mostra (para desfazer) até a lista ser montada de novo.
   function renderChosen() {
     var q = plain(filter.value), all = teamsById();
-    var list = Object.keys(checkedIds()).map(function (id) { return all[id]; }).filter(Boolean)
+    var group = leagueFilter.value;
+    var list = Object.keys(checkedIds()).map(function (id) { return all[id]; }).filter(function (team) {
+      return team && (!group || team.groups[group]);
+    })
       .sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR'); });
     chosen.textContent = '';
     list.forEach(function (team) {
@@ -136,6 +140,7 @@
       chosen.appendChild(label);
     });
     chosenEmpty.hidden = list.length > 0;
+    chosenEmpty.textContent = group ? 'Nenhum time escolhido nesta liga.' : 'Nenhum time escolhido ainda.';
   }
   function showChosen(on) {
     onlyChecked.checked = on;
@@ -162,15 +167,15 @@
   // Busca sem diferenciar acentos/maiúsculas; se nenhum time tem exatamente o nome
   // digitado, oferece criá-lo como time avulso.
   function filterTeams() {
-    var q = plain(filter.value), all = teamsById(), exact = false;
+    var q = plain(filter.value), selectedGroup = leagueFilter.value, all = teamsById(), exact = false;
     Object.keys(all).forEach(function (id) { exact = exact || plain(all[id].name) === q; });
     if (onlyChecked.checked) {
       renderChosen();
     } else {
       picker.querySelectorAll('.team-group').forEach(function (group) {
-        var any = false;
+        var any = false, inSelectedGroup = !selectedGroup || group.dataset.group === selectedGroup;
         group.querySelectorAll('.team-option').forEach(function (opt) {
-          var show = !q || plain(opt.dataset.name).indexOf(q) >= 0;
+          var show = inSelectedGroup && (!q || plain(opt.dataset.name).indexOf(q) >= 0);
           opt.hidden = !show; any = any || show;
         });
         group.hidden = !any;
@@ -186,6 +191,7 @@
     filter.focus({ preventScroll: true });
   }
   filter.addEventListener('input', function () { looseMsg.hidden = true; filterTeams(); });
+  leagueFilter.addEventListener('change', filterTeams);
   onlyChecked.addEventListener('change', function () { showChosen(onlyChecked.checked); });
   // Ao enviar, um time marcado em dois grupos vai uma vez só.
   form.addEventListener('submit', function () {

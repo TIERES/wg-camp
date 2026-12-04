@@ -2,7 +2,7 @@
 "groups": [
 {
 "slug": "brasileirao-a",
-"name": "Brasileirão Série A",
+"name": "Brasileirão Série A (Brasil)",
 "teams": [
 "brazil/athletico-paranaense",
 "brazil/atletico-mineiro",
@@ -28,7 +28,7 @@
 },
 {
 "slug": "brasileirao-b",
-"name": "Brasileirão Série B",
+"name": "Brasileirão Série B (Brasil)",
 "teams": [
 "brazil/america-mineiro",
 "brazil/athletic",
@@ -50,6 +50,132 @@
 "brazil/sao-bernardo",
 "brazil/sport-recife",
 "brazil/vila-nova"
+]
+},
+{
+"slug": "mls",
+"name": "MLS (EUA)",
+"teams": [
+"usa/atlanta-united",
+"usa/austins-fc",
+"usa/charlotte-fc",
+"usa/chicago-fire-fc",
+"usa/fc-cincinnati",
+"usa/cf-montreal",
+"usa/colorado-rapids",
+"usa/columbus-crew",
+"usa/dc-united",
+"usa/fc-dallas",
+"usa/houston-dynamo",
+"usa/sporting-kansas-city",
+"usa/la-galaxy",
+"usa/los-angeles-fc",
+"usa/inter-miami-cf",
+"usa/minnesota-united-fc",
+"usa/nashville-sc",
+"usa/new-england-revolution",
+"usa/new-york-red-bulls",
+"usa/new-york-city-fc",
+"usa/orlando-city",
+"usa/philadelphia-union",
+"usa/portland-timbers",
+"usa/real-salt-lake",
+"usa/san-diego-fc",
+"usa/san-jose-earthquakes",
+"usa/seattle-sounders-fc",
+"usa/st-louis-city-sc",
+"usa/toronto-fc",
+"usa/vancouver-whitecaps-fc"
+]
+},
+{
+"slug": "mls-2000",
+"name": "MLS 2000 (EUA)",
+"teams": [
+"usa/arena17-mls-2000/chicago-fire",
+"usa/colorado-rapids",
+"usa/arena17-mls-2000/dallas-burn-fc",
+"usa/dc-united",
+"usa/arena17-mls-2000/kc-wizards",
+"usa/la-galaxy",
+"usa/arena17-mls-2000/metro-stars",
+"usa/arena17-mls-2000/miami-fusion",
+"usa/san-jose-earthquakes",
+"usa/arena17-mls-2000/tampa-bay-mutiny"
+]
+},
+{
+"slug": "usl-championship",
+"name": "USL Championship (EUA)",
+"teams": [
+"usa/birmingham-legion-fc",
+"usa/charleston-battery",
+"usa/fc-tulsa",
+"usa/colorado-springs-switchbacks-fc",
+"usa/detroit-city-fc",
+"usa/el-paso-locomotive-fc",
+"usa/hartford-athletic",
+"usa/las-vegas-lights-fc",
+"usa/lexington-sc",
+"usa/loudoun-united-fc",
+"usa/louisville-city-fc",
+"usa/indy-eleven",
+"usa/miami-fc",
+"usa/monterey-bay-fc",
+"usa/new-mexico-united",
+"usa/oakland-roots-sc",
+"usa/orange-county-sc",
+"usa/phoenix-rising-fc",
+"usa/pittsburgh-riverhounds-sc",
+"usa/sacramento-republic-fc",
+"usa/san-antonio-fc",
+"usa/brooklyn",
+"usa/tampa-bay-rowdies",
+"usa/rhode-island",
+"usa/sporting-jax"
+]
+},
+{
+"slug": "liga-mx",
+"name": "Liga MX (México)",
+"teams": [
+"mexico/cruz-azul",
+"mexico/toluca",
+"mexico/tigres-uanl",
+"mexico/unam-pumas",
+"mexico/monterrey",
+"mexico/atletico-de-san-luis",
+"mexico/club-tijuana",
+"mexico/club-america",
+"mexico/cd-guadalajara",
+"mexico/atlas",
+"mexico/club-leon",
+"mexico/fc-juarez",
+"mexico/necaxa",
+"mexico/puebla",
+"mexico/pachuca",
+"mexico/queretaro-fc",
+"mexico/santos-laguna",
+"mexico/atlante"
+]
+},
+{
+"slug": "liga-expansion-mx",
+"name": "Liga de Expansión MX (México)",
+"teams": [
+"mexico/tepatitlan-fc",
+"mexico/cancun-fc",
+"mexico/atletico-morelia",
+"mexico/atletico-la-paz",
+"mexico/jaiba-brava",
+"mexico/mineros-de-zacatecas",
+"mexico/tapatio",
+"mexico/tlaxcala-fc",
+"mexico/venados-fc",
+"mexico/alebrijes-de-oaxaca",
+"mexico/dorados-de-sinaloa",
+"mexico/correcaminos-uat",
+"mexico/leones-negros-udeg"
 ]
 },
 {
@@ -79,6 +205,36 @@
 ]
 },
 {
+"slug": "championship",
+"name": "Championship (Inglaterra)",
+"teams": [
+"england/west-ham",
+"england/birmingham",
+"england/blackburn-rovers",
+"england/bolton",
+"england/bristol-city",
+"england/burnley",
+"england/cardiff-city",
+"england/charlton",
+"england/derby-county",
+"england/lincoln-city",
+"england/middlesbrough",
+"england/millwall",
+"england/norwich-city",
+"england/portsmouth",
+"england/preston-north-end",
+"england/queens-park-rangers",
+"england/sheffield-united",
+"england/southampton",
+"england/stoke-city",
+"england/swansea-city",
+"england/watford",
+"england/west-bromwich-albion",
+"england/wolves",
+"england/wrexham"
+]
+},
+{
 "slug": "la-liga",
 "name": "La Liga (Espanha)",
 "teams": [
@@ -102,6 +258,32 @@
 "spain/osasuna",
 "spain/racing",
 "spain/rayo-vallecano"
+]
+},
+{
+"slug": "la-liga-2",
+"name": "La Liga 2 (Espanha)",
+"teams": [
+"spain/albacete",
+"spain/almeria",
+"spain/burgos",
+"spain/cadiz",
+"spain/castellon",
+"spain/ceuta",
+"spain/cordoba",
+"spain/eibar",
+"spain/fc-andorra",
+"spain/girona",
+"spain/granada",
+"spain/las-palmas",
+"spain/leganes",
+"spain/mallorca",
+"spain/oviedo",
+"spain/sporting-gijon",
+"spain/tenerife",
+"spain/valladolid",
+"spain/sabadell",
+"spain/eldense"
 ]
 },
 {
@@ -131,6 +313,32 @@
 ]
 },
 {
+"slug": "serie-b-italia",
+"name": "Serie B (Itália)",
+"teams": [
+"italy/carrarese",
+"italy/catanzaro",
+"italy/cesena",
+"italy/cremonese",
+"italy/empoli",
+"italy/juve-stabia",
+"italy/mantova-1911",
+"italy/modena",
+"italy/padova",
+"italy/palermo",
+"italy/pisa",
+"italy/sampdoria",
+"italy/suditrol",
+"italy/verona",
+"italy/vicenza",
+"italy/us-avellino-1912",
+"italy/virtus-entella",
+"italy/arezzo",
+"italy/ascoli",
+"italy/benevento"
+]
+},
+{
 "slug": "bundesliga",
 "name": "Bundesliga (Alemanha)",
 "teams": [
@@ -152,6 +360,30 @@
 "germany/paderborn",
 "germany/sv-elversberg",
 "germany/vfb-stuttgart"
+]
+},
+{
+"slug": "2-bundesliga",
+"name": "2. Bundesliga (Alemanha)",
+"teams": [
+"germany/arminia-bielefeld",
+"germany/vfl-bochum",
+"germany/darmstadt",
+"germany/dynamo-dresden",
+"germany/energie-cottbus",
+"germany/eintracht-braunschweig",
+"germany/spvgg-greuther-furth",
+"germany/hannover-96",
+"germany/fc-heidenheim",
+"germany/hertha-bsc",
+"germany/holstein-kiel",
+"germany/fc-kaiserslautern",
+"germany/karlsruher",
+"germany/1-fc-magdeburg",
+"germany/fc-nurnberg",
+"germany/osnabruck",
+"germany/st-pauli",
+"germany/wolfsburg"
 ]
 },
 {
@@ -179,6 +411,30 @@
 ]
 },
 {
+"slug": "ligue-2",
+"name": "Ligue 2 (França)",
+"teams": [
+"france/annecy",
+"france/boulogne",
+"france/clermont-foot",
+"france/dunkerque",
+"france/grenoble-foot-38",
+"france/guingamp",
+"france/montpellier",
+"france/nancy",
+"france/nantes",
+"france/pau",
+"france/stade-de-reims",
+"france/red-star-fc",
+"france/rodez-af",
+"france/stade-lavallois",
+"france/as-saint-etienne",
+"france/fc-metz",
+"france/dijon",
+"france/sochaux"
+]
+},
+{
 "slug": "primeira-liga",
 "name": "Primeira Liga (Portugal)",
 "teams": [
@@ -203,6 +459,27 @@
 ]
 },
 {
+"slug": "liga-2-portugal",
+"name": "Liga 2 (Portugal)",
+"teams": [
+"portugal/academica-de-coimbra",
+"portugal/amarante",
+"portugal/avs-futebol-sad",
+"portugal/chaves",
+"portugal/farense",
+"portugal/feirense",
+"portugal/felgueiras",
+"portugal/leiria",
+"portugal/leixoes",
+"portugal/lusitania",
+"portugal/penafiel",
+"portugal/portimonense",
+"portugal/tondela",
+"portugal/torreense",
+"portugal/vizela"
+]
+},
+{
 "slug": "eredivisie",
 "name": "Eredivisie (Holanda)",
 "teams": [
@@ -224,6 +501,28 @@
 "netherlands/willem-ii",
 "netherlands/pec-zwolle",
 "netherlands/sc-cambuur"
+]
+},
+{
+"slug": "eerste-divisie",
+"name": "Eerste Divisie (Holanda)",
+"teams": [
+"netherlands/almere-city-fc",
+"netherlands/fc-emmen",
+"netherlands/heracles-almelo",
+"netherlands/nac-breda",
+"netherlands/rkc-waalwijk",
+"netherlands/roda-jc-kerkrade",
+"netherlands/top-oss",
+"netherlands/vitesse",
+"netherlands/volendam",
+"netherlands/vvv-venlo",
+"netherlands/de-graafschap",
+"netherlands/fc-den-bosch",
+"netherlands/fc-eindhoven",
+"netherlands/fc-dordrecht",
+"netherlands/helmond-sport",
+"netherlands/mvv-maastricht"
 ]
 },
 {
@@ -259,7 +558,51 @@
 "argentina/union",
 "argentina/velez-sarsfield",
 "argentina/gimnasia-y-esgrima",
-"argentina/estudiantes-de-rio-cuarto"
+"argentina/estudiantes-de-rio-cuarto",
+"argentina/argentinos-juniors",
+"argentina/platense"
+]
+},
+{
+"slug": "primera-nacional",
+"name": "Primera Nacional (Argentina)",
+"teams": [
+"argentina/almagro",
+"argentina/all-boys",
+"argentina/atletico-atlanta",
+"argentina/colegiales",
+"argentina/deportivo-madryn",
+"argentina/deportivo-maipu",
+"argentina/ferro-carril-oeste",
+"argentina/gimnasia-y-tiro",
+"argentina/godoy-cruz",
+"argentina/guemes",
+"argentina/los-andes",
+"argentina/patronato",
+"argentina/quilmes",
+"argentina/racing",
+"argentina/san-martin-tucuman",
+"argentina/san-martin-san-juan",
+"argentina/san-miguel",
+"argentina/tristan-suarez",
+"argentina/estudiantes-de-buenos-aires",
+"argentina/deportivo-moron",
+"argentina/gimnasia-de-jujuy",
+"argentina/temperley",
+"argentina/agropecuario-argentino",
+"argentina/chaco-for-ever",
+"argentina/chacarita-juniors",
+"argentina/defensores-de-belgrano",
+"argentina/nueva-chicago",
+"argentina/san-telmo",
+"argentina/mitre-santiago-del-estero",
+"argentina/almirante-brown",
+"argentina/central-norte",
+"argentina/colon-santa-fe",
+"argentina/atletico-rafaela",
+"argentina/acassuso",
+"argentina/ferrocarril-midland",
+"argentina/ciudad-de-bolivar"
 ]
 },
 {
@@ -285,6 +628,26 @@
 ]
 },
 {
+"slug": "segunda-uruguai",
+"name": "Segunda División (Uruguai)",
+"teams": [
+"uruguay/plaza-colonia",
+"uruguay/river-plate",
+"uruguay/miramar-misiones",
+"uruguay/atenas-de-san-carlos",
+"uruguay/cerrito",
+"uruguay/fenix",
+"uruguay/oriental-de-la-paz",
+"uruguay/colon-fc",
+"uruguay/rentistas",
+"uruguay/huracan-fc",
+"uruguay/uruguay-montevideo",
+"uruguay/la-luz",
+"uruguay/tacuarembo-fc",
+"uruguay/paysandu-fc"
+]
+},
+{
 "slug": "chile",
 "name": "Primera División (Chile)",
 "teams": [
@@ -304,6 +667,28 @@
 "chile/deportes-limache",
 "chile/universidad-de-concepcion",
 "chile/deportes-concepcion"
+]
+},
+{
+"slug": "primera-b-chile",
+"name": "Primera B (Chile)",
+"teams": [
+"chile/union-espanola",
+"chile/deportes-iquique",
+"chile/rangers-de-talca",
+"chile/cobreloa",
+"chile/santiago-wanderers",
+"chile/deportes-antofagasta",
+"chile/magallanes",
+"chile/san-luis-de-quillota",
+"chile/deportes-puerto-montt",
+"chile/deportes-recoleta",
+"chile/san-marcos-de-arica",
+"chile/deportes-copiapo",
+"chile/deportes-temuco",
+"chile/curico-unido",
+"chile/union-san-felipe",
+"chile/deportes-santa-cruz"
 ]
 },
 {
@@ -338,6 +723,28 @@
 ]
 },
 {
+"slug": "primera-b-colombia",
+"name": "Primera B (Colômbia)",
+"teams": [
+"colombia/atletico-fc",
+"colombia/barranquilla-fc",
+"colombia/boca-juniors-de-cali",
+"colombia/bogota-fc",
+"colombia/deportes-quindio",
+"colombia/envigado",
+"colombia/independiente-valle-del-cauca",
+"colombia/inter-de-palmira",
+"colombia/itagui-leones",
+"colombia/orsomarso",
+"colombia/patriotas",
+"colombia/real-cartagena",
+"colombia/real-cundinamarca",
+"colombia/real-santander",
+"colombia/tigres-fc",
+"colombia/union-magdalena"
+]
+},
+{
 "slug": "paraguai",
 "name": "Primera División (Paraguai)",
 "teams": [
@@ -356,6 +763,28 @@
 "paraguay/general-caballero-jlm",
 "paraguay/club-atletico-tembetary",
 "paraguay/presidente-hayes"
+]
+},
+{
+"slug": "division-intermedia",
+"name": "División Intermedia (Paraguai)",
+"teams": [
+"paraguay/12-de-junio",
+"paraguay/3-de-noviembre",
+"paraguay/club-atletico-tembetary",
+"paraguay/benjamin-aceval",
+"paraguay/deportivo-capiata",
+"paraguay/deportivo-santani",
+"paraguay/encarnacion-fc",
+"paraguay/fernando-de-la-mora",
+"paraguay/general-caballero-jlm",
+"paraguay/guairena-fc",
+"paraguay/independiente-fbc",
+"paraguay/paraguari-ac",
+"paraguay/resistencia",
+"paraguay/sol-de-america",
+"paraguay/sportivo-carapegua",
+"paraguay/tacuary"
 ]
 },
 {
@@ -394,8 +823,32 @@
 ]
 },
 {
+"slug": "liga-2-peru",
+"name": "Liga 2 (Peru)",
+"teams": [
+"peru/academia-cantolao",
+"peru/ada-jaen",
+"peru/ayacucho",
+"peru/universidad-cesar-vallejo",
+"peru/bentin-tacna-heroica",
+"peru/estudiantil-cni",
+"peru/santos-fc",
+"peru/alianza-universidad",
+"peru/union-minas",
+"peru/universidad-san-martin",
+"peru/deportivo-llacuabamba",
+"peru/carlos-a-mannucci",
+"peru/sport-huancayo-ii",
+"peru/union-comercio",
+"peru/comerciantes-fc",
+"peru/deportivo-binacional",
+"peru/fc-san-marcos",
+"peru/pirata-fc"
+]
+},
+{
 "slug": "equador",
-"name": "Liga Pro (Equador)",
+"name": "Serie A (Equador)",
 "teams": [
 "ecuador/independiente-del-valle",
 "ecuador/barcelona-sc",
@@ -419,6 +872,24 @@
 ]
 },
 {
+"slug": "serie-b-equador",
+"name": "Serie B (Equador)",
+"teams": [
+"ecuador/22-de-julio",
+"ecuador/9-de-octubre",
+"ecuador/atletico-rojiblanco",
+"ecuador/cuenca-juniors",
+"ecuador/cumbaya",
+"ecuador/el-nacional",
+"ecuador/gualaceo",
+"ecuador/independiente-juniors",
+"ecuador/liga-de-portoviejo",
+"ecuador/san-antonio",
+"ecuador/santo-domingo",
+"ecuador/vinotinto-ecuador"
+]
+},
+{
 "slug": "bolivia",
 "name": "Primera División (Bolívia)",
 "teams": [
@@ -439,7 +910,83 @@
 "bolivia/abb",
 "bolivia/universitario-de-vinto",
 "bolivia/real-santa-cruz",
-"bolivia/universitario-de-sucre"
+"bolivia/universitario-de-sucre",
+"bolivia/real-potosi"
+]
+},
+{
+"slug": "copa-simon-bolivar",
+"name": "Copa Simón Bolívar (Bolívia)",
+"teams": [
+"bolivia/universitario-del-beni",
+"bolivia/primero-de-mayo-fc",
+"bolivia/cd-kivon",
+"bolivia/cd-german-busch",
+"bolivia/atletico-del-beni",
+"bolivia/deportivo-a-y-b",
+"bolivia/the-strongest-guayaramerin",
+"bolivia/universitario-de-sucre",
+"bolivia/atletico-sucre",
+"bolivia/fancesa",
+"bolivia/ca-nacional-sucre",
+"bolivia/fc-flamengo",
+"bolivia/fc-tomina-lions",
+"bolivia/atletico-juniors",
+"bolivia/impacto-deportivo-cid",
+"bolivia/tiquipaya-fc",
+"bolivia/atletico-independiente",
+"bolivia/olympic",
+"bolivia/deportivo-tigres-fc",
+"bolivia/israel-university",
+"bolivia/mi-llajta-fc",
+"bolivia/deportivo-libertad-fc",
+"bolivia/cd-amanecer",
+"bolivia/hiska-nacional",
+"bolivia/torrez-el-alto",
+"bolivia/ingenio-futbol",
+"bolivia/virgen-de-chijipata",
+"bolivia/deportivo-fatic",
+"bolivia/chaco-petrolero",
+"bolivia/26-de-febrero",
+"bolivia/cd-pucarani",
+"bolivia/empresa-minera-huanuni",
+"bolivia/ingenieros",
+"bolivia/deportivo-shalon",
+"bolivia/afiz",
+"bolivia/oruro-royal",
+"bolivia/deportivo-escara",
+"bolivia/cd-guadalajara",
+"bolivia/fc-22-de-octubre-caracollo",
+"bolivia/chaco-fc-pando",
+"bolivia/asociacion-libertad-fc",
+"bolivia/universitario-de-pando",
+"bolivia/astros-de-pando-fc",
+"bolivia/noroeste-santa-nelly",
+"bolivia/cd-el-sena",
+"bolivia/cd-filadelfia",
+"bolivia/10-de-noviembre-wilstermann-cooperativas",
+"bolivia/ca-independiente-unificada",
+"bolivia/cd-mineros-potosi",
+"bolivia/highland-players",
+"bolivia/fc-juan-aurich",
+"bolivia/rio-san-juan-humi",
+"bolivia/atletico-minero-amayapampa",
+"bolivia/royal-pari",
+"bolivia/ciudad-nueva-santa-cruz-academia-fc",
+"bolivia/esperanza",
+"bolivia/cd-nueva-santa-cruz",
+"bolivia/real-santa-cruz",
+"bolivia/virginia-usc",
+"bolivia/in-san-juan-fc",
+"bolivia/los-angeles-fc",
+"bolivia/municipal",
+"bolivia/garcia-agreda",
+"bolivia/nacional-la-pampa-san-cayetano",
+"bolivia/universitario-de-tarija",
+"bolivia/union-tarija",
+"bolivia/chapaquito-nacional-senac",
+"bolivia/deportivo-san-martin",
+"bolivia/bilbao-rioja"
 ]
 },
 {
@@ -462,6 +1009,28 @@
 "venezuela/trujillanos-fc",
 "venezuela/yaracuyanos",
 "venezuela/mineros-de-guayana"
+]
+},
+{
+"slug": "segunda-venezuela",
+"name": "Liga FUTVE 2 (Venezuela)",
+"teams": [
+"venezuela/atletico-avila",
+"venezuela/aragua",
+"venezuela/bolivar",
+"venezuela/deportivo-miranda",
+"venezuela/dynamo-puerto",
+"venezuela/mineros-de-guayana",
+"venezuela/monagas-b",
+"venezuela/academia-puerto-cabello-b",
+"venezuela/atletico-barinas",
+"venezuela/atletico-el-vigia",
+"venezuela/barquisimeto",
+"venezuela/deportivo-lara",
+"venezuela/real-frontera",
+"venezuela/urena",
+"venezuela/yaracuyanos",
+"venezuela/zamora-b"
 ]
 },
 {
@@ -4790,7 +5359,2844 @@
 "kind": "national",
 "country": "zw",
 "flag": "zw.svg"
+},
+{
+"key": "usa/atlanta-united",
+"name": "Atlanta United",
+"kind": "club",
+"country": "us",
+"logo": "usa/atlanta-united.png"
+},
+{
+"key": "usa/austins-fc",
+"name": "Austin FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/austins-fc.png"
+},
+{
+"key": "usa/charlotte-fc",
+"name": "Charlotte FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/charlotte-fc.png"
+},
+{
+"key": "usa/chicago-fire-fc",
+"name": "Chicago Fire FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/chicago-fire-fc.png"
+},
+{
+"key": "usa/fc-cincinnati",
+"name": "FC Cincinnati",
+"kind": "club",
+"country": "us",
+"logo": "usa/fc-cincinnati.png"
+},
+{
+"key": "usa/cf-montreal",
+"name": "CF Montréal",
+"kind": "club",
+"country": "us",
+"logo": "usa/cf-montreal.png"
+},
+{
+"key": "usa/colorado-rapids",
+"name": "Colorado Rapids",
+"kind": "club",
+"country": "us",
+"logo": "usa/colorado-rapids.png"
+},
+{
+"key": "usa/columbus-crew",
+"name": "Columbus Crew",
+"kind": "club",
+"country": "us",
+"logo": "usa/columbus-crew.png"
+},
+{
+"key": "usa/dc-united",
+"name": "DC United",
+"kind": "club",
+"country": "us",
+"logo": "usa/dc-united.png"
+},
+{
+"key": "usa/fc-dallas",
+"name": "FC Dallas",
+"kind": "club",
+"country": "us",
+"logo": "usa/fc-dallas.png"
+},
+{
+"key": "usa/houston-dynamo",
+"name": "Houston Dynamo FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/houston-dynamo.png"
+},
+{
+"key": "usa/sporting-kansas-city",
+"name": "Sporting Kansas City",
+"kind": "club",
+"country": "us",
+"logo": "usa/sporting-kansas-city.png"
+},
+{
+"key": "usa/la-galaxy",
+"name": "Los Angeles Galaxy",
+"kind": "club",
+"country": "us",
+"logo": "usa/la-galaxy.png"
+},
+{
+"key": "usa/los-angeles-fc",
+"name": "LAFC",
+"kind": "club",
+"country": "us",
+"logo": "usa/los-angeles-fc.png"
+},
+{
+"key": "usa/inter-miami-cf",
+"name": "Inter Miami CF",
+"kind": "club",
+"country": "us",
+"logo": "usa/inter-miami-cf.png"
+},
+{
+"key": "usa/minnesota-united-fc",
+"name": "Minnesota United FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/minnesota-united-fc.png"
+},
+{
+"key": "usa/nashville-sc",
+"name": "Nashville SC",
+"kind": "club",
+"country": "us",
+"logo": "usa/nashville-sc.png"
+},
+{
+"key": "usa/new-england-revolution",
+"name": "New England Revolution",
+"kind": "club",
+"country": "us",
+"logo": "usa/new-england-revolution.png"
+},
+{
+"key": "usa/new-york-red-bulls",
+"name": "New York Red Bulls",
+"kind": "club",
+"country": "us",
+"logo": "usa/new-york-red-bulls.png"
+},
+{
+"key": "usa/new-york-city-fc",
+"name": "NYCFC",
+"kind": "club",
+"country": "us",
+"logo": "usa/new-york-city-fc.png"
+},
+{
+"key": "usa/orlando-city",
+"name": "Orlando City",
+"kind": "club",
+"country": "us",
+"logo": "usa/orlando-city.png"
+},
+{
+"key": "usa/philadelphia-union",
+"name": "Philadelphia Union",
+"kind": "club",
+"country": "us",
+"logo": "usa/philadelphia-union.png"
+},
+{
+"key": "usa/portland-timbers",
+"name": "Portland Timbers",
+"kind": "club",
+"country": "us",
+"logo": "usa/portland-timbers.png"
+},
+{
+"key": "usa/real-salt-lake",
+"name": "Real Salt Lake",
+"kind": "club",
+"country": "us",
+"logo": "usa/real-salt-lake.png"
+},
+{
+"key": "usa/san-diego-fc",
+"name": "San Diego FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/san-diego-fc.png"
+},
+{
+"key": "usa/san-jose-earthquakes",
+"name": "San Jose Earthquakes",
+"kind": "club",
+"country": "us",
+"logo": "usa/san-jose-earthquakes.png"
+},
+{
+"key": "usa/seattle-sounders-fc",
+"name": "Seattle Sounders FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/seattle-sounders-fc.png"
+},
+{
+"key": "usa/st-louis-city-sc",
+"name": "St. Louis CITY SC",
+"kind": "club",
+"country": "us",
+"logo": "usa/st-louis-city-sc.png"
+},
+{
+"key": "usa/toronto-fc",
+"name": "Toronto FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/toronto-fc.png"
+},
+{
+"key": "usa/vancouver-whitecaps-fc",
+"name": "Vancouver Whitecaps FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/vancouver-whitecaps-fc.png"
+},
+{
+"key": "usa/birmingham-legion-fc",
+"name": "Birmingham Legion FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/birmingham-legion-fc.png"
+},
+{
+"key": "usa/charleston-battery",
+"name": "Charleston Battery",
+"kind": "club",
+"country": "us",
+"logo": "usa/charleston-battery.png"
+},
+{
+"key": "usa/fc-tulsa",
+"name": "FC Tulsa",
+"kind": "club",
+"country": "us",
+"logo": "usa/fc-tulsa.png"
+},
+{
+"key": "usa/colorado-springs-switchbacks-fc",
+"name": "Colorado Springs Switchbacks FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/colorado-springs-switchbacks-fc.png"
+},
+{
+"key": "usa/detroit-city-fc",
+"name": "Detroit City FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/detroit-city-fc.png"
+},
+{
+"key": "usa/el-paso-locomotive-fc",
+"name": "El Paso Locomotive FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/el-paso-locomotive-fc.png"
+},
+{
+"key": "usa/hartford-athletic",
+"name": "Hartford Athletic",
+"kind": "club",
+"country": "us",
+"logo": "usa/hartford-athletic.png"
+},
+{
+"key": "usa/las-vegas-lights-fc",
+"name": "Las Vegas Lights FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/las-vegas-lights-fc.png"
+},
+{
+"key": "usa/lexington-sc",
+"name": "Lexington SC",
+"kind": "club",
+"country": "us",
+"logo": "usa/lexington-sc.png"
+},
+{
+"key": "usa/loudoun-united-fc",
+"name": "Loudoun United FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/loudoun-united-fc.png"
+},
+{
+"key": "usa/louisville-city-fc",
+"name": "Louisville City FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/louisville-city-fc.png"
+},
+{
+"key": "usa/indy-eleven",
+"name": "Indy Eleven",
+"kind": "club",
+"country": "us",
+"logo": "usa/indy-eleven.png"
+},
+{
+"key": "usa/miami-fc",
+"name": "Miami FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/miami-fc.png"
+},
+{
+"key": "usa/monterey-bay-fc",
+"name": "Monterey Bay FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/monterey-bay-fc.png"
+},
+{
+"key": "usa/new-mexico-united",
+"name": "New Mexico United",
+"kind": "club",
+"country": "us",
+"logo": "usa/new-mexico-united.png"
+},
+{
+"key": "usa/oakland-roots-sc",
+"name": "Oakland Roots SC",
+"kind": "club",
+"country": "us",
+"logo": "usa/oakland-roots-sc.png"
+},
+{
+"key": "usa/orange-county-sc",
+"name": "Orange County SC",
+"kind": "club",
+"country": "us",
+"logo": "usa/orange-county-sc.png"
+},
+{
+"key": "usa/phoenix-rising-fc",
+"name": "Phoenix Rising FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/phoenix-rising-fc.png"
+},
+{
+"key": "usa/pittsburgh-riverhounds-sc",
+"name": "Pittsburgh Riverhounds SC",
+"kind": "club",
+"country": "us",
+"logo": "usa/pittsburgh-riverhounds-sc.png"
+},
+{
+"key": "usa/sacramento-republic-fc",
+"name": "Sacramento Republic FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/sacramento-republic-fc.png"
+},
+{
+"key": "usa/san-antonio-fc",
+"name": "San Antonio FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/san-antonio-fc.png"
+},
+{
+"key": "usa/brooklyn",
+"name": "Brooklyn FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/brooklyn.png"
+},
+{
+"key": "usa/tampa-bay-rowdies",
+"name": "Tampa Bay Rowdies",
+"kind": "club",
+"country": "us",
+"logo": "usa/tampa-bay-rowdies.png"
+},
+{
+"key": "usa/rhode-island",
+"name": "Rhode Island FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/rhode-island.png"
+},
+{
+"key": "usa/sporting-jax",
+"name": "Sporting JAX",
+"kind": "club",
+"country": "us",
+"logo": "usa/sporting-jax.png"
+},
+{
+"key": "mexico/cruz-azul",
+"name": "Cruz Azul",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/cruz-azul.png"
+},
+{
+"key": "mexico/toluca",
+"name": "Toluca",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/toluca.png"
+},
+{
+"key": "mexico/tigres-uanl",
+"name": "Tigres UANL",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/tigres-uanl.png"
+},
+{
+"key": "mexico/unam-pumas",
+"name": "UNAM Pumas",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/unam-pumas.png"
+},
+{
+"key": "mexico/monterrey",
+"name": "Monterrey",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/monterrey.png"
+},
+{
+"key": "mexico/atletico-de-san-luis",
+"name": "Atletico de San Luis",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/atletico-de-san-luis.png"
+},
+{
+"key": "mexico/club-tijuana",
+"name": "Club Tijuana",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/club-tijuana.png"
+},
+{
+"key": "mexico/club-america",
+"name": "Club America",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/club-america.png"
+},
+{
+"key": "mexico/cd-guadalajara",
+"name": "CD Guadalajara",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/cd-guadalajara.png"
+},
+{
+"key": "mexico/atlas",
+"name": "Atlas",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/atlas.png"
+},
+{
+"key": "mexico/club-leon",
+"name": "Club Leon",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/club-leon.png"
+},
+{
+"key": "mexico/fc-juarez",
+"name": "FC Juarez",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/fc-juarez.png"
+},
+{
+"key": "mexico/necaxa",
+"name": "Necaxa",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/necaxa.png"
+},
+{
+"key": "mexico/puebla",
+"name": "Puebla",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/puebla.png"
+},
+{
+"key": "mexico/pachuca",
+"name": "Pachuca",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/pachuca.png"
+},
+{
+"key": "mexico/queretaro-fc",
+"name": "Queretaro FC",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/queretaro-fc.png"
+},
+{
+"key": "mexico/santos-laguna",
+"name": "Santos Laguna",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/santos-laguna.png"
+},
+{
+"key": "mexico/atlante",
+"name": "Atlante FC",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/atlante.png"
+},
+{
+"key": "mexico/tepatitlan-fc",
+"name": "Tepatitlán FC",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/tepatitlan-fc.png"
+},
+{
+"key": "mexico/cancun-fc",
+"name": "Cancún FC",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/cancun-fc.png"
+},
+{
+"key": "mexico/atletico-morelia",
+"name": "Club Atlético Morelia",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/atletico-morelia.png"
+},
+{
+"key": "mexico/atletico-la-paz",
+"name": "Club Atlético La Paz",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/atletico-la-paz.png"
+},
+{
+"key": "mexico/jaiba-brava",
+"name": "Jaiba Brava",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/jaiba-brava.png"
+},
+{
+"key": "mexico/mineros-de-zacatecas",
+"name": "Mineros de Zacatecas",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/mineros-de-zacatecas.png"
+},
+{
+"key": "mexico/tapatio",
+"name": "CD Tapatío",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/tapatio.png"
+},
+{
+"key": "mexico/tlaxcala-fc",
+"name": "Tlaxcala FC",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/tlaxcala-fc.png"
+},
+{
+"key": "mexico/venados-fc",
+"name": "Venados FC",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/venados-fc.png"
+},
+{
+"key": "mexico/alebrijes-de-oaxaca",
+"name": "Alebrijes de Oaxaca",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/alebrijes-de-oaxaca.png"
+},
+{
+"key": "mexico/dorados-de-sinaloa",
+"name": "Dorados de Sinaloa",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/dorados-de-sinaloa.png"
+},
+{
+"key": "mexico/correcaminos-uat",
+"name": "Correcaminos UAT",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/correcaminos-uat.png"
+},
+{
+"key": "mexico/leones-negros-udeg",
+"name": "Leones Negros UdeG",
+"kind": "club",
+"country": "mx",
+"logo": "mexico/leones-negros-udeg.png"
+},
+{
+"key": "england/west-ham",
+"name": "West Ham",
+"kind": "club",
+"country": "gb",
+"logo": "england/west-ham.png"
+},
+{
+"key": "england/birmingham",
+"name": "Birmingham City",
+"kind": "club",
+"country": "gb",
+"logo": "england/birmingham.png"
+},
+{
+"key": "england/blackburn-rovers",
+"name": "Blackburn Rovers",
+"kind": "club",
+"country": "gb",
+"logo": "england/blackburn-rovers.png"
+},
+{
+"key": "england/bolton",
+"name": "Bolton Wanderers",
+"kind": "club",
+"country": "gb",
+"logo": "england/bolton.png"
+},
+{
+"key": "england/bristol-city",
+"name": "Bristol City",
+"kind": "club",
+"country": "gb",
+"logo": "england/bristol-city.png"
+},
+{
+"key": "england/burnley",
+"name": "Burnley",
+"kind": "club",
+"country": "gb",
+"logo": "england/burnley.png"
+},
+{
+"key": "england/cardiff-city",
+"name": "Cardiff City",
+"kind": "club",
+"country": "gb",
+"logo": "england/cardiff-city.png"
+},
+{
+"key": "england/charlton",
+"name": "Charlton Athletic",
+"kind": "club",
+"country": "gb",
+"logo": "england/charlton.png"
+},
+{
+"key": "england/derby-county",
+"name": "Derby County",
+"kind": "club",
+"country": "gb",
+"logo": "england/derby-county.png"
+},
+{
+"key": "england/lincoln-city",
+"name": "Lincoln City",
+"kind": "club",
+"country": "gb",
+"logo": "england/lincoln-city.png"
+},
+{
+"key": "england/middlesbrough",
+"name": "Middlesbrough",
+"kind": "club",
+"country": "gb",
+"logo": "england/middlesbrough.png"
+},
+{
+"key": "england/millwall",
+"name": "Millwall",
+"kind": "club",
+"country": "gb",
+"logo": "england/millwall.png"
+},
+{
+"key": "england/norwich-city",
+"name": "Norwich City",
+"kind": "club",
+"country": "gb",
+"logo": "england/norwich-city.png"
+},
+{
+"key": "england/portsmouth",
+"name": "Portsmouth",
+"kind": "club",
+"country": "gb",
+"logo": "england/portsmouth.png"
+},
+{
+"key": "england/preston-north-end",
+"name": "Preston North End",
+"kind": "club",
+"country": "gb",
+"logo": "england/preston-north-end.png"
+},
+{
+"key": "england/queens-park-rangers",
+"name": "Queens Park Rangers",
+"kind": "club",
+"country": "gb",
+"logo": "england/queens-park-rangers.png"
+},
+{
+"key": "england/sheffield-united",
+"name": "Sheffield United",
+"kind": "club",
+"country": "gb",
+"logo": "england/sheffield-united.png"
+},
+{
+"key": "england/southampton",
+"name": "Southampton",
+"kind": "club",
+"country": "gb",
+"logo": "england/southampton.png"
+},
+{
+"key": "england/stoke-city",
+"name": "Stoke City",
+"kind": "club",
+"country": "gb",
+"logo": "england/stoke-city.png"
+},
+{
+"key": "england/swansea-city",
+"name": "Swansea City",
+"kind": "club",
+"country": "gb",
+"logo": "england/swansea-city.png"
+},
+{
+"key": "england/watford",
+"name": "Watford",
+"kind": "club",
+"country": "gb",
+"logo": "england/watford.png"
+},
+{
+"key": "england/west-bromwich-albion",
+"name": "West Bromwich Albion",
+"kind": "club",
+"country": "gb",
+"logo": "england/west-bromwich-albion.png"
+},
+{
+"key": "england/wolves",
+"name": "Wolverhampton Wanderers",
+"kind": "club",
+"country": "gb",
+"logo": "england/wolves.png"
+},
+{
+"key": "england/wrexham",
+"name": "Wrexham AFC",
+"kind": "club",
+"country": "gb",
+"logo": "england/wrexham.png"
+},
+{
+"key": "spain/albacete",
+"name": "Albacete",
+"kind": "club",
+"country": "es",
+"logo": "spain/albacete.png"
+},
+{
+"key": "spain/almeria",
+"name": "Almería",
+"kind": "club",
+"country": "es",
+"logo": "spain/almeria.png"
+},
+{
+"key": "spain/burgos",
+"name": "Burgos CF",
+"kind": "club",
+"country": "es",
+"logo": "spain/burgos.png"
+},
+{
+"key": "spain/cadiz",
+"name": "Cádiz CF",
+"kind": "club",
+"country": "es",
+"logo": "spain/cadiz.png"
+},
+{
+"key": "spain/castellon",
+"name": "Castellón",
+"kind": "club",
+"country": "es",
+"logo": "spain/castellon.png"
+},
+{
+"key": "spain/ceuta",
+"name": "Ceuta",
+"kind": "club",
+"country": "es",
+"logo": "spain/ceuta.png"
+},
+{
+"key": "spain/cordoba",
+"name": "Córdoba",
+"kind": "club",
+"country": "es",
+"logo": "spain/cordoba.png"
+},
+{
+"key": "spain/eibar",
+"name": "Eibar",
+"kind": "club",
+"country": "es",
+"logo": "spain/eibar.png"
+},
+{
+"key": "spain/fc-andorra",
+"name": "FC Andorra",
+"kind": "club",
+"country": "es",
+"logo": "spain/fc-andorra.png"
+},
+{
+"key": "spain/girona",
+"name": "Girona",
+"kind": "club",
+"country": "es",
+"logo": "spain/girona.png"
+},
+{
+"key": "spain/granada",
+"name": "Granada",
+"kind": "club",
+"country": "es",
+"logo": "spain/granada.png"
+},
+{
+"key": "spain/las-palmas",
+"name": "Las Palmas",
+"kind": "club",
+"country": "es",
+"logo": "spain/las-palmas.png"
+},
+{
+"key": "spain/leganes",
+"name": "Leganés",
+"kind": "club",
+"country": "es",
+"logo": "spain/leganes.png"
+},
+{
+"key": "spain/mallorca",
+"name": "Mallorca",
+"kind": "club",
+"country": "es",
+"logo": "spain/mallorca.png"
+},
+{
+"key": "spain/oviedo",
+"name": "Oviedo",
+"kind": "club",
+"country": "es",
+"logo": "spain/oviedo.png"
+},
+{
+"key": "spain/sporting-gijon",
+"name": "Sporting Gijón",
+"kind": "club",
+"country": "es",
+"logo": "spain/sporting-gijon.png"
+},
+{
+"key": "spain/tenerife",
+"name": "Tenerife",
+"kind": "club",
+"country": "es",
+"logo": "spain/tenerife.png"
+},
+{
+"key": "spain/valladolid",
+"name": "Real Valladolid",
+"kind": "club",
+"country": "es",
+"logo": "spain/valladolid.png"
+},
+{
+"key": "spain/sabadell",
+"name": "Sabadell",
+"kind": "club",
+"country": "es",
+"logo": "spain/sabadell.png"
+},
+{
+"key": "spain/eldense",
+"name": "CD Eldense",
+"kind": "club",
+"country": "es",
+"logo": "spain/eldense.png"
+},
+{
+"key": "italy/carrarese",
+"name": "Carrarese Calcio",
+"kind": "club",
+"country": "it",
+"logo": "italy/carrarese.png"
+},
+{
+"key": "italy/catanzaro",
+"name": "Catanzaro",
+"kind": "club",
+"country": "it",
+"logo": "italy/catanzaro.png"
+},
+{
+"key": "italy/cesena",
+"name": "Cesena FC",
+"kind": "club",
+"country": "it",
+"logo": "italy/cesena.png"
+},
+{
+"key": "italy/cremonese",
+"name": "Cremonese",
+"kind": "club",
+"country": "it",
+"logo": "italy/cremonese.png"
+},
+{
+"key": "italy/empoli",
+"name": "Empoli",
+"kind": "club",
+"country": "it",
+"logo": "italy/empoli.png"
+},
+{
+"key": "italy/juve-stabia",
+"name": "Juve Stabia",
+"kind": "club",
+"country": "it",
+"logo": "italy/juve-stabia.png"
+},
+{
+"key": "italy/mantova-1911",
+"name": "Mantova 1911",
+"kind": "club",
+"country": "it",
+"logo": "italy/mantova-1911.png"
+},
+{
+"key": "italy/modena",
+"name": "Modena",
+"kind": "club",
+"country": "it",
+"logo": "italy/modena.png"
+},
+{
+"key": "italy/padova",
+"name": "Padova",
+"kind": "club",
+"country": "it",
+"logo": "italy/padova.png"
+},
+{
+"key": "italy/palermo",
+"name": "Palermo",
+"kind": "club",
+"country": "it",
+"logo": "italy/palermo.png"
+},
+{
+"key": "italy/pisa",
+"name": "Pisa",
+"kind": "club",
+"country": "it",
+"logo": "italy/pisa.png"
+},
+{
+"key": "italy/sampdoria",
+"name": "Sampdoria",
+"kind": "club",
+"country": "it",
+"logo": "italy/sampdoria.png"
+},
+{
+"key": "italy/suditrol",
+"name": "Suditrol",
+"kind": "club",
+"country": "it",
+"logo": "italy/suditrol.png"
+},
+{
+"key": "italy/verona",
+"name": "Hellas Verona",
+"kind": "club",
+"country": "it",
+"logo": "italy/verona.png"
+},
+{
+"key": "italy/vicenza",
+"name": "Vicenza",
+"kind": "club",
+"country": "it",
+"logo": "italy/vicenza.png"
+},
+{
+"key": "italy/us-avellino-1912",
+"name": "US Avellino 1912",
+"kind": "club",
+"country": "it",
+"logo": "italy/us-avellino-1912.png"
+},
+{
+"key": "italy/virtus-entella",
+"name": "Virtus Entella",
+"kind": "club",
+"country": "it",
+"logo": "italy/virtus-entella.png"
+},
+{
+"key": "italy/arezzo",
+"name": "Arezzo",
+"kind": "club",
+"country": "it",
+"logo": "italy/arezzo.png"
+},
+{
+"key": "italy/ascoli",
+"name": "Ascoli",
+"kind": "club",
+"country": "it",
+"logo": "italy/ascoli.png"
+},
+{
+"key": "italy/benevento",
+"name": "Benevento",
+"kind": "club",
+"country": "it",
+"logo": "italy/benevento.png"
+},
+{
+"key": "germany/arminia-bielefeld",
+"name": "Arminia Bielefeld",
+"kind": "club",
+"country": "de",
+"logo": "germany/arminia-bielefeld.png"
+},
+{
+"key": "germany/vfl-bochum",
+"name": "VfL Bochum",
+"kind": "club",
+"country": "de",
+"logo": "germany/vfl-bochum.png"
+},
+{
+"key": "germany/darmstadt",
+"name": "SV Darmstadt 98",
+"kind": "club",
+"country": "de",
+"logo": "germany/darmstadt.png"
+},
+{
+"key": "germany/dynamo-dresden",
+"name": "Dynamo Dresden",
+"kind": "club",
+"country": "de",
+"logo": "germany/dynamo-dresden.png"
+},
+{
+"key": "germany/energie-cottbus",
+"name": "Energie Cottbus",
+"kind": "club",
+"country": "de",
+"logo": "germany/energie-cottbus.png"
+},
+{
+"key": "germany/eintracht-braunschweig",
+"name": "Eintracht Braunschweig",
+"kind": "club",
+"country": "de",
+"logo": "germany/eintracht-braunschweig.png"
+},
+{
+"key": "germany/spvgg-greuther-furth",
+"name": "SpVgg Greuther Fürth",
+"kind": "club",
+"country": "de",
+"logo": "germany/spvgg-greuther-furth.png"
+},
+{
+"key": "germany/hannover-96",
+"name": "Hannover 96",
+"kind": "club",
+"country": "de",
+"logo": "germany/hannover-96.png"
+},
+{
+"key": "germany/fc-heidenheim",
+"name": "FC Heidenheim",
+"kind": "club",
+"country": "de",
+"logo": "germany/fc-heidenheim.png"
+},
+{
+"key": "germany/hertha-bsc",
+"name": "Hertha BSC",
+"kind": "club",
+"country": "de",
+"logo": "germany/hertha-bsc.png"
+},
+{
+"key": "germany/holstein-kiel",
+"name": "Holstein Kiel",
+"kind": "club",
+"country": "de",
+"logo": "germany/holstein-kiel.png"
+},
+{
+"key": "germany/fc-kaiserslautern",
+"name": "FC Kaiserslautern",
+"kind": "club",
+"country": "de",
+"logo": "germany/fc-kaiserslautern.png"
+},
+{
+"key": "germany/karlsruher",
+"name": "Karlsruher SC",
+"kind": "club",
+"country": "de",
+"logo": "germany/karlsruher.png"
+},
+{
+"key": "germany/1-fc-magdeburg",
+"name": "1. FC Magdeburg",
+"kind": "club",
+"country": "de",
+"logo": "germany/1-fc-magdeburg.png"
+},
+{
+"key": "germany/fc-nurnberg",
+"name": "FC Nürnberg",
+"kind": "club",
+"country": "de",
+"logo": "germany/fc-nurnberg.png"
+},
+{
+"key": "germany/osnabruck",
+"name": "Osnabrück",
+"kind": "club",
+"country": "de",
+"logo": "germany/osnabruck.png"
+},
+{
+"key": "germany/st-pauli",
+"name": "St Pauli",
+"kind": "club",
+"country": "de",
+"logo": "germany/st-pauli.png"
+},
+{
+"key": "germany/wolfsburg",
+"name": "Wolfsburg",
+"kind": "club",
+"country": "de",
+"logo": "germany/wolfsburg.png"
+},
+{
+"key": "france/annecy",
+"name": "Annecy",
+"kind": "club",
+"country": "fr",
+"logo": "france/annecy.png"
+},
+{
+"key": "france/boulogne",
+"name": "Boulogne",
+"kind": "club",
+"country": "fr",
+"logo": "france/boulogne.png"
+},
+{
+"key": "france/clermont-foot",
+"name": "Clermont Foot",
+"kind": "club",
+"country": "fr",
+"logo": "france/clermont-foot.png"
+},
+{
+"key": "france/dunkerque",
+"name": "Dunkerque",
+"kind": "club",
+"country": "fr",
+"logo": "france/dunkerque.png"
+},
+{
+"key": "france/grenoble-foot-38",
+"name": "Grenoble Foot 38",
+"kind": "club",
+"country": "fr",
+"logo": "france/grenoble-foot-38.png"
+},
+{
+"key": "france/guingamp",
+"name": "EA Guingamp",
+"kind": "club",
+"country": "fr",
+"logo": "france/guingamp.png"
+},
+{
+"key": "france/montpellier",
+"name": "Montpellier",
+"kind": "club",
+"country": "fr",
+"logo": "france/montpellier.png"
+},
+{
+"key": "france/nancy",
+"name": "Nancy Lorraine",
+"kind": "club",
+"country": "fr",
+"logo": "france/nancy.png"
+},
+{
+"key": "france/nantes",
+"name": "Nantes",
+"kind": "club",
+"country": "fr",
+"logo": "france/nantes.png"
+},
+{
+"key": "france/pau",
+"name": "Pau FC",
+"kind": "club",
+"country": "fr",
+"logo": "france/pau.png"
+},
+{
+"key": "france/stade-de-reims",
+"name": "Stade de Reims",
+"kind": "club",
+"country": "fr",
+"logo": "france/stade-de-reims.png"
+},
+{
+"key": "france/red-star-fc",
+"name": "Red Star FC",
+"kind": "club",
+"country": "fr",
+"logo": "france/red-star-fc.png"
+},
+{
+"key": "france/rodez-af",
+"name": "Rodez AF",
+"kind": "club",
+"country": "fr",
+"logo": "france/rodez-af.png"
+},
+{
+"key": "france/stade-lavallois",
+"name": "Stade Lavallois",
+"kind": "club",
+"country": "fr",
+"logo": "france/stade-lavallois.png"
+},
+{
+"key": "france/as-saint-etienne",
+"name": "AS Saint-Étienne",
+"kind": "club",
+"country": "fr",
+"logo": "france/as-saint-etienne.png"
+},
+{
+"key": "france/fc-metz",
+"name": "FC Metz",
+"kind": "club",
+"country": "fr",
+"logo": "france/fc-metz.png"
+},
+{
+"key": "france/dijon",
+"name": "Dijon FCO",
+"kind": "club",
+"country": "fr",
+"logo": "france/dijon.png"
+},
+{
+"key": "france/sochaux",
+"name": "FC Sochaux-Montbéliard",
+"kind": "club",
+"country": "fr",
+"logo": "france/sochaux.png"
+},
+{
+"key": "portugal/academica-de-coimbra",
+"name": "Académica de Coimbra",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/academica-de-coimbra.png"
+},
+{
+"key": "portugal/amarante",
+"name": "Amarante",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/amarante.png"
+},
+{
+"key": "portugal/avs-futebol-sad",
+"name": "AVS Futebol SAD",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/avs-futebol-sad.png"
+},
+{
+"key": "portugal/chaves",
+"name": "Grupo Desportivo de Chaves",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/chaves.png"
+},
+{
+"key": "portugal/farense",
+"name": "Farense",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/farense.png"
+},
+{
+"key": "portugal/feirense",
+"name": "Feirense",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/feirense.png"
+},
+{
+"key": "portugal/felgueiras",
+"name": "Felgueiras",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/felgueiras.png"
+},
+{
+"key": "portugal/leiria",
+"name": "União de Leiria",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/leiria.png"
+},
+{
+"key": "portugal/leixoes",
+"name": "Leixões",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/leixoes.png"
+},
+{
+"key": "portugal/lusitania",
+"name": "Lusitânia de Lourosa",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/lusitania.png"
+},
+{
+"key": "portugal/penafiel",
+"name": "Penafiel",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/penafiel.png"
+},
+{
+"key": "portugal/portimonense",
+"name": "Portimonense",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/portimonense.png"
+},
+{
+"key": "portugal/tondela",
+"name": "Tondela",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/tondela.png"
+},
+{
+"key": "portugal/torreense",
+"name": "S.C.U. Torreense",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/torreense.png"
+},
+{
+"key": "portugal/vizela",
+"name": "Vizela",
+"kind": "club",
+"country": "pt",
+"logo": "portugal/vizela.png"
+},
+{
+"key": "netherlands/almere-city-fc",
+"name": "Almere City FC",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/almere-city-fc.png"
+},
+{
+"key": "netherlands/fc-emmen",
+"name": "FC Emmen",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/fc-emmen.png"
+},
+{
+"key": "netherlands/heracles-almelo",
+"name": "Heracles Almelo",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/heracles-almelo.png"
+},
+{
+"key": "netherlands/nac-breda",
+"name": "NAC Breda",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/nac-breda.png"
+},
+{
+"key": "netherlands/rkc-waalwijk",
+"name": "RKC Waalwijk",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/rkc-waalwijk.png"
+},
+{
+"key": "netherlands/roda-jc-kerkrade",
+"name": "Roda JC Kerkrade",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/roda-jc-kerkrade.png"
+},
+{
+"key": "netherlands/top-oss",
+"name": "TOP Oss",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/top-oss.png"
+},
+{
+"key": "netherlands/vitesse",
+"name": "Vitesse",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/vitesse.png"
+},
+{
+"key": "netherlands/volendam",
+"name": "Volendam",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/volendam.png"
+},
+{
+"key": "netherlands/vvv-venlo",
+"name": "VVV-Venlo",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/vvv-venlo.png"
+},
+{
+"key": "netherlands/de-graafschap",
+"name": "De Graafschap",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/de-graafschap.png"
+},
+{
+"key": "netherlands/fc-den-bosch",
+"name": "FC Den Bosch",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/fc-den-bosch.png"
+},
+{
+"key": "netherlands/fc-eindhoven",
+"name": "FC Eindhoven",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/fc-eindhoven.png"
+},
+{
+"key": "netherlands/fc-dordrecht",
+"name": "FC Dordrecht",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/fc-dordrecht.png"
+},
+{
+"key": "netherlands/helmond-sport",
+"name": "Helmond Sport",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/helmond-sport.png"
+},
+{
+"key": "netherlands/mvv-maastricht",
+"name": "MVV Maastricht",
+"kind": "club",
+"country": "nl",
+"logo": "netherlands/mvv-maastricht.png"
+},
+{
+"key": "argentina/argentinos-juniors",
+"name": "Argentinos Juniors",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/argentinos-juniors.png"
+},
+{
+"key": "argentina/platense",
+"name": "Platense",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/platense.png"
+},
+{
+"key": "argentina/almagro",
+"name": "Almagro",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/almagro.png"
+},
+{
+"key": "argentina/all-boys",
+"name": "All Boys",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/all-boys.png"
+},
+{
+"key": "argentina/atletico-atlanta",
+"name": "Atlético Atlanta",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/atletico-atlanta.png"
+},
+{
+"key": "argentina/colegiales",
+"name": "Colegiales",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/colegiales.png"
+},
+{
+"key": "argentina/deportivo-madryn",
+"name": "Deportivo Madryn",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/deportivo-madryn.png"
+},
+{
+"key": "argentina/deportivo-maipu",
+"name": "Deportivo Maipú",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/deportivo-maipu.png"
+},
+{
+"key": "argentina/ferro-carril-oeste",
+"name": "Ferro Carril Oeste",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/ferro-carril-oeste.png"
+},
+{
+"key": "argentina/gimnasia-y-tiro",
+"name": "Gimnasia y Tiro",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/gimnasia-y-tiro.png"
+},
+{
+"key": "argentina/godoy-cruz",
+"name": "Godoy Cruz",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/godoy-cruz.png"
+},
+{
+"key": "argentina/guemes",
+"name": "Güemes",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/guemes.png"
+},
+{
+"key": "argentina/los-andes",
+"name": "Los Andes",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/los-andes.png"
+},
+{
+"key": "argentina/patronato",
+"name": "Patronato",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/patronato.png"
+},
+{
+"key": "argentina/quilmes",
+"name": "Quilmes",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/quilmes.png"
+},
+{
+"key": "argentina/racing",
+"name": "Racing",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/racing.png"
+},
+{
+"key": "argentina/san-martin-tucuman",
+"name": "San Martín",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/san-martin-tucuman.png"
+},
+{
+"key": "argentina/san-martin-san-juan",
+"name": "San Martín San Juan",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/san-martin-san-juan.png"
+},
+{
+"key": "argentina/san-miguel",
+"name": "San Miguel",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/san-miguel.png"
+},
+{
+"key": "argentina/tristan-suarez",
+"name": "Tristán Suárez",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/tristan-suarez.png"
+},
+{
+"key": "argentina/estudiantes-de-buenos-aires",
+"name": "Estudiantes de Buenos Aires",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/estudiantes-de-buenos-aires.png"
+},
+{
+"key": "argentina/deportivo-moron",
+"name": "Deportivo Morón",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/deportivo-moron.png"
+},
+{
+"key": "argentina/gimnasia-de-jujuy",
+"name": "Gimnasia y Esgrima de Jujuy",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/gimnasia-de-jujuy.png"
+},
+{
+"key": "argentina/temperley",
+"name": "Club Atlético Temperley",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/temperley.png"
+},
+{
+"key": "argentina/agropecuario-argentino",
+"name": "Agropecuario Argentino",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/agropecuario-argentino.png"
+},
+{
+"key": "argentina/chaco-for-ever",
+"name": "Chaco For Ever",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/chaco-for-ever.png"
+},
+{
+"key": "argentina/chacarita-juniors",
+"name": "Chacarita Juniors",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/chacarita-juniors.png"
+},
+{
+"key": "argentina/defensores-de-belgrano",
+"name": "Defensores de Belgrano",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/defensores-de-belgrano.png"
+},
+{
+"key": "argentina/nueva-chicago",
+"name": "Nueva Chicago",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/nueva-chicago.png"
+},
+{
+"key": "argentina/san-telmo",
+"name": "San Telmo",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/san-telmo.png"
+},
+{
+"key": "argentina/mitre-santiago-del-estero",
+"name": "Club Atlético Mitre",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/mitre-santiago-del-estero.png"
+},
+{
+"key": "argentina/almirante-brown",
+"name": "Almirante Brown",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/almirante-brown.png"
+},
+{
+"key": "argentina/central-norte",
+"name": "Central Norte",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/central-norte.png"
+},
+{
+"key": "argentina/colon-santa-fe",
+"name": "Club Atlético Colón",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/colon-santa-fe.png"
+},
+{
+"key": "argentina/atletico-rafaela",
+"name": "Atlético de Rafaela",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/atletico-rafaela.png"
+},
+{
+"key": "argentina/acassuso",
+"name": "Acassuso",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/acassuso.png"
+},
+{
+"key": "argentina/ferrocarril-midland",
+"name": "Ferrocarril Midland",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/ferrocarril-midland.png"
+},
+{
+"key": "argentina/ciudad-de-bolivar",
+"name": "Ciudad de Bolívar",
+"kind": "club",
+"country": "ar",
+"logo": "argentina/ciudad-de-bolivar.png"
+},
+{
+"key": "uruguay/plaza-colonia",
+"name": "Plaza Colonia",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/plaza-colonia.png"
+},
+{
+"key": "uruguay/river-plate",
+"name": "River Plate",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/river-plate.png"
+},
+{
+"key": "uruguay/miramar-misiones",
+"name": "Miramar Misiones",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/miramar-misiones.png"
+},
+{
+"key": "uruguay/atenas-de-san-carlos",
+"name": "Atenas de San Carlos",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/atenas-de-san-carlos.png"
+},
+{
+"key": "uruguay/cerrito",
+"name": "Cerrito",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/cerrito.png"
+},
+{
+"key": "uruguay/fenix",
+"name": "Fénix",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/fenix.png"
+},
+{
+"key": "uruguay/oriental-de-la-paz",
+"name": "Oriental de La Paz",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/oriental-de-la-paz.png"
+},
+{
+"key": "uruguay/colon-fc",
+"name": "Colón FC",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/colon-fc.png"
+},
+{
+"key": "uruguay/rentistas",
+"name": "Rentistas",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/rentistas.png"
+},
+{
+"key": "uruguay/huracan-fc",
+"name": "Huracán FC",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/huracan-fc.png"
+},
+{
+"key": "uruguay/uruguay-montevideo",
+"name": "Uruguay Montevideo",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/uruguay-montevideo.png"
+},
+{
+"key": "uruguay/la-luz",
+"name": "La Luz",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/la-luz.png"
+},
+{
+"key": "uruguay/tacuarembo-fc",
+"name": "Tacuarembó FC",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/tacuarembo-fc.png"
+},
+{
+"key": "uruguay/paysandu-fc",
+"name": "Paysandú FC",
+"kind": "club",
+"country": "uy",
+"logo": "uruguay/paysandu-fc.png"
+},
+{
+"key": "chile/union-espanola",
+"name": "Unión Española",
+"kind": "club",
+"country": "cl",
+"logo": "chile/union-espanola.png"
+},
+{
+"key": "chile/deportes-iquique",
+"name": "Deportes Iquique",
+"kind": "club",
+"country": "cl",
+"logo": "chile/deportes-iquique.png"
+},
+{
+"key": "chile/rangers-de-talca",
+"name": "Rangers de Talca",
+"kind": "club",
+"country": "cl",
+"logo": "chile/rangers-de-talca.png"
+},
+{
+"key": "chile/cobreloa",
+"name": "Cobreloa",
+"kind": "club",
+"country": "cl",
+"logo": "chile/cobreloa.png"
+},
+{
+"key": "chile/santiago-wanderers",
+"name": "Santiago Wanderers",
+"kind": "club",
+"country": "cl",
+"logo": "chile/santiago-wanderers.png"
+},
+{
+"key": "chile/deportes-antofagasta",
+"name": "Deportes Antofagasta",
+"kind": "club",
+"country": "cl",
+"logo": "chile/deportes-antofagasta.png"
+},
+{
+"key": "chile/magallanes",
+"name": "Magallanes",
+"kind": "club",
+"country": "cl",
+"logo": "chile/magallanes.png"
+},
+{
+"key": "chile/san-luis-de-quillota",
+"name": "San Luis de Quillota",
+"kind": "club",
+"country": "cl",
+"logo": "chile/san-luis-de-quillota.png"
+},
+{
+"key": "chile/deportes-puerto-montt",
+"name": "Deportes Puerto Montt",
+"kind": "club",
+"country": "cl",
+"logo": "chile/deportes-puerto-montt.png"
+},
+{
+"key": "chile/deportes-recoleta",
+"name": "Deportes Recoleta",
+"kind": "club",
+"country": "cl",
+"logo": "chile/deportes-recoleta.png"
+},
+{
+"key": "chile/san-marcos-de-arica",
+"name": "San Marcos de Arica",
+"kind": "club",
+"country": "cl",
+"logo": "chile/san-marcos-de-arica.png"
+},
+{
+"key": "chile/deportes-copiapo",
+"name": "Deportes Copiapó",
+"kind": "club",
+"country": "cl",
+"logo": "chile/deportes-copiapo.png"
+},
+{
+"key": "chile/deportes-temuco",
+"name": "Deportes Temuco",
+"kind": "club",
+"country": "cl",
+"logo": "chile/deportes-temuco.png"
+},
+{
+"key": "chile/curico-unido",
+"name": "Curicó Unido",
+"kind": "club",
+"country": "cl",
+"logo": "chile/curico-unido.png"
+},
+{
+"key": "chile/union-san-felipe",
+"name": "Unión San Felipe",
+"kind": "club",
+"country": "cl",
+"logo": "chile/union-san-felipe.png"
+},
+{
+"key": "chile/deportes-santa-cruz",
+"name": "Deportes Santa Cruz",
+"kind": "club",
+"country": "cl",
+"logo": "chile/deportes-santa-cruz.png"
+},
+{
+"key": "bolivia/real-potosi",
+"name": "Real Potosí",
+"kind": "club",
+"country": "bo",
+"logo": "bolivia/real-potosi.png"
+},
+{
+"key": "colombia/atletico-fc",
+"name": "Atlético FC",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/barranquilla-fc",
+"name": "Barranquilla FC",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/boca-juniors-de-cali",
+"name": "Boca Juniors de Cali",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/bogota-fc",
+"name": "Bogotá FC",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/deportes-quindio",
+"name": "Deportes Quindío",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/independiente-valle-del-cauca",
+"name": "Independiente Valle del Cauca",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/inter-de-palmira",
+"name": "Inter de Palmira",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/itagui-leones",
+"name": "Itagüí Leones",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/orsomarso",
+"name": "Orsomarso",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/patriotas",
+"name": "Patriotas",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/real-cartagena",
+"name": "Real Cartagena",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/real-cundinamarca",
+"name": "Real Cundinamarca",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/real-santander",
+"name": "Real Santander",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "colombia/tigres-fc",
+"name": "Tigres FC",
+"kind": "club",
+"country": "co"
+},
+{
+"key": "paraguay/12-de-junio",
+"name": "12 de Junio",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/3-de-noviembre",
+"name": "3 de Noviembre",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/benjamin-aceval",
+"name": "Benjamín Aceval",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/deportivo-capiata",
+"name": "Deportivo Capiatá",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/deportivo-santani",
+"name": "Deportivo Santaní",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/encarnacion-fc",
+"name": "Encarnación FC",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/fernando-de-la-mora",
+"name": "Fernando de la Mora",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/guairena-fc",
+"name": "Guaireña FC",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/independiente-fbc",
+"name": "Independiente FBC",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/paraguari-ac",
+"name": "Paraguarí AC",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/resistencia",
+"name": "Resistencia",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/sol-de-america",
+"name": "Sol de América",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/sportivo-carapegua",
+"name": "Sportivo Carapeguá",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "paraguay/tacuary",
+"name": "Tacuary",
+"kind": "club",
+"country": "py"
+},
+{
+"key": "peru/academia-cantolao",
+"name": "Academia Cantolao",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/bentin-tacna-heroica",
+"name": "Bentín Tacna Heroica",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/estudiantil-cni",
+"name": "Estudiantil CNI",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/santos-fc",
+"name": "Santos FC",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/union-minas",
+"name": "Unión Minas",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/deportivo-llacuabamba",
+"name": "Deportivo Llacuabamba",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/carlos-a-mannucci",
+"name": "Carlos A. Mannucci",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/sport-huancayo-ii",
+"name": "Sport Huancayo II",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/comerciantes-fc",
+"name": "Comerciantes FC",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/deportivo-binacional",
+"name": "Deportivo Binacional",
+"kind": "club",
+"country": "pe",
+"logo": "peru/deportivo-binacional.png"
+},
+{
+"key": "peru/fc-san-marcos",
+"name": "FC San Marcos",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "peru/pirata-fc",
+"name": "Pirata FC",
+"kind": "club",
+"country": "pe"
+},
+{
+"key": "ecuador/22-de-julio",
+"name": "22 de Julio",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/9-de-octubre",
+"name": "9 de Octubre",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/atletico-rojiblanco",
+"name": "Atlético Rojiblanco",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/cuenca-juniors",
+"name": "Cuenca Juniors",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/cumbaya",
+"name": "Cumbayá",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/gualaceo",
+"name": "Gualaceo",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/independiente-juniors",
+"name": "Independiente Juniors",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/liga-de-portoviejo",
+"name": "Liga de Portoviejo",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/san-antonio",
+"name": "San Antonio",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/santo-domingo",
+"name": "Santo Domingo",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "ecuador/vinotinto-ecuador",
+"name": "Vinotinto Ecuador",
+"kind": "club",
+"country": "ec"
+},
+{
+"key": "bolivia/universitario-del-beni",
+"name": "Universitario del Beni",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/primero-de-mayo-fc",
+"name": "Primero de Mayo FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-kivon",
+"name": "CD Kivón",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-german-busch",
+"name": "CD Germán Busch",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/atletico-del-beni",
+"name": "Atlético del Beni",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/deportivo-a-y-b",
+"name": "Deportivo A y B",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/the-strongest-guayaramerin",
+"name": "The Strongest Guayaramerín",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/atletico-sucre",
+"name": "Atlético Sucre",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/fancesa",
+"name": "Fancesa",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/ca-nacional-sucre",
+"name": "CA Nacional Sucre",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/fc-flamengo",
+"name": "FC Flamengo",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/fc-tomina-lions",
+"name": "FC Tomina Lions",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/atletico-juniors",
+"name": "Atlético Juniors",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/impacto-deportivo-cid",
+"name": "Impacto Deportivo CID",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/tiquipaya-fc",
+"name": "Tiquipaya FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/atletico-independiente",
+"name": "Atlético Independiente",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/olympic",
+"name": "Olympic",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/deportivo-tigres-fc",
+"name": "Deportivo Tigres FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/israel-university",
+"name": "Israel University",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/mi-llajta-fc",
+"name": "Mi Llajta FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/deportivo-libertad-fc",
+"name": "Deportivo Libertad FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-amanecer",
+"name": "CD Amanecer",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/hiska-nacional",
+"name": "Hiska Nacional",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/torrez-el-alto",
+"name": "Torrez El Alto",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/ingenio-futbol",
+"name": "Ingenio Fútbol",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/virgen-de-chijipata",
+"name": "Virgen de Chijipata",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/deportivo-fatic",
+"name": "Deportivo Fatic",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/chaco-petrolero",
+"name": "Chaco Petrolero",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/26-de-febrero",
+"name": "26 de Febrero",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-pucarani",
+"name": "CD Pucarani",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/empresa-minera-huanuni",
+"name": "Empresa Minera Huanuni",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/ingenieros",
+"name": "Ingenieros",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/deportivo-shalon",
+"name": "Deportivo Shalon",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/afiz",
+"name": "AFIZ",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/oruro-royal",
+"name": "Oruro Royal",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/deportivo-escara",
+"name": "Deportivo Escara",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-guadalajara",
+"name": "CD Guadalajara",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/fc-22-de-octubre-caracollo",
+"name": "FC 22 de Octubre Caracollo",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/chaco-fc-pando",
+"name": "Chaco FC Pando",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/asociacion-libertad-fc",
+"name": "Asociación Libertad FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/universitario-de-pando",
+"name": "Universitario de Pando",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/astros-de-pando-fc",
+"name": "Astros de Pando FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/noroeste-santa-nelly",
+"name": "Noroeste Santa Nelly",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-el-sena",
+"name": "CD El Sena",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-filadelfia",
+"name": "CD Filadelfia",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/10-de-noviembre-wilstermann-cooperativas",
+"name": "10 de Noviembre Wilstermann Cooperativas",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/ca-independiente-unificada",
+"name": "CA Independiente Unificada",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-mineros-potosi",
+"name": "CD Mineros Potosí",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/highland-players",
+"name": "Highland Players",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/fc-juan-aurich",
+"name": "FC Juan Aurich",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/rio-san-juan-humi",
+"name": "Río San Juan Humi",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/atletico-minero-amayapampa",
+"name": "Atlético Minero Amayapampa",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/royal-pari",
+"name": "Royal Pari",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/ciudad-nueva-santa-cruz-academia-fc",
+"name": "Ciudad Nueva Santa Cruz Academia FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/esperanza",
+"name": "Esperanza",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/cd-nueva-santa-cruz",
+"name": "CD Nueva Santa Cruz",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/virginia-usc",
+"name": "Virginia USC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/in-san-juan-fc",
+"name": "IN San Juan FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/los-angeles-fc",
+"name": "Los Ángeles FC",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/municipal",
+"name": "Municipal",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/garcia-agreda",
+"name": "García Agreda",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/nacional-la-pampa-san-cayetano",
+"name": "Nacional La Pampa San Cayetano",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/universitario-de-tarija",
+"name": "Universitario de Tarija",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/union-tarija",
+"name": "Unión Tarija",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/chapaquito-nacional-senac",
+"name": "Chapaquito Nacional Senac",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/deportivo-san-martin",
+"name": "Deportivo San Martín",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "bolivia/bilbao-rioja",
+"name": "Bilbao Rioja",
+"kind": "club",
+"country": "bo"
+},
+{
+"key": "venezuela/atletico-avila",
+"name": "Atlético Ávila",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/aragua",
+"name": "Aragua",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/bolivar",
+"name": "Bolívar",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/deportivo-miranda",
+"name": "Deportivo Miranda",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/dynamo-puerto",
+"name": "Dynamo Puerto",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/monagas-b",
+"name": "Monagas B",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/academia-puerto-cabello-b",
+"name": "Academia Puerto Cabello B",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/atletico-barinas",
+"name": "Atlético Barinas",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/atletico-el-vigia",
+"name": "Atlético El Vigía",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/barquisimeto",
+"name": "Barquisimeto",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/deportivo-lara",
+"name": "Deportivo Lara",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/real-frontera",
+"name": "Real Frontera",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/urena",
+"name": "Ureña",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "venezuela/zamora-b",
+"name": "Zamora B",
+"kind": "club",
+"country": "ve"
+},
+{
+"key": "usa/arena17-mls-2000/chicago-fire",
+"name": "Chicago Fire",
+"kind": "club",
+"country": "us",
+"logo": "usa/arena17-mls-2000/chicago-fire.png"
+},
+{
+"key": "usa/arena17-mls-2000/dallas-burn-fc",
+"name": "Dallas Burn FC",
+"kind": "club",
+"country": "us",
+"logo": "usa/arena17-mls-2000/dallas-burn-fc.png"
+},
+{
+"key": "usa/arena17-mls-2000/kc-wizards",
+"name": "KC Wizards",
+"kind": "club",
+"country": "us",
+"logo": "usa/arena17-mls-2000/kc-wizards.png"
+},
+{
+"key": "usa/arena17-mls-2000/metro-stars",
+"name": "Metro Stars",
+"kind": "club",
+"country": "us",
+"logo": "usa/arena17-mls-2000/metro-stars.png"
+},
+{
+"key": "usa/arena17-mls-2000/miami-fusion",
+"name": "Miami Fusion",
+"kind": "club",
+"country": "us",
+"logo": "usa/arena17-mls-2000/miami-fusion.png"
+},
+{
+"key": "usa/arena17-mls-2000/tampa-bay-mutiny",
+"name": "Tampa Bay Mutiny",
+"kind": "club",
+"country": "us",
+"logo": "usa/arena17-mls-2000/tampa-bay-mutiny.png"
 }
 ],
-"source": "Escudos: football-logos.cc (marcas de seus respectivos donos; uso de fã, sem fins comerciais). Bandeiras: flag-icons 7.2.3 (MIT)."
+"source": "Escudos: football-logos.cc; times históricos da MLS 2000: Arena17 (marcas de seus respectivos donos). Bandeiras: flag-icons 7.2.3 (MIT)."
 }
