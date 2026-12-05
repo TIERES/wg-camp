@@ -3271,13 +3271,13 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertIn('<input type="hidden" name="partida" value="%d">' % live_id, cards)
         self.assertIn("Usar este placar", cards)
         self.assertNotIn("Ocultar", cards)
-        # O organizador (TIERES) joga este jogo: só a administração escolhe o placar.
-        self.player(self.tieres).post("/torneios/liga-1/partidas/%d/placar-ao-vivo" % match_id,
-                                      data={"csrf_token": CSRF, "partida": live_id})
-        self.assertEqual(self.rows("SELECT status FROM tournament_matches")[0]["status"], "scheduled")
-        # "Usar este placar": o resultado confirmado e o card passa a ser do jogo.
-        response = admin.post("/torneios/liga-1/partidas/%d/placar-ao-vivo" % match_id,
-                              data={"csrf_token": CSRF, "partida": live_id})
+        # O organizador também vê os controles e pode escolher o card do próprio jogo.
+        organizer = self.player(self.tieres)
+        organizer_page = organizer.get("/torneios/liga-1/gerenciar").get_data(as_text=True)
+        self.assertIn('data-pick-score="%s"' % pick_url, organizer_page)
+        self.assertNotIn("Seu jogo: reporte na", organizer_page)
+        response = organizer.post("/torneios/liga-1/partidas/%d/placar-ao-vivo" % match_id,
+                                  data={"csrf_token": CSRF, "partida": live_id})
         self.assertTrue(response.headers["Location"].endswith("/torneios/liga-1/gerenciar#jogo-%d" % match_id))
         match = self.rows("SELECT * FROM tournament_matches")[0]
         self.assertEqual((match["status"], match["home_goals"], match["away_goals"]), ("confirmed", 1, 2))

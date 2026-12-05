@@ -101,6 +101,12 @@
         <a class="button" href="{{ url_for('players.login', next=request.path) }}">Entre para se inscrever</a>
       {% endif %}
     {% endif %}
+    {% if iso %}
+      {% if session.player_id or session.user_id %}
+        {% if iso_ready %}<a class="button secondary" href="{{ url_for('tournaments.iso_download', slug=t.slug) }}">Download ISO</a>
+        {% else %}<button type="button" class="secondary" disabled title="A ISO está sendo enviada para o archive.org; disponível em breve">Download ISO</button>{% endif %}
+      {% else %}<span title="Faça o login para fazer o download do jogo."><button type="button" class="secondary" disabled title="Faça o login para fazer o download do jogo.">Download ISO</button></span>{% endif %}
+    {% endif %}
     {% if can_manage %}<a class="button secondary" href="{{ url_for('tournaments.manage', slug=t.slug) }}">Gerenciar</a>
     {% elif can_edit %}<a class="button secondary" href="{{ url_for('tournaments.manage', slug=t.slug) }}" title="Você ajuda a editar este campeonato">Editar dados e ISO</a>{% endif %}
     {% if withdraw %}<button type="button" class="danger" data-dialog="desistir" aria-haspopup="dialog">Desistir</button>{% endif %}
@@ -218,8 +224,7 @@
       <dt>Vagas</dt><dd>{{ entries|length }} de {{ t.max_players }}</dd>
       <dt>Inscrição</dt><dd>{{ t.entry_fee_cents|wcash if t.entry_fee_cents else 'Grátis' }}</dd>
       {% if iso %}<dt>ISO</dt><dd>
-        {% if not (session.player_id or session.user_id) %}<a href="{{ url_for('players.login', next=request.path) }}">Entre para baixar a ISO</a>
-        {% elif iso_ready %}<a href="{{ url_for('tournaments.iso_download', slug=t.slug) }}">Baixar {{ iso.original_filename }}</a> <small>({{ iso.file_size|filesize }})</small>
+        {% if iso_ready %}<a href="{{ url_for('tournaments.iso_download', slug=t.slug) }}">{{ iso.original_filename }}</a> <small>({{ iso.file_size|filesize }})</small>
         {% else %}{{ iso.original_filename }} <small>(sendo enviada para o archive.org; disponível em breve)</small>{% endif %}
       </dd>{% endif %}
       <dt>Prêmio</dt><dd>{% if pool %}{{ pool|wcash }} — {% for p in split %}{{ loop.index }}º {{ p }}%{% if prizes and prizes|length >= loop.index %} ({{ prizes[loop.index0]|wcash }}){% endif %}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}Sem prêmio em inscrições{% endif %}</dd>

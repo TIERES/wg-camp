@@ -86,7 +86,9 @@ class TournamentIsoTest(unittest.TestCase):
         # Teste local sem proxy: o download sai deste servidor.
         self.app.config["SERVE_DOWNLOADS_LOCALLY"] = True
         page = self.client(self.other).get(f"/torneios/{tournament['slug']}").get_data(as_text=True)
-        self.assertIn("Baixar Copa Teste.bin", page)
+        self.assertIn('>Download ISO</a>', page)
+        self.assertIn('>Copa Teste.bin</a>', page)
+        self.assertNotIn("Baixar Copa Teste.bin", page)
         download = self.client(self.other).get(f"/torneios/{tournament['slug']}/iso")
         self.assertEqual(download.data, ISO)
         download.close()
@@ -94,7 +96,10 @@ class TournamentIsoTest(unittest.TestCase):
     def test_download_needs_login(self):
         self.create()
         slug = self.query("SELECT slug FROM tournaments")[0]["slug"]
-        self.assertIn("Entre para baixar a ISO", self.client().get(f"/torneios/{slug}").get_data(as_text=True))
+        page = self.client().get(f"/torneios/{slug}").get_data(as_text=True)
+        self.assertIn("Download ISO", page)
+        self.assertIn('title="Faça o login para fazer o download do jogo."', page)
+        self.assertNotIn("Entre para baixar a ISO", page)
         response = self.client().get(f"/torneios/{slug}/iso")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/conta/entrar", response.headers["Location"])

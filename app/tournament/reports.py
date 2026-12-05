@@ -13,9 +13,9 @@ O placar só vale (tabela, chave, W$) quando confirmado - store.record_result
 continua sendo quem grava, paga e avança o mata-mata. O placar proposto fica
 em match_reports, que também é o histórico do jogo.
 
-O organizador que joga o próprio torneio é tratado como jogador nos jogos
-dele: reporta e confirma como qualquer um, e a contestação de um jogo dele
-só o Admin WE Camp decide.
+O organizador participante pode reportar e confirmar pela página do jogo. Em
+Gerenciar, também pode usar as ações de organizador (definir, corrigir ou
+selecionar um card) nas partidas em que joga.
 """
 from datetime import datetime, timedelta, timezone
 

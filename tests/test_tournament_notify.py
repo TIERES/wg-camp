@@ -195,10 +195,10 @@ class TournamentNotifyTest(unittest.TestCase):
         self.mails()
         rival.post(f"/torneios/{slug}/jogos/{match_id}/contestar", data={"csrf_token": CSRF, "comment": "Não foi isso"})
         sent = {to: (subject, body) for to, subject, body in self.mails()}
-        self.assertEqual(sorted(sent), ["adm@wecamp.com", "jog0@x.com", "jog1@x.com", "outro@wecamp.com"])
-        self.assertTrue(sent["adm@wecamp.com"][0].startswith("[Administração]"))
-        self.assertIn("3 x 0", sent["adm@wecamp.com"][1])
-        self.assertIn("administração do WE Camp decide", sent["jog1@x.com"][1])
+        self.assertEqual(sorted(sent), ["jog0@x.com", "jog1@x.com"])
+        self.assertIn("3 x 0", sent["jog1@x.com"][1])
+        self.assertIn("O organizador (jog0) decide o resultado em Gerenciar", sent["jog1@x.com"][1])
+        self.assertIn("/gerenciar#jogo-", sent["jog0@x.com"][1])
 
 
 if __name__ == "__main__":

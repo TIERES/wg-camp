@@ -239,20 +239,13 @@ def score_disputed(db, tournament, match_id):
     if dispute and dispute["comment"]:
         text += f"Motivo: {dispute['comment']}\n\n"
     organizer = db.execute("SELECT username, email FROM players WHERE id = ?", (tournament["organizer_id"],)).fetchone()
-    organizer_plays = tournament["organizer_id"] in (home["player_id"], away["player_id"])
-    decides = ("A administração do WE Camp decide o resultado (o organizador joga esta partida)."
-               if organizer_plays else f"O organizador ({organizer['username']}) decide o resultado.")
+    manage = external_url("tournaments.manage", slug=tournament["slug"]) + f"#jogo-{match_id}"
+    decides = f"O organizador ({organizer['username']}) decide o resultado em Gerenciar: {manage}"
     messages = [(home["email"], f"Placar contestado: {title}", f"Olá, {home['username']}!\n\n{text}{decides}\n{link}\n"),
                 (away["email"], f"Placar contestado: {title}", f"Olá, {away['username']}!\n\n{text}{decides}\n{link}\n")]
-    manage = external_url("tournaments.manage", slug=tournament["slug"]) + f"#jogo-{match_id}"
-    if not organizer_plays:
+    if organizer["email"] not in {home["email"], away["email"]}:
         messages.append((organizer["email"], f"Placar contestado: {title}", (
             f"Olá, {organizer['username']}!\n\n{text}Como organizador, defina o resultado em:\n{manage}\n")))
-    else:
-        messages += [(email, f"[Administração] Placar contestado: {title}", (
-            f"Olá!\n\n{text}O organizador ({organizer['username']}) joga esta partida, então a administração "
-            f"do WE Camp decide o resultado (entre como administrador antes de abrir o link):\n{manage}\n"))
-            for email in admin_emails(db)]
     _deliver(messages)
 
 

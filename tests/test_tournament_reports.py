@@ -237,7 +237,7 @@ class ReportsTest(unittest.TestCase):
                 session["user_id"] = 1
         return client
 
-    def test_web_flow_and_organizer_conflict(self):
+    def test_web_flow_and_organizer_can_manage_own_game(self):
         tid = self.tournament(legs=1)  # o organizador (p0) joga
         slug = self.t(tid)["slug"]
         m, home, away = self.sides(self.db.execute("SELECT id FROM tournament_matches").fetchone()[0])
@@ -246,11 +246,11 @@ class ReportsTest(unittest.TestCase):
         self.assertIn("Reportar o placar".encode(), home_client.get(f"/torneios/{slug}/jogos/{m['id']}").data)
         self.assertEqual(self.app.test_client().get(f"/torneios/{slug}/jogos/{m['id']}").status_code, 200)
 
-        # O organizador não decide o próprio jogo.
+        # Em Gerenciar, o organizador vê os controles também no próprio jogo.
         organizer = self.client(self.players[0])
-        organizer.post(f"/torneios/{slug}/partidas/{m['id']}", data={
-            "csrf_token": CSRF, "home_goals": "5", "away_goals": "0", "acao": "salvar"})
-        self.assertEqual(self.status(m["id"]), "scheduled")
+        manager_page = organizer.get(f"/torneios/{slug}/gerenciar").data.decode()
+        self.assertIn("Selecionar placar</button>", manager_page)
+        self.assertNotIn("Seu jogo: reporte na", manager_page)
 
         home_client.post(f"/torneios/{slug}/jogos/{m['id']}/reportar", data={
             "csrf_token": CSRF, "home_goals": "2", "away_goals": "0", "comment": "fácil"})
@@ -264,12 +264,13 @@ class ReportsTest(unittest.TestCase):
             "csrf_token": CSRF, "home_goals": "", "away_goals": "", "comment": "Não foi isso"})
         self.assertEqual(self.status(m["id"]), "disputed")
         self.assertIn("Placares para acompanhar".encode(), self.client(admin=True).get(f"/torneios/{slug}/gerenciar").data)
-        self.client(admin=True).post(f"/torneios/{slug}/partidas/{m['id']}", data={
+        organizer.post(f"/torneios/{slug}/partidas/{m['id']}", data={
             "csrf_token": CSRF, "home_goals": "1", "away_goals": "1", "acao": "salvar", "comment": "replay",
             "voltar": "jogo"})
         self.assertEqual(self.status(m["id"]), "confirmed")
         history = self.client().get(f"/torneios/{slug}/jogos/{m['id']}").data.decode()
-        self.assertIn("adm (administração)", history)
+        self.assertIn("jog0", history)
+        self.assertNotIn("adm (administração)", history)
         self.assertNotIn("todo-badge", away_client.get("/torneios/").data.decode())
 
 

@@ -16,8 +16,7 @@
       {% set card_url = live_cards.get(m.id) %}
       {% set view_card %}{% if card_url %}<a class="button secondary" href="{{ card_url }}" title="Ver o card desta partida no Ao vivo">Ver placar</a>{% endif %}{% endset %}
       <span class="result-buttons">
-        {% if my_entry_id in (m.home_entry_id, m.away_entry_id) %}<small class="muted">Seu jogo: reporte na <a href="{{ url_for('tournaments.match', slug=t.slug, match_id=m.id) }}">página do jogo</a></small>{{ view_card }}
-        {% else %}{{ view_card if card_url else pick_button(t.slug, m, entry_nicks[m.home_entry_id], entry_nicks[m.away_entry_id]) }}<button name="acao" value="salvar">{{ 'Corrigir' if m.status == 'confirmed' else 'Salvar' }}</button>{% if m.status == 'confirmed' %}<button name="acao" value="apagar" class="secondary btn-left" formnovalidate>Apagar</button>{% elif m.status in ('reported', 'disputed') %}<button name="acao" value="apagar" class="secondary btn-left" formnovalidate title="Descarta o placar enviado e deixa os jogadores reportarem de novo">Liberar novo reporte</button>{% endif %}{% endif %}
+        {{ view_card if card_url else pick_button(t.slug, m, entry_nicks[m.home_entry_id], entry_nicks[m.away_entry_id]) }}<button name="acao" value="salvar">{{ 'Corrigir' if m.status == 'confirmed' else 'Salvar' }}</button>{% if m.status == 'confirmed' %}<button name="acao" value="apagar" class="secondary btn-left" formnovalidate>Apagar</button>{% elif m.status in ('reported', 'disputed') %}<button name="acao" value="apagar" class="secondary btn-left" formnovalidate title="Descarta o placar enviado e deixa os jogadores reportarem de novo">Liberar novo reporte</button>{% endif %}
         {{ status_chip(m) }} <a class="button secondary" href="{{ url_for('tournaments.match', slug=t.slug, match_id=m.id) }}">Detalhes</a></span>
     </form>
     {% endfor %}

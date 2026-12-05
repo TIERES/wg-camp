@@ -2221,8 +2221,6 @@ def manage(slug):
         "SELECT m.* FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
         "WHERE s.tournament_id = ? AND m.status IN ('disputed', 'reported') ORDER BY m.status = 'reported', m.id",
         (tournament["id"],)).fetchall()
-    my_entry = db.execute("SELECT id FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-                          (tournament["id"], me)).fetchone()
     iso_row = iso.get(db, tournament["id"])
     entries = store.entries_of(db, tournament["id"])
     # Ajudantes e a alteração que espera a confirmação de outro responsável
@@ -2317,7 +2315,7 @@ def manage(slug):
                            format_labels=formats.FORMATS, matchup_labels=formats.MATCHUPS, tiebreaks=formats.TIEBREAKS,
                            defaults=formats.DEFAULTS, splits=PRIZE_SPLITS, min_players=formats.MIN_PLAYERS,
                            max_players=formats.MAX_PLAYERS, team_modes=TEAM_MODES,
-                           open_reports=open_reports, my_entry_id=None if is_admin() or not my_entry else my_entry[0],
+                           open_reports=open_reports,
                            current=current, stages=stages, names=_names(db, tournament), decisive=decisive,
                            auto_finish_at=notify.auto_finish_at(tournament),
                            can_advance=can_advance, can_finish=can_finish, is_admin=is_admin(), reopen_block=reopen_block,
@@ -2873,15 +2871,9 @@ def _result_target(tournament, match_id):
     return url_for("tournaments.manage", slug=tournament["slug"]) + f"#jogo-{match_id}"
 
 
-def _result_actor(db, tournament, match_id):
-    """Quem lança o resultado do jogo: (user_id da administração, inscrição do
-    organizador no campeonato) - ou None, com o aviso, se o organizador joga a
-    partida (os jogos dele, só a administração decide)."""
-    match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
-    if match and not is_admin() and reports.player_entry(db, tournament, match, session.get("player_id")):
-        flash("Você joga esta partida: reporte o placar como jogador. Contestações dos seus jogos são decididas "
-              "pela administração do WE Camp.", "error")
-        return None
+def _result_actor(db, tournament):
+    """Quem lança o resultado: a conta da administração ou a inscrição do
+    organizador, inclusive quando ele joga a partida."""
     user_id = session.get("user_id") if is_admin() else None
     organizer = None if user_id else db.execute(
         "SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
@@ -2896,7 +2888,7 @@ def result(tournament, match_id):
     db = get_db()
     target = _result_target(tournament, match_id)
     match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
-    actor = _result_actor(db, tournament, match_id)
+    actor = _result_actor(db, tournament)
     if actor is None:
         return redirect(target)
     user_id, organizer = actor
@@ -2951,7 +2943,7 @@ def pick_score(tournament, match_id):
     placar dele vira o resultado (live.pick_card)."""
     db = get_db()
     target = _result_target(tournament, match_id)
-    actor = _result_actor(db, tournament, match_id)
+    actor = _result_actor(db, tournament)
     live_id = request.form.get("partida", "")
     if actor is None:
         return redirect(target)
