@@ -25,6 +25,9 @@ Regras (fixas no sistema):
 - Amistoso: cada jogo lido do jogo vale sozinho, pelo placar dele
   (FRIENDLY_RESULTS), com ou sem "Placar agregado" - o placar agregado é
   só para mostrar.
+- Campeonato de duplas (2 x 2): o jogo vale para os 4 jogadores, cada um com
+  o XP dele; o rank do adversário é o do XP médio da equipe adversária.
+  Quem saiu no meio (quitter) perde o triplo só ele.
 """
 from flask import g
 
@@ -69,8 +72,9 @@ QUIT_FACTOR = 3
 # (id = 'a<id>' ou 'a<id>-<nº do jogo>', como o match_key de stats.py), na
 # ordem em que foram confirmados (os jogos do amistoso, na ordem em que foram jogados).
 _MATCHES = f"""
-SELECT id, home, away, home_goals, away_goals, quitter FROM (
-    SELECT m.id, he.player_id AS home, ae.player_id AS away, m.home_goals, m.away_goals, m.quitter_id AS quitter,
+SELECT id, home, away, home2, away2, home_goals, away_goals, quitter FROM (
+    SELECT m.id, he.player_id AS home, ae.player_id AS away, he.partner_id AS home2, ae.partner_id AS away2,
+           m.home_goals, m.away_goals, m.quitter_id AS quitter,
            COALESCE(m.confirmed_at, m.updated_at) AS at, 0 AS kind, m.id AS seq, 0 AS sub
     FROM tournament_matches m
     JOIN tournament_stages s ON s.id = m.stage_id
@@ -79,7 +83,7 @@ SELECT id, home, away, home_goals, away_goals, quitter FROM (
     JOIN tournament_entries ae ON ae.id = m.away_entry_id
     WHERE m.status = 'confirmed' AND t.status != 'cancelled' AND m.decider IS NOT 'pk'
     UNION ALL
-    SELECT r.match_key, r.home_id, r.away_id, r.home_goals, r.away_goals, r.quitter_id, r.confirmed_at, 1,
+    SELECT r.match_key, r.home_id, r.away_id, NULL, NULL, r.home_goals, r.away_goals, r.quitter_id, r.confirmed_at, 1,
            r.friendly_id, COALESCE(r.game_number, 0)
     FROM ({FRIENDLY_RESULTS}) r
 )
@@ -140,32 +144,41 @@ def replay(matches, xp=None, peaks=None, tripled=None):
     set), os ids das partidas em que quem saiu no meio perdeu o triplo."""
     xp, deltas = dict(xp or {}), {}
     for m in matches:
-        home, away = m["home"], m["away"]
-        if home == away:
+        keys = m.keys()
+        # Os jogadores de cada lado: um, ou os dois da equipe no campeonato de duplas.
+        teams = ([m["home"]] + ([m["home2"]] if "home2" in keys and m["home2"] else []),
+                 [m["away"]] + ([m["away2"]] if "away2" in keys and m["away2"] else []))
+        if set(teams[0]) & set(teams[1]):
             continue
-        a, b = xp.get(home, 0), xp.get(away, 0)
-        la, lb = level(a), level(b)
-        if m["home_goals"] > m["away_goals"]:
-            d_home, d_away = points(la, lb), -min(loss(b), b)
-        elif m["home_goals"] < m["away_goals"]:
-            d_home, d_away = -min(loss(a), a), points(lb, la)
-        else:
-            # Empate: ninguém perde; com ranks diferentes, o mais fraco ganha.
-            gain = STEP * abs(la - lb)
-            d_home, d_away = (gain if la < lb else 0), (gain if lb < la else 0)
-        # Quem saiu no meio de um jogo e não ganhou perde o triplo da perda de uma derrota,
-        # no mínimo QUIT_FACTOR - também antes do Rank E e no empate (o XP nunca fica negativo).
-        quitter = m["quitter"] if "quitter" in m.keys() else None
-        if quitter == home and m["home_goals"] <= m["away_goals"]:
-            d_home = -min(QUIT_FACTOR * max(loss(a), 1), a)
-        elif quitter == away and m["away_goals"] <= m["home_goals"]:
-            d_away = -min(QUIT_FACTOR * max(loss(b), 1), b)
-        if tripled is not None and quitter in (home, away) and (d_home if quitter == home else d_away) < 0:
-            tripled.add(m["id"])
-        xp[home], xp[away] = a + d_home, b + d_away
-        deltas[m["id"]] = {home: d_home, away: d_away}
+        before = {player: xp.get(player, 0) for team in teams for player in team}
+        # O rank do lado: o do XP médio dos jogadores dele (no individual, o do jogador).
+        side_level = [level(sum(before[p] for p in team) / len(team)) for team in teams]
+        goals = (m["home_goals"], m["away_goals"])
+        quitter = m["quitter"] if "quitter" in keys else None
+        change = {}
+        for side, team in enumerate(teams):
+            mine, theirs, other = goals[side], goals[1 - side], side_level[1 - side]
+            for player in team:
+                have = before[player]
+                if mine > theirs:
+                    delta = points(level(have), other)
+                elif mine < theirs:
+                    delta = -min(loss(have), have)
+                else:
+                    # Empate: ninguém perde; com ranks diferentes, o mais fraco ganha.
+                    delta = STEP * (other - level(have)) if level(have) < other else 0
+                # Quem saiu no meio de um jogo e não ganhou perde o triplo da perda de uma derrota,
+                # no mínimo QUIT_FACTOR - também antes do Rank E e no empate (o XP nunca fica negativo).
+                if quitter == player and mine <= theirs:
+                    delta = -min(QUIT_FACTOR * max(loss(have), 1), have)
+                    if tripled is not None and delta < 0:
+                        tripled.add(m["id"])
+                change[player] = delta
+        for player, delta in change.items():
+            xp[player] = before[player] + delta
+        deltas[m["id"]] = change
         if peaks is not None:
-            for player in (home, away):
+            for player in change:
                 peaks[player] = max(peaks.get(player, 0), xp[player])
     return xp, deltas
 

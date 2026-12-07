@@ -65,11 +65,12 @@ def _match(db, tournament, match_id):
 
 def player_entry(db, tournament, match, player_id):
     """A inscrição do jogador neste jogo, ou None se ele não joga (ou desistiu
-    do campeonato - store.withdraw_running)."""
-    entry = db.execute("SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-                       (tournament["id"], player_id)).fetchone()
+    do campeonato - store.withdraw_running). No campeonato de duplas, qualquer
+    um dos dois da equipe: o player_id do resultado é o de quem está agindo
+    (o histórico do jogo - log - mostra quem reportou/confirmou)."""
+    entry = store.entry_of(db, tournament["id"], player_id)
     if entry and not entry["withdrawn_at"] and entry["id"] in (match["home_entry_id"], match["away_entry_id"]):
-        return entry
+        return dict(entry, player_id=player_id) if entry["partner_id"] else entry
     return None
 
 
@@ -314,5 +315,5 @@ def matches_for_player(db, player_id):
         "JOIN players o ON o.id = t.organizer_id "
         "JOIN tournament_stages s ON s.tournament_id = t.id "
         "JOIN tournament_matches m ON m.stage_id = s.id AND (m.home_entry_id = e.id OR m.away_entry_id = e.id) "
-        "WHERE e.player_id = ? AND t.status IN ('running', 'finished') "
+        "WHERE ? IN (e.player_id, e.partner_id) AND t.status IN ('running', 'finished') "
         "ORDER BY t.status = 'finished', t.id DESC, s.seq, m.round, m.leg, m.id", (player_id,)).fetchall()

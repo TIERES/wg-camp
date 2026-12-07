@@ -202,6 +202,11 @@ CREATE TABLE IF NOT EXISTS tournaments (
     -- não vai para os jogadores; vira o bônus do campeonato (tournament_matches.bonus_cents),
     -- pago no fim ao artilheiro e ao líder de assistências (store.pay_scorer_prize).
     scorer_prize INTEGER NOT NULL DEFAULT 0,
+    -- Campeonato de duplas (2 x 2 no RetroArch TIERES com MultiTap): cada inscrição é uma equipe de
+    -- dois jogadores (tournament_entries.partner_id); cada um paga a inscrição, o prêmio da colocação
+    -- é dividido entre os dois e o W$/XP de cada jogo vai para os dois. Só começa com todas as
+    -- equipes completas, e a partida só vale com os dois de cada equipe no lado certo (live.py).
+    doubles INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -281,9 +286,16 @@ CREATE TABLE IF NOT EXISTS tournament_entries (
     -- Grupos dinâmicos: o grupo que ele escolheu (índice em group_names do settings_json;
     -- NULL = sem grupo, ainda precisa escolher). Fora desse formato, sempre NULL.
     group_slot INTEGER,
+    -- Campeonato de duplas: o 2º jogador da equipe (entra escolhendo a equipe na inscrição), a
+    -- inscrição W$ que ele pagou e quando entrou. NULL = equipe ainda com um jogador (ou individual).
+    partner_id INTEGER REFERENCES players(id) ON DELETE RESTRICT,
+    partner_fee_ref TEXT,
+    partner_joined_at TEXT,
     created_at TEXT NOT NULL,
     UNIQUE (tournament_id, player_id)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS tournament_entries_partner_idx ON tournament_entries(tournament_id, partner_id)
+    WHERE partner_id IS NOT NULL;
 
 -- Um time por jogador e nenhum time repetido no mesmo campeonato.
 CREATE UNIQUE INDEX IF NOT EXISTS tournament_entries_team_idx ON tournament_entries(tournament_id, team_id)
@@ -801,6 +813,8 @@ def ensure_tournament_columns(database):
         database.execute("ALTER TABLE tournaments ADD COLUMN friends_only INTEGER NOT NULL DEFAULT 0")
     if "scorer_prize" not in columns:
         database.execute("ALTER TABLE tournaments ADD COLUMN scorer_prize INTEGER NOT NULL DEFAULT 0")
+    if "doubles" not in columns:
+        database.execute("ALTER TABLE tournaments ADD COLUMN doubles INTEGER NOT NULL DEFAULT 0")
     team_columns = {column["name"] for column in database.execute("PRAGMA table_info(teams)")}
     if team_columns and "created_by" not in team_columns:
         database.execute("ALTER TABLE teams ADD COLUMN created_by INTEGER REFERENCES players(id) ON DELETE SET NULL")
@@ -819,7 +833,10 @@ def ensure_tournament_columns(database):
     entry_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_entries)")}
     for column, kind in (("withdrawn_at", "TEXT"), ("withdraw_reason", "TEXT NOT NULL DEFAULT ''"),
                          ("replaced_by_entry_id", "INTEGER REFERENCES tournament_entries(id) ON DELETE SET NULL"),
-                         ("group_slot", "INTEGER")):
+                         ("group_slot", "INTEGER"),
+                         # Campeonato de duplas: o 2º jogador da equipe.
+                         ("partner_id", "INTEGER REFERENCES players(id) ON DELETE RESTRICT"),
+                         ("partner_fee_ref", "TEXT"), ("partner_joined_at", "TEXT")):
         if entry_columns and column not in entry_columns:
             database.execute(f"ALTER TABLE tournament_entries ADD COLUMN {column} {kind}")
     match_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_matches)")}

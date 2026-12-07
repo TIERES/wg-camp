@@ -568,7 +568,7 @@ def _visible(db, me, tournament):
         return True
     if are_friends(db, me, tournament["organizer_id"]):
         return True
-    return db.execute("SELECT 1 FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
+    return db.execute("SELECT 1 FROM tournament_entries WHERE tournament_id = ? AND ? IN (player_id, partner_id)",
                       (tournament["id"], me)).fetchone() is not None
 
 

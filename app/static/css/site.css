@@ -171,7 +171,10 @@ button:disabled { opacity:.5; cursor:not-allowed }
 .game-chip img { width:48px; height:60px; object-fit:cover; border-radius:3px }
 .game-chip:hover, .game-chip:focus { border-color:#6b7280 } .game-chip.active { border-color:var(--accent); color:var(--accent); font-weight:700 }
 .t-actions { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.75rem 0 }
-.t-actions form { margin:0 } .inline-form { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; max-width:none }
+.t-actions form { margin:0 }
+/* Campeonato de duplas (show.html): a equipe do inscrito numa linha só; entrar numa equipe ou criar uma. */
+.t-actions .doubles-status { flex-basis:100%; margin:0 } .doubles-enroll { display:grid; gap:.6rem; width:100% } .doubles-enroll p { margin:0 }
+.inline-form { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; max-width:none }
 .inline-form input { flex:1 1 12rem }
 .tabs { display:flex; gap:.25rem; overflow-x:auto; border-bottom:1px solid #374151; margin:1rem 0; scrollbar-width:none }
 .tabs a { padding:.6rem .9rem; white-space:nowrap; color:#9ca3af; text-decoration:none; border-bottom:2px solid transparent }

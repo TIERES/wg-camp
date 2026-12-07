@@ -29,7 +29,7 @@ from .teams import TEAM_MODES
 # Os dados que mudam depois do início (o formulário curto do Gerenciar).
 BASIC_KEYS = ("name", "rules", "starts_on", "ends_on", "friends_only")
 FULL_KEYS = BASIC_KEYS + ("game_id", "format", "max_players", "fee", "split", "config", "team_mode", "team_ids",
-                          "scorer_prize")
+                          "scorer_prize", "doubles")
 
 
 def get(db, tournament_id):
@@ -85,6 +85,7 @@ def current_values(db, tournament, kind="full"):
             "split": tournament["prize_split"],
             "config": formats.normalize(tournament["format"], store.settings_of(tournament)),
             "team_mode": tournament["team_mode"], "scorer_prize": 1 if tournament["scorer_prize"] else 0,
+            "doubles": 1 if store.is_doubles(tournament) else 0,
             "team_ids": [row[0] for row in db.execute(
                 "SELECT team_id FROM tournament_teams WHERE tournament_id = ? ORDER BY team_id", (tournament["id"],))]})
     return values
@@ -97,6 +98,7 @@ def _comparable(values):
     if "team_ids" in out:
         out["team_ids"] = sorted(out["team_ids"] or [])
         out["scorer_prize"] = 1 if out.get("scorer_prize") else 0  # alterações de antes da opção: sem ela
+        out["doubles"] = 1 if out.get("doubles") else 0
         if not out["fee"]:
             out["split"] = None  # sem inscrição não há prêmio para dividir
     return out
@@ -136,6 +138,8 @@ def _values_diff(db, current, new):
                 _split_text(new["split"]))
         add("scorer_prize", "Premiação para artilheiro e assistência", "Sim" if current.get("scorer_prize") else "Não",
             "Sim" if new.get("scorer_prize") else "Não")
+        add("doubles", "Campeonato de duplas", "Sim" if current.get("doubles") else "Não",
+            "Sim" if new.get("doubles") else "Não")
         add("team_mode", "Times", TEAM_MODES[current["team_mode"]], TEAM_MODES[new["team_mode"]])
         before, after = set(current["team_ids"]), set(new["team_ids"])
         if before != after:

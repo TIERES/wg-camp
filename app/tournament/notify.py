@@ -70,12 +70,27 @@ def _deliver(messages):
 
 
 def _entry(db, entry_id):
-    return db.execute("SELECT e.*, p.username, p.email FROM tournament_entries e JOIN players p ON p.id = e.player_id "
-                      "WHERE e.id = ?", (entry_id,)).fetchone()
+    return db.execute("SELECT e.*, p.username, p.email, pp.username AS partner_username, pp.email AS partner_email "
+                      "FROM tournament_entries e JOIN players p ON p.id = e.player_id "
+                      "LEFT JOIN players pp ON pp.id = e.partner_id WHERE e.id = ?", (entry_id,)).fetchone()
+
+
+def _people(entry):
+    """Quem recebe os e-mails do inscrito: o jogador ou, na equipe de dupla, os dois."""
+    people = [{"player_id": entry["player_id"], "username": entry["username"], "email": entry["email"]}]
+    if entry["partner_id"]:
+        people.append({"player_id": entry["partner_id"], "username": entry["partner_username"],
+                       "email": entry["partner_email"]})
+    return people
+
+
+def _who(entry):
+    """O nick do inscrito (na dupla completa, "A & B")."""
+    return store.players_label(entry["username"], entry["partner_username"])
 
 
 def _label(entry):
-    return f"{entry['team_name']} ({entry['username']})" if entry["team_name"] else entry["username"]
+    return f"{entry['team_name']} ({_who(entry)})" if entry["team_name"] else _who(entry)
 
 
 def _score_text(row):
@@ -111,10 +126,10 @@ def _games_messages(db, tournament, stage, entry_ids, subject, intro):
         entry = _entry(db, entry_id)
         lines = ["  " + line for line in _games_lines(db, stage, entry)]
         games = "\n".join(lines) if lines else "  Seu primeiro jogo depende dos resultados da rodada anterior."
-        messages.append((entry["email"], subject, (
-            f"Olá, {entry['username']}!\n\n{intro}\n\n"
+        messages += [(person["email"], subject, (
+            f"Olá, {person['username']}!\n\n{intro}\n\n"
             f"Seus jogos:\n{games}\n\nVeja seus confrontos e reporte os placares em:\n{link}\n\n"
-            f"Tabela e todos os jogos do campeonato:\n{page}\n")))
+            f"Tabela e todos os jogos do campeonato:\n{page}\n")) for person in _people(entry)]
     return messages
 
 
@@ -152,7 +167,7 @@ def tournament_started(db, tournament):
         else:
             games = "Seus jogos na primeira fase:\n" + (
                 "\n".join("  " + line for line in lines) or "  Seu primeiro jogo depende dos resultados da rodada anterior.")
-        body = (f"Olá, {entry['username']}!\n\n{tournament['name']}: está valendo!\n"
+        text = (f"{tournament['name']}: está valendo!\n"
                 "O sorteio foi feito e o campeonato começou. Agora é com você!\n\n"
                 f"{prize}{gains}\nOs cartões entram no desempate: jogue limpo.\n\n"
                 "Antes de cada jogo:\n"
@@ -164,9 +179,12 @@ def tournament_started(db, tournament):
                 f"{dates}{notice['summary']}\n\n"
                 f"{games}\n\nVeja seus confrontos e reporte os placares em:\n"
                 f"{notice['my_matches_url']}\n\nTabela e todos os jogos do campeonato:\n{notice['games_url']}\n")
-        html = render_template("email/tournament_started.html", n=notice, username=entry["username"], games=lines,
-                               group=group, mail=links())
-        messages.append((entry["email"], f"🏆 {tournament['name']}: está valendo!", body, html))
+        # (Campeonato de duplas: um e-mail para cada jogador da equipe.)
+        for person in _people(entry):
+            html = render_template("email/tournament_started.html", n=notice, username=person["username"],
+                                   games=lines, group=group, mail=links())
+            messages.append((person["email"], f"🏆 {tournament['name']}: está valendo!",
+                             f"Olá, {person['username']}!\n\n{text}", html))
     _deliver(messages)
 
 
@@ -189,12 +207,15 @@ def score_reported(db, tournament, match_id):
     reported = reports.last_report(db, match_id)
     reporter = home if match["reported_by_entry_id"] == home["id"] else away
     opponent = away if reporter is home else home
+    # (Na dupla: quem da equipe reportou, e o e-mail vai para os dois do adversário.)
+    by = db.execute("SELECT username FROM players WHERE id = ?", (reported["player_id"],)).fetchone() \
+        if reported and reported["player_id"] else None
     deadline = format_local(reports.deadline(db, match), "%d/%m/%Y às %H:%M")
-    _deliver([(opponent["email"], f"Confirme o placar: {title}", (
-        f"Olá, {opponent['username']}!\n\n{reporter['username']} reportou o placar do jogo "
+    _deliver([(person["email"], f"Confirme o placar: {title}", (
+        f"Olá, {person['username']}!\n\n{by['username'] if by else reporter['username']} reportou o placar do jogo "
         f"{title} no campeonato {tournament['name']}:\n\n  {_label(home)} {_score_text(reported)} {_label(away)}\n\n"
         f"Confirme ou conteste em:\n{link}\n\n"
-        f"Sem resposta até {deadline}, o placar é confirmado automaticamente.\n"))])
+        f"Sem resposta até {deadline}, o placar é confirmado automaticamente.\n")) for person in _people(opponent)])
 
 
 def score_from_game(db, tournament, match_id):
@@ -211,14 +232,15 @@ def score_from_game(db, tournament, match_id):
             "a partida nova substitui este placar.\n\n"
             f"Para valer o placar de quando parou, basta um dos dois confirmar (ou contestar) em:\n{link}\n\n"
             "Este placar não é confirmado automaticamente: só um dos jogadores ou o organizador o libera.\n"))
-            for player in (home, away)])
+            for player in (*_people(home), *_people(away))])
         return
     deadline = format_local(reports.deadline(db, match), "%d/%m/%Y às %H:%M")
     _deliver([(player["email"], f"Confira o placar: {title}", (
         f"Olá, {player['username']}!\n\nO RetroArch TIERES leu o placar do jogo {title} no campeonato "
         f"{tournament['name']}:\n\n  {_label(home)} {_score_text(reported)} {_label(away)}\n\n"
         f"Os dois jogadores confirmam (ou contestam) em:\n{link}\n\n"
-        f"Sem resposta até {deadline}, o placar é confirmado automaticamente.\n")) for player in (home, away)])
+        f"Sem resposta até {deadline}, o placar é confirmado automaticamente.\n"))
+        for player in (*_people(home), *_people(away))])
 
 
 def score_disputed(db, tournament, match_id):
@@ -228,11 +250,11 @@ def score_disputed(db, tournament, match_id):
     dispute = db.execute("SELECT * FROM match_reports WHERE match_id = ? AND action = 'dispute' ORDER BY id DESC "
                          "LIMIT 1", (match_id,)).fetchone()
     who = _entry(db, dispute["entry_id"]) if dispute and dispute["entry_id"] else None
-    by = who["username"] if who else "O sistema"
+    by = _who(who) if who else "O sistema"
     text = f"{by} contestou o placar do jogo {title} no campeonato {tournament['name']}.\n\n"
     if reported:
         reporter = _entry(db, reported["entry_id"]) if reported["entry_id"] else None
-        text += (f"Placar reportado{' por ' + reporter['username'] if reporter else ''}:\n"
+        text += (f"Placar reportado{' por ' + _who(reporter) if reporter else ''}:\n"
                  f"  {_label(home)} {_score_text(reported)} {_label(away)}\n\n")
     if dispute and dispute["home_goals"] is not None:
         text += f"Placar segundo {by}:\n  {_label(home)} {_score_text(dispute)} {_label(away)}\n\n"
@@ -241,9 +263,10 @@ def score_disputed(db, tournament, match_id):
     organizer = db.execute("SELECT username, email FROM players WHERE id = ?", (tournament["organizer_id"],)).fetchone()
     manage = external_url("tournaments.manage", slug=tournament["slug"]) + f"#jogo-{match_id}"
     decides = f"O organizador ({organizer['username']}) decide o resultado em Gerenciar: {manage}"
-    messages = [(home["email"], f"Placar contestado: {title}", f"Olá, {home['username']}!\n\n{text}{decides}\n{link}\n"),
-                (away["email"], f"Placar contestado: {title}", f"Olá, {away['username']}!\n\n{text}{decides}\n{link}\n")]
-    if organizer["email"] not in {home["email"], away["email"]}:
+    players = [*_people(home), *_people(away)]
+    messages = [(p["email"], f"Placar contestado: {title}", f"Olá, {p['username']}!\n\n{text}{decides}\n{link}\n")
+                for p in players]
+    if organizer["email"] not in {p["email"] for p in players}:
         messages.append((organizer["email"], f"Placar contestado: {title}", (
             f"Olá, {organizer['username']}!\n\n{text}Como organizador, defina o resultado em:\n{manage}\n")))
     _deliver(messages)
@@ -718,33 +741,38 @@ def withdrawal(db, tournament, entry, result):
         lines.append(f"  Placar reportado mantido: {_label(home)} {_score_text(match)} {_label(away)}")
     substitute = _entry(db, result["substitute"]) if result["substitute"] else None
     if substitute:
-        summary = (f"{who['username']} estava classificado para o mata-mata e ainda não tinha jogado nele: a vaga "
+        summary = (f"{_who(who)} estava classificado para o mata-mata e ainda não tinha jogado nele: a vaga "
                    f"ficou com o suplente {_label(substitute)}.")
     elif lines:
         summary = "Os jogos que faltavam:\n" + "\n".join(lines)
     else:
         summary = "Não havia jogos pendentes; um confronto de mata-mata que ainda vai ser montado com ele vira WO."
-    subject = f"{who['username']} desistiu do campeonato {tournament['name']}"
+    subject = f"{_who(who)} desistiu do campeonato {tournament['name']}"
     body = (f"{_label(who)} desistiu do campeonato \"{tournament['name']}\".\n\n"
             f"Motivo (para a organização melhorar no próximo campeonato):\n{reason}\n\n{summary}\n\n"
             f"Veja o campeonato:\n{page}\n")
-    people = [p for p in _tournament_people(db, tournament) if p["id"] != who["player_id"]]
+    gone = {person["player_id"] for person in _people(who)}
+    people = [p for p in _tournament_people(db, tournament) if p["id"] not in gone]
     messages = [(p["email"], subject, f"Olá, {p['username']}!\n\n{body}") for p in people]
     if not people:
         messages += [(email, f"[Administração] {subject}", f"Olá!\n\n{body}") for email in admin_emails(db)]
     for opponent, games in wins.values():
-        messages.append((opponent["email"], f"Vitória por WO no campeonato {tournament['name']}", (
-            f"Olá, {opponent['username']}!\n\n{who['username']} desistiu do campeonato \"{tournament['name']}\", "
-            "e o jogo de vocês foi registrado como vitória sua por WO (3 x 0):\n\n" + "\n\n".join(games) + "\n")))
+        messages += [(person["email"], f"Vitória por WO no campeonato {tournament['name']}", (
+            f"Olá, {person['username']}!\n\n{_who(who)} desistiu do campeonato \"{tournament['name']}\", "
+            "e o jogo de vocês foi registrado como vitória sua por WO (3 x 0):\n\n" + "\n\n".join(games) + "\n"))
+            for person in _people(opponent)]
     if substitute:
-        messages.append((substitute["email"], f"Você entrou no mata-mata do campeonato {tournament['name']}!", (
-            f"Olá, {substitute['username']}!\n\n{who['username']} desistiu do campeonato \"{tournament['name']}\", e "
+        messages += [(person["email"], f"Você entrou no mata-mata do campeonato {tournament['name']}!", (
+            f"Olá, {person['username']}!\n\n{_who(who)} desistiu do campeonato \"{tournament['name']}\", e "
             "você, o próximo da tabela, ficou com a vaga dele no mata-mata. Boa sorte!\n\n"
-            f"Veja os seus jogos em:\n{external_url('tournaments.my_matches')}\n")))
-    messages.append((who["email"], f"Você desistiu do campeonato {tournament['name']}", (
-        f"Olá, {who['username']}!\n\nRegistramos a sua desistência do campeonato \"{tournament['name']}\". "
-        "Os organizadores receberam o seu motivo. Obrigado por contar: isso ajuda a organização a melhorar.\n\n"
-        f"{summary}\n\nEsperamos você no próximo campeonato!\n")))
+            f"Veja os seus jogos em:\n{external_url('tournaments.my_matches')}\n")) for person in _people(substitute)]
+    # (Campeonato de duplas: a equipe toda desiste - os dois recebem a confirmação.)
+    messages += [(person["email"], f"Você desistiu do campeonato {tournament['name']}", (
+        f"Olá, {person['username']}!\n\nRegistramos a "
+        f"{'desistência da sua equipe (' + _who(who) + ')' if who['partner_id'] else 'sua desistência'} do campeonato "
+        f"\"{tournament['name']}\". "
+        "Os organizadores receberam o motivo. Obrigado por contar: isso ajuda a organização a melhorar.\n\n"
+        f"{summary}\n\nEsperamos você no próximo campeonato!\n")) for person in _people(who)]
     _deliver(messages)
 
 
@@ -771,23 +799,23 @@ def match_message(db, tournament, message_id):
         messages.thread_key(msg["stage_id"], msg["entry_a"], msg["entry_b"])
     when = messages.period_text(msg["date_from"], msg["date_to"])
     quote = "\n".join("  " + line for line in msg["body"].splitlines())
-    said = f"\n\nMensagem de {sender['username']}:\n{quote}" if msg["body"] else ""
+    said = f"\n\nMensagem de {_who(sender)}:\n{quote}" if msg["body"] else ""
     where = f"do campeonato \"{tournament['name']}\" ({stage['name']})"
     if msg["kind"] == "accept":
-        subject = f"{sender['username']} confirmou a partida no campeonato {tournament['name']}"
-        text = (f"{sender['username']} confirmou o seu convite para a partida {where}:\n{lines}\n\n"
+        subject = f"{_who(sender)} confirmou a partida no campeonato {tournament['name']}"
+        text = (f"{_who(sender)} confirmou o seu convite para a partida {where}:\n{lines}\n\n"
                 f"Quando: {when}{said}\n\nVeja a conversa em:\n{link}\n")
     else:
         previous = db.execute("SELECT from_entry_id FROM tournament_messages WHERE tournament_id = ? AND stage_id = ? "
                               "AND entry_a = ? AND entry_b = ? AND id < ? ORDER BY id DESC LIMIT 1",
                               (tournament["id"], msg["stage_id"], msg["entry_a"], msg["entry_b"], msg["id"])).fetchone()
         if previous and previous["from_entry_id"] == to["id"]:
-            subject = f"{sender['username']} propôs outra data para a partida no campeonato {tournament['name']}"
-            intro = f"{sender['username']} respondeu o seu convite com outra data para a partida {where}:"
+            subject = f"{_who(sender)} propôs outra data para a partida no campeonato {tournament['name']}"
+            intro = f"{_who(sender)} respondeu o seu convite com outra data para a partida {where}:"
         else:
-            subject = f"{sender['username']} chamou você para a partida no campeonato {tournament['name']}"
-            intro = f"{sender['username']} chamou você para a partida {where}:"
+            subject = f"{_who(sender)} chamou você para a partida no campeonato {tournament['name']}"
+            intro = f"{_who(sender)} chamou você para a partida {where}:"
         text = (f"{intro}\n{lines}{both}\n\nQuando: {when}{said}\n\n"
                 "Acesse o site para responder, confirmando a partida ou escolhendo uma nova data:\n"
                 f"{link}\n")
-    _deliver([(to["email"], subject, f"Olá, {to['username']}!\n\n{text}")])
+    _deliver([(person["email"], subject, f"Olá, {person['username']}!\n\n{text}") for person in _people(to)])

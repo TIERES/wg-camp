@@ -49,26 +49,35 @@ _WALKOVER = ("CASE WHEN m.walkover_entry_id IS NULL THEN 0 WHEN m.walkover_entry
 # friendly.py). match_key identifica a partida nos dois (o id do jogo de
 # torneio; 'a<id>' ou 'a<id>-<nº do jogo>' no amistoso, que tem também o
 # game_number) - é a chave do XP (xp.py) e dos popups. match_id do amistoso = o id dele.
+# Campeonato de duplas: a equipe tem dois jogadores - uma linha para cada um (partner_id = o
+# parceiro dele, opponent2_id = o 2º da equipe adversária; NULL no individual). O adversário
+# (opponent_id) é quem criou a equipe adversária.
 _SIDES = f"""
-WITH friendly_results AS ({FRIENDLY_RESULTS}), sides AS (
+WITH friendly_results AS ({FRIENDLY_RESULTS}), entry_players AS (
+    SELECT id AS entry_id, player_id, partner_id AS mate_id FROM tournament_entries
+    UNION ALL
+    SELECT id, partner_id, player_id FROM tournament_entries WHERE partner_id IS NOT NULL
+), sides AS (
     SELECT m.id AS match_id, s.tournament_id, s.name AS stage_name, m.round, m.leg, m.tie_id,
            COALESCE(m.confirmed_at, m.updated_at) AS played_at,
-           me.player_id, op.player_id AS opponent_id, me.id AS entry_id, op.id AS opponent_entry_id,
+           mp.player_id, op.player_id AS opponent_id, me.id AS entry_id, op.id AS opponent_entry_id,
            m.home_goals AS goals_for, m.away_goals AS goals_against,
            m.home_pens AS pens_for, m.away_pens AS pens_against, 1 AS is_home,
-           {_WALKOVER} AS walkover
+           {_WALKOVER} AS walkover, mp.mate_id AS partner_id, op.partner_id AS opponent2_id
     FROM tournament_matches m
     JOIN tournament_stages s ON s.id = m.stage_id
     JOIN tournament_entries me ON me.id = m.home_entry_id
+    JOIN entry_players mp ON mp.entry_id = me.id
     JOIN tournament_entries op ON op.id = m.away_entry_id
     WHERE m.status = 'confirmed' AND m.decider IS NOT 'pk'
     UNION ALL
     SELECT m.id, s.tournament_id, s.name, m.round, m.leg, m.tie_id, COALESCE(m.confirmed_at, m.updated_at),
-           me.player_id, op.player_id, me.id, op.id,
-           m.away_goals, m.home_goals, m.away_pens, m.home_pens, 0, {_WALKOVER}
+           mp.player_id, op.player_id, me.id, op.id,
+           m.away_goals, m.home_goals, m.away_pens, m.home_pens, 0, {_WALKOVER}, mp.mate_id, op.partner_id
     FROM tournament_matches m
     JOIN tournament_stages s ON s.id = m.stage_id
     JOIN tournament_entries me ON me.id = m.away_entry_id
+    JOIN entry_players mp ON mp.entry_id = me.id
     JOIN tournament_entries op ON op.id = m.home_entry_id
     WHERE m.status = 'confirmed' AND m.decider IS NOT 'pk'
 ), results AS (
@@ -78,12 +87,12 @@ WITH friendly_results AS ({FRIENDLY_RESULTS}), sides AS (
     WHERE t.status != 'cancelled'
     UNION ALL
     SELECT r.friendly_id, NULL, 'Amistoso', NULL, NULL, NULL, r.confirmed_at, r.home_id, r.away_id, NULL, NULL,
-           r.home_goals, r.away_goals, r.home_pens, r.away_pens, 1, 0, 'a', r.match_key, NULL, 'Amistoso',
+           r.home_goals, r.away_goals, r.home_pens, r.away_pens, 1, 0, NULL, NULL, 'a', r.match_key, NULL, 'Amistoso',
            r.game_title_id, r.game_number
     FROM friendly_results r
     UNION ALL
     SELECT r.friendly_id, NULL, 'Amistoso', NULL, NULL, NULL, r.confirmed_at, r.away_id, r.home_id, NULL, NULL,
-           r.away_goals, r.home_goals, r.away_pens, r.home_pens, 0, 0, 'a', r.match_key, NULL, 'Amistoso',
+           r.away_goals, r.home_goals, r.away_pens, r.home_pens, 0, 0, NULL, NULL, 'a', r.match_key, NULL, 'Amistoso',
            r.game_title_id, r.game_number
     FROM friendly_results r
 )
@@ -96,12 +105,13 @@ WITH friendly_results AS ({friendly_results(0)}), results AS (
     SELECT r.friendly_id AS match_id, NULL AS tournament_id, 'Amistoso' AS stage_name, NULL AS round, NULL AS leg,
            NULL AS tie_id, r.confirmed_at AS played_at, r.home_id AS player_id, r.away_id AS opponent_id,
            NULL AS entry_id, NULL AS opponent_entry_id, r.home_goals AS goals_for, r.away_goals AS goals_against,
-           r.home_pens AS pens_for, r.away_pens AS pens_against, 1 AS is_home, 0 AS walkover, 'a' AS kind,
+           r.home_pens AS pens_for, r.away_pens AS pens_against, 1 AS is_home, 0 AS walkover,
+           NULL AS partner_id, NULL AS opponent2_id, 'a' AS kind,
            r.match_key, NULL AS slug, 'Amistoso' AS tournament_name, r.game_title_id, r.game_number
     FROM friendly_results r
     UNION ALL
     SELECT r.friendly_id, NULL, 'Amistoso', NULL, NULL, NULL, r.confirmed_at, r.away_id, r.home_id, NULL, NULL,
-           r.away_goals, r.home_goals, r.away_pens, r.home_pens, 0, 0, 'a', r.match_key, NULL, 'Amistoso',
+           r.away_goals, r.home_goals, r.away_pens, r.home_pens, 0, 0, NULL, NULL, 'a', r.match_key, NULL, 'Amistoso',
            r.game_title_id, r.game_number
     FROM friendly_results r
 )
@@ -190,9 +200,12 @@ def ranking(db, game_id=None, limit=10, scope="ranked"):
 def history(db, player_id, game_id=None, opponent_id=None, limit=100, scope="ranked"):
     """Jogos confirmados do jogador, do mais recente para o mais antigo."""
     where, params = _filters(game_id, opponent_id)
+    # (Campeonato de duplas: o adversário é a equipe, "A & B", e partner_name o parceiro do jogador.)
     return db.execute(
-        f"{_SQL_SCOPES[scope]} SELECT r.*, op.username AS opponent_name FROM results r "
-        f"JOIN players op ON op.id = r.opponent_id WHERE r.player_id = ?{where} "
+        f"{_SQL_SCOPES[scope]} SELECT r.*, CASE WHEN op2.username IS NULL THEN op.username "
+        f"ELSE op.username || ' & ' || op2.username END AS opponent_name, pt.username AS partner_name FROM results r "
+        f"JOIN players op ON op.id = r.opponent_id LEFT JOIN players op2 ON op2.id = r.opponent2_id "
+        f"LEFT JOIN players pt ON pt.id = r.partner_id WHERE r.player_id = ?{where} "
         "ORDER BY r.played_at DESC, r.match_id DESC, r.game_number DESC LIMIT ?",
         (player_id, *params, limit)).fetchall()
 
@@ -286,7 +299,7 @@ def trophies(db, player_id, game_id=None):
            "(SELECT COUNT(*) FROM tournament_entries x WHERE x.tournament_id = t.id) AS players "
            "FROM tournament_entries e JOIN tournaments t ON t.id = e.tournament_id "
            "JOIN game_titles g ON g.id = t.game_title_id LEFT JOIN teams tm ON tm.id = e.team_id "
-           "WHERE e.player_id = ? AND t.status = 'finished' AND e.final_position BETWEEN 1 AND 3")
+           "WHERE ? IN (e.player_id, e.partner_id) AND t.status = 'finished' AND e.final_position BETWEEN 1 AND 3")
     params = [player_id]
     if game_id:
         sql += " AND t.game_title_id = ?"
