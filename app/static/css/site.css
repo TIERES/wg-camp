@@ -27,6 +27,7 @@ button.secondary,.button.secondary { background:#374151; color:var(--text) }
 button:disabled { opacity:.5; cursor:not-allowed }
 .badge { display:inline-block; padding:.1rem .55rem; border-radius:999px; font-size:.75rem; font-weight:700; background:#374151; width:max-content }
 .badge.friends-only { background:#7c2d12; color:#ffedd5 }
+.badge.doubles { background:#5b21b6; color:#ede9fe }
 .t-badges { display:flex; flex-wrap:wrap; gap:.3rem }
 .invite-picker.friends-only .invite-option[data-friend="0"], .invite-picker.friends-only [data-invite-tournament] { display:none }
 .status-registration { background:#065f46; color:#d1fae5 } .status-running { background:#1e40af; color:#dbeafe }

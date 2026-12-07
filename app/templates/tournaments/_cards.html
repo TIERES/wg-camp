@@ -15,11 +15,11 @@
       </div>
     </div>
     <div class="t-body">
-      <span class="t-badges"><span class="badge status-{{ t.status }}">{{ status_labels[t.status] }}</span>{% if t.friends_only %}<span class="badge friends-only" title="Campeonato privado: só os amigos de quem criou se inscrevem">Somente amigos</span>{% endif %}{% if t.id in pending_changes %}<span class="badge iso-revision" title="Alteração nos dados, na imagem ou na ISO esperando a confirmação de outro responsável">{{ 'Confirme a alteração' if pending_changes[t.id] == 'confirm' else 'Alteração em análise' }}</span>{% endif %}</span>
+      <span class="t-badges"><span class="badge status-{{ t.status }}">{{ status_labels[t.status] }}</span>{% if t.friends_only %}<span class="badge friends-only" title="Campeonato privado: só os amigos de quem criou se inscrevem">Somente amigos</span>{% endif %}{% if t.doubles %}<span class="badge doubles" title="Campeonato de duplas: cada time tem 2 jogadores e as partidas são 2 x 2">Duplas</span>{% endif %}{% if t.id in pending_changes %}<span class="badge iso-revision" title="Alteração nos dados, na imagem ou na ISO esperando a confirmação de outro responsável">{{ 'Confirme a alteração' if pending_changes[t.id] == 'confirm' else 'Alteração em análise' }}</span>{% endif %}</span>
       <strong class="t-name">{{ t.name }}</strong>
       <span class="muted">{{ t.game_name }} · {{ format_labels[t.format] }}</span>
       <span class="t-meta">
-        <span>{{ t.entries }}/{{ t.max_players }} jogadores</span>
+        <span>{% if t.doubles %}{{ t.entries }}/{{ t.max_players }} times, {{ t.players }}/{{ t.max_players * 2 }} jogadores{% else %}{{ t.entries }}/{{ t.max_players }} jogadores{% endif %}</span>
         <span>Inscrição: {{ t.entry_fee_cents|wcash if t.entry_fee_cents else 'grátis' }}</span>
         {% if t.starts_on %}<span>{{ t.starts_on|date_br }}{% if t.ends_on %} a {{ t.ends_on|date_br }}{% endif %}</span>{% endif %}
       </span>
