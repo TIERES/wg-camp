@@ -24,6 +24,8 @@
             <p class="muted">Seu time será sorteado quando o organizador fechar as inscrições.</p>
           {% endif %}
 {% endmacro %}
+{# Os avatares do inscrito: na equipe de dupla completa, os dois. #}
+{% macro entry_avatars(e, size='sm') %}{{ avatar_button(e.player_id, e.username, size) }}{% if e.partner_id %}{{ avatar_button(e.partner_id, e.partner_username, size) }}{% endif %}{% endmacro %}
 {# Grupos dinâmicos: a escolha do grupo na inscrição e no "escolha o seu grupo" (store.choose_group). #}
 {% macro group_fields() %}
           <p class="muted">Escolha o seu grupo:</p>
@@ -86,9 +88,44 @@
         </form>
           {% endif %}
         {% endif %}
-        <form method="post" action="{{ url_for('tournaments.leave', slug=t.slug) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Sair do campeonato{% if t.entry_fee_cents %} (devolve {{ t.entry_fee_cents|wcash }}){% endif %}</button></form>
+        {% if doubles %}
+        {# Campeonato de duplas: a equipe dele, completa ou esperando o 2º jogador. #}
+        {% set mate = my_entry.partner_username if my_entry.player_id == session.player_id else my_entry.username %}
+        {% if my_entry.partner_id %}
+        <p class="doubles-status">Sua equipe{% if my_entry.team_name %}: <strong>{{ my_entry.team_name }}</strong>,{% endif %} com <strong>{{ mate }}</strong>.</p>
+        {% else %}
+        <p class="doubles-status notice">Sua equipe{% if my_entry.team_name %} <strong>{{ my_entry.team_name }}</strong>{% endif %} espera o 2º jogador: quem se inscrever pode escolhê-la. O campeonato só começa com todas as equipes completas.</p>
+        {% endif %}
+        {% endif %}
+        <form method="post" action="{{ url_for('tournaments.leave', slug=t.slug) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Sair do campeonato{% if t.entry_fee_cents %} (devolve {{ t.entry_fee_cents|wcash }}){% endif %}</button>{% if doubles and my_entry.partner_id %} <small class="muted">a equipe fica com {{ mate }}, esperando outro parceiro</small>{% endif %}</form>
       {% elif session.player_id %}
         {% if outsider %}{# privado e ele não é amigo: sem inscrição (o aviso acima explica) #}
+        {% elif doubles %}
+        {# Campeonato de duplas: entrar numa equipe que espera o 2º jogador ou criar uma nova (se há vaga). #}
+        <div class="doubles-enroll">
+          <p class="muted">Campeonato de duplas: cada equipe tem 2 jogadores, que jogam juntos no mesmo time (2 x 2 no RetroArch TIERES, com o MultiTap).{% if t.entry_fee_cents %} Cada jogador paga a sua inscrição, e o prêmio da equipe é dividido entre os dois.{% endif %}</p>
+          {% if open_teams %}
+          <form method="post" action="{{ url_for('tournaments.enroll', slug=t.slug) }}" class="enroll-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <p class="muted">Entre numa equipe que espera o 2º jogador:</p>
+            <div class="team-grid pick doubles-teams">
+            {% for e in open_teams %}
+              <label class="team-option"><input type="radio" name="equipe" value="{{ e.id }}" required>{{ names[e.id] }}</label>
+            {% endfor %}
+            </div>
+            <button>Entrar na equipe{% if t.entry_fee_cents %} por {{ t.entry_fee_cents|wcash }}{% else %} (grátis){% endif %}</button>
+          </form>
+          {% endif %}
+          {% if not teams_full %}
+          <form method="post" action="{{ url_for('tournaments.enroll', slug=t.slug) }}" class="enroll-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if open_teams %}<p class="muted">Ou crie uma equipe nova (ela espera o seu parceiro se inscrever):</p>{% else %}<p class="muted">Crie a sua equipe (ela espera o seu parceiro se inscrever):</p>{% endif %}
+            {% if groups %}{{ group_fields() }}{% endif %}
+            {{ team_fields() }}
+            <button>Criar equipe{% if t.entry_fee_cents %} por {{ t.entry_fee_cents|wcash }}{% else %} (grátis){% endif %}</button>
+          </form>
+          {% elif not open_teams %}<span class="muted">Vagas esgotadas.</span>{% endif %}
+        </div>
         {% elif entries|length < t.max_players %}
         <form method="post" action="{{ url_for('tournaments.enroll', slug=t.slug) }}" class="enroll-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -131,6 +168,7 @@
       <li>As partidas restantes serão consideradas como WO, sendo registradas 3 x 0 para o adversário.</li>
       <li>Pode existir a perda de XP e W$ dependendo da quantidade de partidas pendentes.</li>
       <li>Se o participante estiver classificado para uma próxima fase, a vaga dele será para o próximo da lista de suplentes.</li>
+      {% if withdraw.partner %}<li><strong>Campeonato de duplas: a equipe toda desiste</strong> (você e {{ withdraw.partner }}), porque a partida só vale com os dois. {{ withdraw.partner }} recebe o aviso por e-mail.</li>{% endif %}
     </ul>
     <p class="withdraw-mine">
       {% if withdraw.substitute %}<strong>No seu caso:</strong> você ainda não jogou no mata-mata, então a sua vaga vai para o próximo suplente da tabela, sem WO.
@@ -213,15 +251,16 @@
 {% if tab == 'geral' %}
   {% if podium %}
   <section class="podium">
-    {% for e in podium %}<div class="podium-{{ e.final_position }}"><span class="podium-photo">{{ avatar_button(e.player_id, e.username, 'lg' if e.final_position == 1 else 'md') }}</span><span class="podium-place">{{ e.final_position }}º</span><strong>{{ names[e.id] }}</strong>{% if prizes and loop.index0 < prizes|length and prizes[loop.index0] %}<small>{{ prizes[loop.index0]|wcash }}</small>{% endif %}</div>{% endfor %}
+    {% for e in podium %}<div class="podium-{{ e.final_position }}"><span class="podium-photo">{{ entry_avatars(e, 'lg' if e.final_position == 1 else 'md') }}</span><span class="podium-place">{{ e.final_position }}º</span><strong>{{ names[e.id] }}</strong>{% if prizes and loop.index0 < prizes|length and prizes[loop.index0] %}<small>{{ prizes[loop.index0]|wcash }}</small>{% endif %}</div>{% endfor %}
   </section>
   {% endif %}
   <section class="t-info">
     <dl>
       <dt>Formato</dt><dd>{{ summary }}</dd>
+      {% if doubles %}<dt>Duplas</dt><dd>Campeonato de duplas: cada equipe tem 2 jogadores, que jogam juntos no mesmo time (2 x 2 no RetroArch TIERES, com o MultiTap). A partida só vale com os dois de cada equipe em campo; o W$ e o XP de cada jogo valem para os dois{% if t.entry_fee_cents %}, e o prêmio da equipe é dividido entre eles{% endif %}.</dd>{% endif %}
       {% if t.team_mode == 'round' %}<dt>Times</dt><dd>Um time diferente a cada rodada: cada jogador escolhe o time no próprio jogo, a cada partida, e os pontos ficam com o jogador.</dd>{% endif %}
       {% if t.starts_on or t.ends_on %}<dt>Datas prováveis</dt><dd>{% if t.starts_on %}Início {{ t.starts_on|date_br }}{% endif %}{% if t.starts_on and t.ends_on %} · {% endif %}{% if t.ends_on %}Fim {{ t.ends_on|date_br }}{% endif %}</dd>{% endif %}
-      <dt>Vagas</dt><dd>{{ entries|length }} de {{ t.max_players }}</dd>
+      <dt>Vagas</dt><dd>{{ entries|length }} de {{ t.max_players }}{% if doubles %} equipes{% set alone = entries|rejectattr('partner_id')|list %}{% if alone and t.status == 'registration' %} ({{ alone|length }} esperando o 2º jogador){% endif %}{% endif %}</dd>
       <dt>Inscrição</dt><dd>{{ t.entry_fee_cents|wcash if t.entry_fee_cents else 'Grátis' }}</dd>
       {% if iso %}<dt>ISO</dt><dd>
         {% if iso_ready %}<a href="{{ url_for('tournaments.iso_download', slug=t.slug) }}">{{ iso.original_filename }}</a> <small>({{ iso.file_size|filesize }})</small>
@@ -233,19 +272,19 @@
     {% if t.rules %}<h2>Regulamento</h2><div class="description">{{ t.rules }}</div>{% endif %}
   </section>
   <section>
-    <h2>Inscritos ({{ entries|length }})</h2>
+    <h2>{{ 'Equipes' if doubles else 'Inscritos' }} ({{ entries|length }})</h2>
     {% if groups %}
     {# Grupos dinâmicos: cada grupo com os inscritos que o escolheram e as vagas. #}
     {% for g in groups[0] %}
     <h3 class="group-title">{{ g.name }} <small class="muted">{{ g.count }} de {{ g.capacity }}</small></h3>
-    {% if g.entries %}<ol class="entry-list">{% for e in g.entries %}<li><span class="entry-pos">{{ loop.index }}.</span><span class="with-avatar">{{ avatar_button(e.player_id, e.username) }}<span>{{ names[e.id] }}</span></span></li>{% endfor %}</ol>
+    {% if g.entries %}<ol class="entry-list">{% for e in g.entries %}<li><span class="entry-pos">{{ loop.index }}.</span><span class="with-avatar">{{ entry_avatars(e) }}<span>{{ names[e.id] }}</span></span></li>{% endfor %}</ol>
     {% else %}<p class="muted">Ninguém neste grupo ainda.</p>{% endif %}
     {% endfor %}
     {% if groups[1] %}
     <h3 class="group-title">Sem grupo <small class="muted">precisam escolher</small></h3>
-    <ol class="entry-list">{% for e in groups[1] %}<li><span class="entry-pos">{{ loop.index }}.</span><span class="with-avatar">{{ avatar_button(e.player_id, e.username) }}<span>{{ names[e.id] }}</span></span></li>{% endfor %}</ol>
+    <ol class="entry-list">{% for e in groups[1] %}<li><span class="entry-pos">{{ loop.index }}.</span><span class="with-avatar">{{ entry_avatars(e) }}<span>{{ names[e.id] }}</span></span></li>{% endfor %}</ol>
     {% endif %}
-    {% elif entries %}<ol class="entry-list">{% for e in entries %}<li><span class="entry-pos">{{ loop.index }}.</span><span class="with-avatar">{{ avatar_button(e.player_id, e.username) }}<span>{{ names[e.id] }}</span></span></li>{% endfor %}</ol>
+    {% elif entries %}<ol class="entry-list">{% for e in entries %}<li><span class="entry-pos">{{ loop.index }}.</span><span class="with-avatar">{{ entry_avatars(e) }}<span>{{ names[e.id] }}</span></span>{% if doubles and not e.partner_id and t.status == 'registration' %} <small class="muted">esperando o 2º jogador</small>{% endif %}</li>{% endfor %}</ol>
     {% else %}<p class="muted">Ninguém inscrito ainda.</p>{% endif %}
   </section>
   {% if team_list %}

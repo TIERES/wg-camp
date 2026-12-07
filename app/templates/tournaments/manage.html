@@ -1,4 +1,7 @@
 {% extends 'base.html' %}{% from 'tournaments/_macros.html' import match_line, status_chip, leg_flip, stage_rounds %}{% from 'tournaments/_pick_dialog.html' import pick_button, pick_dialog %}{% from 'tournaments/_invite_picker.html' import invite_picker %}{% from '_avatar.html' import avatar, avatar_button %}{% from '_carousel.html' import carousel %}{% from '_icons.html' import icon %}{% from '_dialog.html' import form_dialog %}{% from '_helpers_picker.html' import helpers_picker, people_line %}{% from 'tournaments/_changes.html' import change_list %}{% from 'tournaments/_iso_picker.html' import iso_choice, iso_picker %}{% from '_dialog.html' import info_button, info_dialog %}{% import 'tournaments/_tournament_fields.html' as fields with context %}{% block title %}Gerenciar {{ t.name }} · Campeonatos WE Camp{% endblock %}{% block content %}
+{# O inscrito: o jogador ou, na equipe de dupla completa, "A & B". #}
+{% macro who(e) %}{{ e.username }}{% if e.partner_username %} &amp; {{ e.partner_username }}{% endif %}{% endmacro %}
+{% macro who_avatars(e) %}{{ avatar_button(e.player_id, e.username) }}{% if e.partner_id %}{{ avatar_button(e.partner_id, e.partner_username) }}{% endif %}{% endmacro %}
 {# Formulários de resultado de uma lista de jogos (com ou sem Ida/Volta). #}
 {% macro result_forms(ms) %}{% for m in ms %}{% set shown = m if m.status == 'confirmed' else reported_score(m) %}
     <form method="post" action="{{ url_for('tournaments.result', slug=t.slug, match_id=m.id) }}" class="result-form{% if m.status == 'confirmed' %} done{% endif %}" id="jogo-{{ m.id }}">
@@ -67,7 +70,8 @@
 <section class="manage-actions">
   {% if t.status == 'registration' %}
     <form method="post" action="{{ url_for('tournaments.start', slug=t.slug) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button {% if entries|length < 2 %}disabled{% endif %}>Fechar inscrições e sortear ({{ entries|length }} inscritos)</button></form>
+      <button {% if entries|length < 2 or incomplete %}disabled{% endif %}>Fechar inscrições e sortear ({{ entries|length }} {{ 'equipes' if doubles else 'inscritos' }})</button></form>
+    {% if incomplete %}<p class="notice">Campeonato de duplas: {{ incomplete|length }} equipe{{ 's' if incomplete|length != 1 }} ainda espera{{ 'm' if incomplete|length != 1 }} o 2º jogador ({% for e in incomplete %}{{ e.team_name ~ ' - ' if e.team_name }}{{ e.username }}{{ ', ' if not loop.last }}{% endfor %}). O sorteio só é liberado com todas as equipes completas; dá para remover as incompletas em <a href="#inscritos">Inscritos</a>.</p>{% endif %}
     <p class="muted">{% if groups %}Os grupos ficam como estão em <a href="#grupos">Grupos</a>; o sorteio define a ordem dos jogos dentro de cada um.{% else %}O sorteio monta a tabela, os grupos, os potes ou a chave com os inscritos atuais.{% endif %} Depois disso ninguém mais entra nem sai.</p>
   {% endif %}
   {% if t.status == 'running' %}{% if not reopen_block %}
@@ -369,6 +373,7 @@
     {% if editing %}
       {{ fields.vagas() }}
       {{ fields.amigos() }}
+      {{ fields.duplas() }}
       {{ fields.times() }}
       {{ save_edit }}
     {% elif t.status not in ('finished', 'cancelled') %}
@@ -376,15 +381,15 @@
       {% call info_dialog('ajuda-amigos-andamento', 'Somente para amigos') %}
         <p>Campeonato privado: fora das listas para quem não é amigo de quem criou, e só os amigos se inscrevem (quem já está inscrito continua). Quem recebe o link vê os dados do campeonato, sem poder se inscrever.</p>
       {% endcall %}
-      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
+      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Campeonato de duplas</dt><dd>{{ 'Sim (2 x 2)' if doubles else 'Não' }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
       {{ save_basic }}
     {% else %}
-      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}</dd><dt>Somente para amigos</dt><dd>{{ 'Sim' if t.friends_only else 'Não' }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
+      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Somente para amigos</dt><dd>{{ 'Sim' if t.friends_only else 'Não' }}</dd><dt>Campeonato de duplas</dt><dd>{{ 'Sim (2 x 2)' if doubles else 'Não' }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
     {% endif %}
 
     {% if full %}
     <section id="inscritos" class="t-sub">
-      <h3>Inscritos ({{ entries|length }}/{{ t.max_players }}){% if team_board %} {{ info_button('ajuda-times-inscritos', 'Sobre os times dos inscritos') }}{% endif %}</h3>
+      <h3>{{ 'Equipes' if doubles else 'Inscritos' }} ({{ entries|length }}/{{ t.max_players }}){% if team_board %} {{ info_button('ajuda-times-inscritos', 'Sobre os times dos inscritos') }}{% endif %}</h3>
       {% if team_board and entries %}
       {# Os times dos inscritos por arrastar e soltar (store.assign_teams, static/js/team-board.js): cada inscrito
          tem uma vaga de time; nos modos com lista, os times sem dono ficam à parte. O campo time_<inscrição> leva
@@ -401,14 +406,15 @@
             <input type="search" class="team-board-filter" data-row-filter placeholder="Buscar jogador ou time..." autocomplete="off" aria-label="Buscar inscrito">
             <ul class="team-rows">
             {% for e in entries %}
-              <li class="team-row" data-entry="{{ e.id }}" data-search="{{ (e.username ~ ' ' ~ (e.team_name or ''))|lower }}">
-                <span class="with-avatar team-row-player">{{ avatar_button(e.player_id, e.username) }}<span><strong>{{ e.username }}</strong>
-                  <small class="muted">{% if groups %}{% if e.group_slot is not none and e.group_slot < groups[0]|length %}{{ groups[0][e.group_slot].name }}{% else %}sem grupo{% endif %} · {% endif %}inscrito em {{ e.created_at|localtime('%d/%m %H:%M') }}{% if not e.team_name and t.team_mode in ('choose', 'free') %} · sem time: avisado para escolher{% endif %}</small></span></span>
+              <li class="team-row" data-entry="{{ e.id }}" data-search="{{ (e.username ~ ' ' ~ (e.partner_username or '') ~ ' ' ~ (e.team_name or ''))|lower }}">
+                <span class="with-avatar team-row-player">{{ who_avatars(e) }}<span><strong>{{ who(e) }}</strong>
+                  <small class="muted">{% if groups %}{% if e.group_slot is not none and e.group_slot < groups[0]|length %}{{ groups[0][e.group_slot].name }}{% else %}sem grupo{% endif %} · {% endif %}inscrito em {{ e.created_at|localtime('%d/%m %H:%M') }}{% if not e.team_name and t.team_mode in ('choose', 'free') %} · sem time: avisado para escolher{% endif %}{% if doubles and not e.partner_id %} · esperando o 2º jogador{% endif %}</small></span></span>
                 <div class="team-slot{% if not e.team_name %} empty{% endif %}" data-slot="{{ e.id }}" data-empty="{{ 'Sorteado no início' if t.team_mode == 'draw' else 'Sem time' }}" aria-label="Time de {{ e.username }}">
                   {% if e.team_name %}{{ team_chip('e%d' % e.id, e.team_name, team_board.crests[e.id]) }}{% endif %}
                 </div>
                 <input type="hidden" name="time_{{ e.id }}" value="{{ 'e%d' % e.id if e.team_name else '' }}">
-                <button class="secondary team-row-remove" formaction="{{ url_for('tournaments.remove_entry', slug=t.slug, entry_id=e.id) }}" formnovalidate title="Remove a inscrição e devolve o valor pago">Remover</button>
+                <button class="secondary team-row-remove" formaction="{{ url_for('tournaments.remove_entry', slug=t.slug, entry_id=e.id) }}" formnovalidate title="{{ 'Remove a equipe e devolve o valor pago aos dois' if e.partner_id else 'Remove a inscrição e devolve o valor pago' }}">Remover</button>
+                {% if e.partner_id %}<button class="secondary team-row-remove" name="jogador" value="{{ e.partner_id }}" formaction="{{ url_for('tournaments.remove_entry', slug=t.slug, entry_id=e.id) }}" formnovalidate title="Tira só {{ e.partner_username }} da equipe e devolve o valor pago a ele">Tirar {{ e.partner_username }}</button>{% endif %}
               </li>
             {% endfor %}
             </ul>
@@ -433,7 +439,7 @@
         {% elif t.team_mode == 'choose' %}<p>Quem ficar sem time recebe um e-mail para escolher um da lista.</p>
         {% else %}<p>No modo livre, dá para trocar os times entre os inscritos (cada um digitou o seu na inscrição).</p>{% endif %}
         <p>Nada muda até você salvar; quem teve o time mudado recebe um e-mail. No celular, arraste pela alça <span aria-hidden="true">⠿</span>; no teclado, ↑ e ↓ trocam o time com o inscrito de cima ou de baixo{% if team_board.pool is not none %}, Delete devolve o time para a lista e Enter num time da lista o leva ao primeiro inscrito sem time{% endif %}.</p>
-        <p>"Remover" tira a inscrição e devolve o valor pago ao jogador.</p>
+        <p>"Remover" tira a inscrição e devolve o valor pago ao jogador.{% if doubles %} Na equipe de dupla, "Remover" tira os dois; "Tirar" tira só o 2º jogador (a equipe espera outro parceiro).{% endif %}</p>
       {% endcall %}
       <script src="{{ url_for('static', filename='js/team-board.js', v='20261126a') }}" defer></script>
       {% elif entries %}
@@ -446,7 +452,8 @@
         {% for e in shown_entries %}
         <div class="t-card no-side">
           <span class="t-body">
-            <span class="with-avatar friend-name">{{ avatar_button(e.player_id, e.username) }}<strong class="t-name">{{ e.username }}</strong></span>
+            <span class="with-avatar friend-name">{{ who_avatars(e) }}<strong class="t-name">{{ who(e) }}</strong></span>
+            {% if doubles and not e.partner_id %}<span class="t-meta"><span><em class="muted">esperando o 2º jogador</em></span></span>{% endif %}
             <span class="t-meta"><span>{{ icon('shield') }}{% if e.team_name %}{{ e.team_name }}{% elif t.team_mode == 'draw' %}<em class="muted">sorteado no início</em>{% elif t.team_mode == 'round' %}<em class="muted">um time diferente a cada rodada</em>{% else %}<em class="muted">sem time: avisado para escolher</em>{% endif %}</span></span>
             {% if groups %}<span class="t-meta"><span>{% if e.group_slot is not none and e.group_slot < groups[0]|length %}Grupo: {{ groups[0][e.group_slot].name }}{% else %}<em class="muted">sem grupo: avisado para escolher</em>{% endif %}</span></span>{% endif %}
             <span class="t-meta"><span>{{ icon('clock') }}Inscrito em {{ e.created_at|localtime }}</span></span>
@@ -454,7 +461,7 @@
             {% if e.withdrawn_at %}<span class="t-meta"><span class="gave-up">Desistiu em {{ e.withdrawn_at|localtime('%d/%m/%Y') }}</span></span>
             <span class="quote">“{{ e.withdraw_reason }}”</span>{% endif %}
           </span>
-          {% if t.status == 'registration' %}<div class="t-foot"><form method="post" action="{{ url_for('tournaments.remove_entry', slug=t.slug, entry_id=e.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Remover</button></form></div>{% endif %}
+          {% if t.status == 'registration' %}<div class="t-foot"><form method="post" action="{{ url_for('tournaments.remove_entry', slug=t.slug, entry_id=e.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if e.partner_id %}<button class="secondary" name="jogador" value="{{ e.partner_id }}">Tirar {{ e.partner_username }}</button> {% endif %}<button class="secondary">Remover</button></form></div>{% endif %}
         </div>
         {% endfor %}
       {% endcall %}
@@ -469,9 +476,9 @@
       <h3>Grupos {{ info_button('ajuda-grupos-gerenciar', 'Sobre a organização dos grupos') }}</h3>
       {% if entries %}
       {% macro group_chip(e, slot, group_name) %}
-            <li class="group-chip" tabindex="0" data-entry="{{ e.id }}" data-name="{{ e.username }}" aria-label="{{ e.username }}, {{ group_name }}. Arraste ou use as setas para mudar de grupo.">
+            <li class="group-chip" tabindex="0" data-entry="{{ e.id }}" data-name="{{ who(e) }}" aria-label="{{ who(e) }}, {{ group_name }}. Arraste ou use as setas para mudar de grupo.">
               <span class="group-grip" aria-hidden="true">⠿</span>
-              <span class="with-avatar">{{ avatar(e.player_id, e.username) }}<span>{{ e.username }}</span></span>
+              <span class="with-avatar">{{ avatar(e.player_id, e.username) }}<span>{{ who(e) }}</span></span>
               <input type="hidden" name="grupo_{{ e.id }}" value="{{ slot }}">
             </li>
       {% endmacro %}

@@ -621,9 +621,12 @@ def refresh(db, live_id):
     if best.get("engine") in BASE_NAME_ENGINES:
         learn_base_teams(db, match["content_id"])
     match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
-    if (verified and match["tournament_match_id"] is None and match["friendly_id"] is None
-            and len(local) == 1 and len(visita) == 1):
-        detect_context(db, match, local[0], visita[0])
+    if verified and match["tournament_match_id"] is None and match["friendly_id"] is None:
+        if len(local) == 1 and len(visita) == 1:
+            detect_context(db, match, local[0], visita[0])
+        elif len(local) == 2 and len(visita) == 2:
+            # 2 x 2 com o MultiTap: jogo de campeonato de duplas.
+            detect_doubles_context(db, match, local, visita)
         match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
     if match["tournament_match_id"] and not match["is_test"] and match["status"] == "live" and not is_early(best):
         _replace_interrupted(db, match)
@@ -681,6 +684,29 @@ def detect_context(db, match, local_nick, visita_nick):
     if row:
         db.execute("UPDATE live_matches SET friendly_id = ? WHERE id = ?", (row["id"], match["id"]))
         return
+    _link_tournament_match(db, match, "((he.player_id = ? AND ae.player_id = ?) OR (he.player_id = ? AND ae.player_id = ?))",
+                           (a, b, b, a), doubles=False)
+
+
+def detect_doubles_context(db, match, local, visita):
+    """Partida 2 x 2 (MultiTap, 4 jogadores): liga ao próximo jogo de campeonato
+    de duplas entre as duas equipes - cada lado do jogo com os dois jogadores de
+    uma equipe (em qualquer ordem dos controles). Amistoso em dupla ainda não há."""
+    sides = [sorted(_player_id(db, nick) or 0 for nick in side) for side in (local, visita)]
+    if any(0 in side for side in sides) or len({pid for side in sides for pid in side}) != 4:
+        return
+    (a1, a2), (b1, b2) = sides
+    pair = ("min(he.player_id, he.partner_id) = ? AND max(he.player_id, he.partner_id) = ? "
+            "AND min(ae.player_id, ae.partner_id) = ? AND max(ae.player_id, ae.partner_id) = ?")
+    _link_tournament_match(db, match, f"(({pair}) OR ({pair}))", (a1, a2, b1, b2, b1, b2, a1, a2), doubles=True)
+
+
+def _link_tournament_match(db, match, players_sql, params, doubles):
+    """Liga a partida ao próximo jogo de campeonato (individual ou de duplas)
+    entre os inscritos que players_sql acha (he/ae = as inscrições do mandante
+    e do visitante), ainda sem placar e sem outra partida ao vivo ligada."""
+    content = match["content_id"]
+    pk_game = _match_state(match).get("mode") == "pk"
     # Uma partida interrompida não prende o jogo enquanto o placar de quando
     # ela parou não for liberado (um dos dois confirma ou o organizador):
     # voltaram e jogaram de novo - vale a partida nova (_report_abandoned).
@@ -698,12 +724,13 @@ def detect_context(db, match, local_nick, visita_nick):
         "JOIN tournaments t ON t.id = s.tournament_id LEFT JOIN tournament_isos ti ON ti.tournament_id = t.id "
         "JOIN tournament_entries he ON he.id = m.home_entry_id JOIN tournament_entries ae ON ae.id = m.away_entry_id "
         "WHERE t.status = 'running' AND s.status = 'running' AND m.status != 'confirmed' "
-        "AND ((he.player_id = ? AND ae.player_id = ?) OR (he.player_id = ? AND ae.player_id = ?)) "
+        # O 1 x 1 não vale no campeonato de duplas, nem o 2 x 2 no individual.
+        f"AND t.doubles = {1 if doubles else 0} AND {players_sql} "
         "AND (ti.content_id IS NULL OR ti.content_id = ? COLLATE NOCASE OR t.id IN "
         "(SELECT tournament_id FROM iso_profiles WHERE content_id = ? COLLATE NOCASE)) "
         + ("AND m.decider = 'pk' " if pk_game else "")
         + f"AND m.id NOT IN ({taken}) ORDER BY s.seq, m.round, m.leg, m.id LIMIT 1",
-        (a, b, b, a, content, content, match["id"], match["is_test"])).fetchone()
+        (*params, content, content, match["id"], match["is_test"])).fetchone()
     if row:
         db.execute("UPDATE live_matches SET tournament_match_id = ? WHERE id = ?", (row["id"], match["id"]))
         if not match["is_test"]:
@@ -716,7 +743,7 @@ def _entry_team(db, match, nick):
     """Time inscrito no campeonato por quem controla um lado: (nome, linha de teams)."""
     row = db.execute(
         "SELECT e.team_name, e.team_id FROM tournament_matches m JOIN tournament_entries e "
-        "ON e.id IN (m.home_entry_id, m.away_entry_id) JOIN players p ON p.id = e.player_id "
+        "ON e.id IN (m.home_entry_id, m.away_entry_id) JOIN players p ON p.id IN (e.player_id, e.partner_id) "
         "WHERE m.id = ? AND p.username = ? COLLATE NOCASE", (match["tournament_match_id"], nick)).fetchone()
     if not row or not row["team_name"]:
         return None, None
@@ -765,8 +792,8 @@ def learn_slots(db, live_id):
     match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
     for slot, nicks in ((match["local_slot"], json.loads(match["local_players_json"])),
                         (match["visita_slot"], json.loads(match["visita_players_json"]))):
-        if slot is None or len(nicks) != 1:
-            continue
+        if slot is None or not nicks:
+            continue  # (na dupla, os dois do lado são da mesma equipe: detect_doubles_context)
         name, team = _entry_team(db, match, nicks[0])
         if name:
             db.execute("UPDATE iso_team_slots SET name = ?, team_id = ?, source = 'aprendido', updated_at = ? "
@@ -815,7 +842,8 @@ def _team_view(db, match, side, team_state, nicks):
     from .tournaments import team_image
     slot = team_state.get("id")
     name, team = (None, None)
-    if match["tournament_match_id"] and len(nicks) == 1:
+    if match["tournament_match_id"] and nicks and (len(nicks) == 1 or len(nicks) == 2):
+        # (No 2 x 2 do campeonato de duplas, os dois do lado são da mesma equipe.)
         name, team = _entry_team(db, match, nicks[0])
     elif "friendly_id" in match.keys() and match["friendly_id"] and len(nicks) == 1:
         name, team = _friendly_team(db, match, nicks[0])
@@ -1151,7 +1179,7 @@ def _confirmation(db, match, views):
     "TIERES confirmou" embaixo do status, para todos); state, para quem está
     logado e joga a partida: "pending" (os dois botões), "done" (já confirmou: só
     o selo) ou None (não joga, ou o jogo já fechou). None sem nada a mostrar."""
-    from .tournament import friendly, reports
+    from .tournament import friendly, reports, store
     if match["is_test"] or match["status"] == "live":
         return None
     me = session.get("player_id")
@@ -1160,10 +1188,13 @@ def _confirmation(db, match, views):
     if match["tournament_match_id"]:
         row = db.execute(
             "SELECT m.*, t.slug, t.id AS tournament_id, hp.username AS home_nick, ap.username AS away_nick, "
-            "he.player_id AS home_player, ae.player_id AS away_player FROM tournament_matches m "
+            "he.player_id AS home_player, ae.player_id AS away_player, he.partner_id AS home_partner, "
+            "ae.partner_id AS away_partner, hp2.username AS home_nick2, ap2.username AS away_nick2 "
+            "FROM tournament_matches m "
             "JOIN tournament_stages s ON s.id = m.stage_id JOIN tournaments t ON t.id = s.tournament_id "
             "JOIN tournament_entries he ON he.id = m.home_entry_id JOIN players hp ON hp.id = he.player_id "
             "JOIN tournament_entries ae ON ae.id = m.away_entry_id JOIN players ap ON ap.id = ae.player_id "
+            "LEFT JOIN players hp2 ON hp2.id = he.partner_id LEFT JOIN players ap2 ON ap2.id = ae.partner_id "
             "WHERE m.id = ?", (match["tournament_match_id"],)).fetchone()
         if row is None or row["status"] not in ("reported", "confirmed"):
             return None
@@ -1180,7 +1211,11 @@ def _confirmation(db, match, views):
         order = [row["reported_by_entry_id"]] if row["reported_by_entry_id"] else []
         order += reports.confirmed_by(db, row["id"])
         by_entry = {row["home_entry_id"]: row["home_player"], row["away_entry_id"]: row["away_player"]}
-        players = {row["home_player"]: row["home_nick"], row["away_player"]: row["away_nick"]}
+        # Campeonato de duplas: a equipe confirma uma vez (qualquer um dos dois) - "A & B" no selo.
+        players = {row["home_player"]: store.players_label(row["home_nick"], row["home_nick2"]),
+                   row["away_player"]: store.players_label(row["away_nick"], row["away_nick2"])}
+        if me is not None and me in (row["home_partner"], row["away_partner"]):
+            me = row["home_player"] if row["home_partner"] == me else row["away_player"]
         done = list(dict.fromkeys(by_entry[entry] for entry in order if entry in by_entry))
         open_ = row["status"] == "reported"
         url = url_for("tournaments.match", slug=row["slug"], match_id=row["id"])
@@ -1749,10 +1784,12 @@ def list_cards(db, tournament_id=None, kind=None, tournament_query="", only_live
 
 _TOURNAMENT_LIVE_SQL = (
     "SELECT m.*, tm.group_id, tm.stage_id AS tm_stage_id, tm.home_entry_id, tm.away_entry_id, hp.username AS home_nick, "
-    "ap.username AS away_nick, s.tournament_id FROM live_matches m "
+    "ap.username AS away_nick, hp2.username AS home_nick2, ap2.username AS away_nick2, s.tournament_id FROM live_matches m "
     "JOIN tournament_matches tm ON tm.id = m.tournament_match_id JOIN tournament_stages s ON s.id = tm.stage_id "
     "JOIN tournament_entries he ON he.id = tm.home_entry_id JOIN players hp ON hp.id = he.player_id "
-    "JOIN tournament_entries ae ON ae.id = tm.away_entry_id JOIN players ap ON ap.id = ae.player_id ")
+    "JOIN tournament_entries ae ON ae.id = tm.away_entry_id JOIN players ap ON ap.id = ae.player_id "
+    # Campeonato de duplas: o 2º jogador de cada equipe (NULL no individual).
+    "LEFT JOIN players hp2 ON hp2.id = he.partner_id LEFT JOIN players ap2 ON ap2.id = ae.partner_id ")
 
 
 def _home_side(row):
@@ -2207,7 +2244,9 @@ def _report_game(db, tournament, row, score, note, interrupted=False):
     vai para o jogo (store.set_match_teams)."""
     from .tournament import reports, store
     from .tournament.store import TournamentError
-    quitter = _game_quitter(db, (row["home_nick"], row["away_nick"]), row)
+    # (Campeonato de duplas: os 4 jogadores.)
+    quitter = _game_quitter(db, tuple(nick for nick in (row["home_nick"], row["home_nick2"], row["away_nick"],
+                                                        row["away_nick2"]) if nick), row)
     left = ("%s saiu da partida pelo menu do jogo" if row["quit_nick"] else "%s saiu no meio do jogo") % quitter
     if quitter:
         note += " %s: perde o triplo de XP se este placar valer." % left

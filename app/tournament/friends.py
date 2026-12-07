@@ -106,8 +106,10 @@ def candidates(db, organizer_id, exclude_tournament_id=None, friends_only=False)
         return {"players": sorted(players.values(), key=lambda p: p["username"].casefold()), "tournaments": tournaments}
     for t in db.execute("SELECT id, name FROM tournaments WHERE organizer_id = ? AND id != ? AND status != 'draft' "
                         "ORDER BY id DESC", (organizer_id, exclude_tournament_id or 0)).fetchall():
-        rows = db.execute("SELECT p.id, p.username FROM tournament_entries e JOIN players p ON p.id = e.player_id "
-                          "WHERE e.tournament_id = ? AND p.id != ?", (t["id"], organizer_id)).fetchall()
+        # (Campeonato de duplas: os dois jogadores de cada equipe.)
+        rows = db.execute("SELECT p.id, p.username FROM tournament_entries e JOIN players p "
+                          "ON p.id IN (e.player_id, e.partner_id) WHERE e.tournament_id = ? AND p.id != ?",
+                          (t["id"], organizer_id)).fetchall()
         if not rows:
             continue
         for row in rows:
@@ -120,8 +122,11 @@ def invite_status(db, tournament_id):
     """player_id -> 'pending' / 'declined' / 'enrolled' (inscrito, convidado ou não)."""
     status = {r["player_id"]: r["status"] for r in db.execute(
         "SELECT player_id, status FROM tournament_invites WHERE tournament_id = ?", (tournament_id,))}
-    for row in db.execute("SELECT player_id FROM tournament_entries WHERE tournament_id = ?", (tournament_id,)):
-        status[row["player_id"]] = "enrolled"
+    for row in db.execute("SELECT player_id, partner_id FROM tournament_entries WHERE tournament_id = ?",
+                          (tournament_id,)):
+        for player_id in (row["player_id"], row["partner_id"]):
+            if player_id:
+                status[player_id] = "enrolled"
     return status
 
 
@@ -157,7 +162,8 @@ def my_invites(db, me):
         "FROM tournament_invites i JOIN tournaments t ON t.id = i.tournament_id "
         "JOIN game_titles g ON g.id = t.game_title_id JOIN players o ON o.id = t.organizer_id "
         "WHERE i.player_id = ? AND i.status = 'pending' AND t.status = 'registration' "
-        "AND NOT EXISTS (SELECT 1 FROM tournament_entries e WHERE e.tournament_id = t.id AND e.player_id = ?) "
+        "AND NOT EXISTS (SELECT 1 FROM tournament_entries e WHERE e.tournament_id = t.id "
+        "AND ? IN (e.player_id, e.partner_id)) "
         "ORDER BY i.id DESC", (me, me)).fetchall()
 
 

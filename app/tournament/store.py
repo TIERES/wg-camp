@@ -31,8 +31,87 @@ def get_tournament(db, tournament_id):
 
 def entries_of(db, tournament_id):
     return db.execute(
-        "SELECT e.*, p.username FROM tournament_entries e JOIN players p ON p.id = e.player_id "
+        "SELECT e.*, p.username, pp.username AS partner_username FROM tournament_entries e "
+        "JOIN players p ON p.id = e.player_id LEFT JOIN players pp ON pp.id = e.partner_id "
         "WHERE e.tournament_id = ? ORDER BY e.id", (tournament_id,)).fetchall()
+
+
+# --- Campeonato de duplas -----------------------------------------------------
+#
+# Com tournaments.doubles, cada inscrição é uma equipe: player_id (quem a criou)
+# e partner_id (o 2º jogador, que entrou escolhendo a equipe - enroll com
+# join_entry_id). A tabela, a chave e os jogos continuam por inscrição; o que é
+# de cada jogador vale para os dois: a inscrição W$ (cada um paga a sua -
+# fee_ref e partner_fee_ref), o W$ e o XP de cada jogo, o V/E/D. O prêmio da
+# colocação (e o do artilheiro/assistência) é dividido entre os dois
+# (_post_to_entry). O campeonato só começa com todas as equipes completas, e a
+# partida do Ao vivo só vale com os dois de cada equipe no lado certo (live.py).
+
+DOUBLES_JOIN = " & "
+
+
+def is_doubles(tournament):
+    return bool(tournament["doubles"]) if tournament is not None and "doubles" in tournament.keys() else False
+
+
+def entry_players(entry):
+    """Os jogadores da inscrição: [player_id] ou, na equipe completa, [player_id, partner_id]."""
+    ids = [entry["player_id"]]
+    if "partner_id" in entry.keys() and entry["partner_id"]:
+        ids.append(entry["partner_id"])
+    return ids
+
+
+def entry_of(db, tournament_id, player_id):
+    """A inscrição em que o jogador está (como quem criou a equipe ou como parceiro), ou None."""
+    return db.execute("SELECT * FROM tournament_entries WHERE tournament_id = ? AND (player_id = ? OR partner_id = ?)",
+                      (tournament_id, player_id, player_id)).fetchone()
+
+
+def players_label(username, partner_username=None):
+    """"A" ou, na equipe de dupla completa, "A & B"."""
+    return f"{username}{DOUBLES_JOIN}{partner_username}" if partner_username else username
+
+
+def team_label(entry):
+    """Uma equipe de entries_of/open_teams para as mensagens: "Time (A & B)", "Time (A)" ou "A"."""
+    keys = entry.keys()
+    players = players_label(entry["username"], entry["partner_username"] if "partner_username" in keys else None)
+    return f"{entry['team_name']} ({players})" if entry["team_name"] else players
+
+
+def incomplete_teams(db, tournament):
+    """Campeonato de duplas: as equipes que ainda não têm o 2º jogador (o início espera por elas)."""
+    if not is_doubles(tournament):
+        return []
+    return [entry for entry in entries_of(db, tournament["id"]) if not entry["partner_id"]]
+
+
+# Uma linha por jogador de cada inscrição (entry_id, tournament_id, player_id): os dois da dupla.
+ENTRY_PLAYERS_SQL = ("SELECT id AS entry_id, tournament_id, player_id FROM tournament_entries "
+                     "UNION ALL SELECT id, tournament_id, partner_id FROM tournament_entries WHERE partner_id IS NOT NULL")
+
+
+def entry_usernames(db, entry_id):
+    """(username, username do parceiro ou None) da inscrição."""
+    row = db.execute("SELECT p.username, pp.username AS partner_username FROM tournament_entries e "
+                     "JOIN players p ON p.id = e.player_id LEFT JOIN players pp ON pp.id = e.partner_id "
+                     "WHERE e.id = ?", (entry_id,)).fetchone()
+    return (row["username"], row["partner_username"]) if row else (None, None)
+
+
+def _post_to_entry(db, entry, amount, kind, ref_key, **kwargs):
+    """Paga `amount` à inscrição: inteiro a quem a criou ou, na equipe de dupla
+    completa, metade para cada um (a sobra de um centavo fica com quem criou;
+    a parte do parceiro tem a chave ref_key + ":dupla")."""
+    if not entry["partner_id"]:
+        return post(db, entry["player_id"], amount, kind, ref_key, **kwargs)
+    partner = amount // 2
+    post(db, entry["player_id"], amount - partner, kind, ref_key, **kwargs)
+    if partner:
+        ensure_wallet(db, entry["partner_id"])
+        post(db, entry["partner_id"], partner, kind, ref_key + ":dupla", **kwargs)
+    return True
 
 
 def stages_of(db, tournament_id):
@@ -140,8 +219,6 @@ def assign_teams(db, tournament, tokens, editor_id=None):
     title, notices = tournament["name"], []
     for entry_id in changed:
         entry, before, after = entries[entry_id], current[entry_id][1], new[entry_id][1]
-        if entry["player_id"] == editor_id:
-            continue
         if after and before:
             subject, text = (f"seu time agora é {after}",
                              f'O organizador trocou o seu time no campeonato "{title}": era {before} e agora é {after}.')
@@ -152,7 +229,9 @@ def assign_teams(db, tournament, tokens, editor_id=None):
             text = f'O organizador tirou o seu time ({before}) no campeonato "{title}". ' + (
                 "O seu time será sorteado no início." if mode == "draw" else
                 "A sua inscrição continua: escolha o seu time na página do campeonato.")
-        notices.append((entry["player_id"], f"{title}: {subject}", text))
+        # (Na dupla, os dois jogadores da equipe.)
+        notices += [(player_id, f"{title}: {subject}", text) for player_id in entry_players(entry)
+                    if player_id != editor_id]
     return notices
 
 
@@ -184,30 +263,66 @@ def are_friends(db, a, b):
                       "OR (requester_id = ? AND addressee_id = ?))", (a, b, b, a)).fetchone() is not None
 
 
-def enroll(db, tournament, player_id, team_name="", team_id=None, group_slot=None):
+def _pay_fee(db, tournament, player_id):
+    """Cobra a inscrição W$ do jogador; devolve a chave (fee_ref) ou None sem inscrição."""
+    ensure_wallet(db, player_id)
+    if not tournament["entry_fee_cents"]:
+        return None
+    fee_ref = f"inscricao:{tournament['id']}:{player_id}:{secrets.token_hex(6)}"
+    post(db, player_id, -tournament["entry_fee_cents"], "inscricao", fee_ref, tournament_id=tournament["id"],
+         note=tournament["name"])
+    return fee_ref
+
+
+def open_teams(db, tournament):
+    """Campeonato de duplas: as equipes que ainda esperam o 2º jogador (com o
+    nick de quem as criou), para quem vai se inscrever escolher."""
+    if not is_doubles(tournament):
+        return []
+    return db.execute(
+        "SELECT e.*, p.username FROM tournament_entries e JOIN players p ON p.id = e.player_id "
+        "WHERE e.tournament_id = ? AND e.partner_id IS NULL ORDER BY e.team_name = '', e.team_name COLLATE NOCASE, "
+        "p.username COLLATE NOCASE", (tournament["id"],)).fetchall()
+
+
+def _join_team(db, tournament, player_id, entry_id):
+    """Campeonato de duplas: o jogador entra como o 2º da equipe escolhida (paga a inscrição dele)."""
+    entry = db.execute("SELECT * FROM tournament_entries WHERE id = ? AND tournament_id = ?",
+                       (entry_id, tournament["id"])).fetchone()
+    if entry is None:
+        raise TournamentError("Equipe não encontrada (ela pode ter acabado de sair do campeonato).")
+    if entry["partner_id"]:
+        raise TournamentError("Esta equipe já tem os 2 jogadores (alguém acabou de entrar nela). Escolha outra.")
+    fee_ref = _pay_fee(db, tournament, player_id)
+    db.execute("UPDATE tournament_entries SET partner_id = ?, partner_fee_ref = ?, partner_joined_at = ? WHERE id = ?",
+               (player_id, fee_ref, now(), entry["id"]))
+
+
+def enroll(db, tournament, player_id, team_name="", team_id=None, group_slot=None, join_entry_id=None):
+    """Inscreve o jogador. No campeonato de duplas, com join_entry_id ele entra
+    como o 2º jogador dessa equipe; sem ele, cria uma equipe nova (com o time,
+    como no individual) e espera o parceiro. As vagas contam as equipes."""
     if tournament["status"] != "registration":
         raise TournamentError("As inscrições deste campeonato não estão abertas.")
     if (tournament["friends_only"] and player_id != tournament["organizer_id"]
             and not are_friends(db, player_id, tournament["organizer_id"])):
         raise TournamentError("Este campeonato é somente para amigos de quem o criou.")
+    if entry_of(db, tournament["id"], player_id):
+        raise TournamentError("Você já está inscrito neste campeonato.")
+    if join_entry_id and is_doubles(tournament):
+        _join_team(db, tournament, player_id, join_entry_id)
+        return
     count = db.execute("SELECT COUNT(*) FROM tournament_entries WHERE tournament_id = ?",
                        (tournament["id"],)).fetchone()[0]
     if count >= tournament["max_players"]:
-        raise TournamentError("Não há mais vagas neste campeonato.")
-    if db.execute("SELECT 1 FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-                  (tournament["id"], player_id)).fetchone():
-        raise TournamentError("Você já está inscrito neste campeonato.")
+        raise TournamentError("Não há mais vagas neste campeonato." + (
+            " Entre numa equipe que ainda espera o 2º jogador." if open_teams(db, tournament) else ""))
     if is_dynamic(tournament):
         _check_group(db, tournament, group_slot)
     else:
         group_slot = None
     team_id, team_name = _entry_team(db, tournament, team_name, team_id)
-    ensure_wallet(db, player_id)
-    fee_ref = None
-    if tournament["entry_fee_cents"]:
-        fee_ref = f"inscricao:{tournament['id']}:{player_id}:{secrets.token_hex(6)}"
-        post(db, player_id, -tournament["entry_fee_cents"], "inscricao", fee_ref, tournament_id=tournament["id"],
-             note=tournament["name"])
+    fee_ref = _pay_fee(db, tournament, player_id)
     db.execute("INSERT INTO tournament_entries (tournament_id, player_id, team_name, team_id, fee_ref, group_slot, "
                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                (tournament["id"], player_id, team_name, team_id, fee_ref, group_slot, now()))
@@ -294,12 +409,12 @@ def arrange_groups(db, tournament, slots, editor_id=None):
         if slot is None or not 0 <= slot < len(names):
             raise TournamentError(f"Escolha um grupo para {entry['username']}.")
         db.execute("UPDATE tournament_entries SET group_slot = ? WHERE id = ?", (slot, entry["id"]))
-        if entry["player_id"] != editor_id:
-            before = entry["group_slot"]
-            was = f"no grupo {names[before]}" if before is not None and 0 <= before < len(names) else "sem grupo"
-            notices.append((entry["player_id"], f"{tournament['name']}: você está no grupo {names[slot]}",
-                            f'O organizador do campeonato "{tournament["name"]}" mudou você de grupo: você '
-                            f"estava {was} e agora está no grupo {names[slot]}."))
+        before = entry["group_slot"]
+        was = f"no grupo {names[before]}" if before is not None and 0 <= before < len(names) else "sem grupo"
+        notices += [(player_id, f"{tournament['name']}: você está no grupo {names[slot]}",
+                     f'O organizador do campeonato "{tournament["name"]}" mudou você de grupo: você '
+                     f"estava {was} e agora está no grupo {names[slot]}.")
+                    for player_id in entry_players(entry) if player_id != editor_id]
     return notices
 
 
@@ -309,17 +424,44 @@ def entries_without_group(db, tournament):
     return group_views(db, tournament)[1]
 
 
-def _refund(db, tournament, entry):
-    if entry["fee_ref"]:
-        post(db, entry["player_id"], tournament["entry_fee_cents"], "reembolso", "reembolso:" + entry["fee_ref"],
+def _refund_fee(db, tournament, player_id, fee_ref):
+    if fee_ref:
+        post(db, player_id, tournament["entry_fee_cents"], "reembolso", "reembolso:" + fee_ref,
              tournament_id=tournament["id"], note=tournament["name"])
 
 
-def withdraw(db, tournament, entry):
+def _refund(db, tournament, entry):
+    """Devolve a inscrição W$ de quem está na inscrição (na dupla, a dos dois)."""
+    _refund_fee(db, tournament, entry["player_id"], entry["fee_ref"])
+    if entry["partner_id"]:
+        _refund_fee(db, tournament, entry["partner_id"], entry["partner_fee_ref"])
+
+
+def _leave_team(db, tournament, entry, player_id):
+    """Campeonato de duplas, antes do início: só um jogador sai da equipe, com a
+    inscrição dele devolvida - o parceiro continua (se quem sai criou a equipe,
+    ela fica com o parceiro, com o time e o grupo). Devolve True se saiu só ele."""
+    if not entry["partner_id"] or player_id not in (entry["player_id"], entry["partner_id"]):
+        return False
+    if player_id == entry["partner_id"]:
+        _refund_fee(db, tournament, entry["partner_id"], entry["partner_fee_ref"])
+        db.execute("UPDATE tournament_entries SET partner_id = NULL, partner_fee_ref = NULL, partner_joined_at = NULL "
+                   "WHERE id = ?", (entry["id"],))
+    else:
+        _refund_fee(db, tournament, entry["player_id"], entry["fee_ref"])
+        db.execute("UPDATE tournament_entries SET player_id = partner_id, fee_ref = partner_fee_ref, partner_id = NULL, "
+                   "partner_fee_ref = NULL, partner_joined_at = NULL WHERE id = ?", (entry["id"],))
+    return True
+
+
+def withdraw(db, tournament, entry, player_id=None):
     """Sai do torneio (ou é removido pelo organizador) antes do início, com
-    a inscrição devolvida."""
+    a inscrição devolvida. Na dupla, com player_id, sai só esse jogador da
+    equipe (_leave_team); sem ele, a equipe toda."""
     if tournament["status"] not in ("draft", "registration"):
         raise TournamentError("O campeonato já começou: não dá mais para sair.")
+    if player_id is not None and _leave_team(db, tournament, entry, player_id):
+        return
     _refund(db, tournament, entry)
     db.execute("DELETE FROM tournament_entries WHERE id = ?", (entry["id"],))
 
@@ -354,8 +496,13 @@ def check_before_start(db, tournament, values):
         raise TournamentError("O campeonato já começou: os dados básicos não mudam mais.")
     entries = entries_of(db, tournament["id"])
     if len(entries) > values["max_players"]:
-        raise TournamentError(f"Já há {len(entries)} inscritos: as vagas não podem ser menos que isso "
-                              "(remova inscrições antes).")
+        raise TournamentError(f"Já há {len(entries)} {'equipes inscritas' if is_doubles(tournament) else 'inscritos'}: "
+                              "as vagas não podem ser menos que isso (remova inscrições antes).")
+    if is_doubles(tournament) and not values.get("doubles", 1):
+        pairs = [players_label(e["username"], e["partner_username"]) for e in entries if e["partner_id"]]
+        if pairs:
+            raise TournamentError("Para desligar \"Campeonato de duplas\", as equipes não podem ter 2 jogadores: "
+                                  + ", ".join(pairs) + " (remova os parceiros em Participantes antes).")
     return entries
 
 
@@ -373,23 +520,34 @@ def update_before_start(db, tournament, values, editor_id=None):
     name, old_fee, notices = values["name"], tournament["entry_fee_cents"], []
     refund = f" O valor pago ({format_cents(old_fee)}) voltou para a sua carteira W$." if old_fee else ""
 
-    def notice(entry, subject, text):
-        if entry["player_id"] != editor_id:
-            notices.append((entry["player_id"], f"{name}: {subject}", text))
+    def notice(entry, subject, text, player_ids=None):
+        # (Na dupla, os dois jogadores da equipe.)
+        notices.extend((player_id, f"{name}: {subject}", text) for player_id in (player_ids or entry_players(entry))
+                       if player_id != editor_id)
 
     def drop(entry, text):
         _refund(db, tournament, entry)  # o que ele pagou: o valor de antes
         db.execute("DELETE FROM tournament_entries WHERE id = ?", (entry["id"],))
         notice(entry, "sua inscrição foi cancelada", text + refund)
 
+    def outsider(player_id):
+        return player_id != tournament["organizer_id"] and not are_friends(db, player_id, tournament["organizer_id"])
+
+    friends_text = (f'O campeonato "{name}" passou a ser somente para amigos de quem o criou, e por isso '
+                    "a sua inscrição foi cancelada.")
     kept = []
     for entry in entries:
-        if (values["friends_only"] and not tournament["friends_only"] and entry["player_id"] != tournament["organizer_id"]
-                and not are_friends(db, entry["player_id"], tournament["organizer_id"])):
-            drop(entry, f'O campeonato "{name}" passou a ser somente para amigos de quem o criou, e por isso '
-                        "a sua inscrição foi cancelada.")
-        else:
-            kept.append(entry)
+        out = ([player_id for player_id in entry_players(entry) if outsider(player_id)]
+               if values["friends_only"] and not tournament["friends_only"] else [])
+        if out and len(out) == len(entry_players(entry)):
+            drop(entry, friends_text)
+            continue
+        if out:
+            # Dupla: sai só quem não é amigo; a equipe fica com o outro, esperando outro parceiro.
+            _leave_team(db, tournament, entry, out[0])
+            notice(entry, "sua inscrição foi cancelada", friends_text + refund, out)
+            entry = db.execute("SELECT * FROM tournament_entries WHERE id = ?", (entry["id"],)).fetchone()
+        kept.append(entry)
     if values["fee"] != old_fee and kept:
         for entry in kept:
             drop(entry, f'O valor da inscrição do campeonato "{name}" mudou de {format_cents(old_fee)} para '
@@ -444,10 +602,11 @@ def update_before_start(db, tournament, values, editor_id=None):
     db.execute(
         "UPDATE tournaments SET name = ?, game_title_id = ?, format = ?, max_players = ?, entry_fee_cents = ?, "
         "prize_split = ?, settings_json = ?, rules = ?, team_mode = ?, starts_on = ?, ends_on = ?, friends_only = ?, "
-        "scorer_prize = ?, updated_at = ? WHERE id = ?",
+        "scorer_prize = ?, doubles = ?, updated_at = ? WHERE id = ?",
         (name, values["game_id"], values["format"], values["max_players"], values["fee"], values["split"],
          json.dumps(values["config"]), values["rules"], mode, values["starts_on"], values["ends_on"],
-         values["friends_only"], 1 if values.get("scorer_prize") else 0, now(), tournament["id"]))
+         values["friends_only"], 1 if values.get("scorer_prize") else 0,
+         1 if values.get("doubles", is_doubles(tournament)) else 0, now(), tournament["id"]))
     db.execute("DELETE FROM tournament_teams WHERE tournament_id = ?", (tournament["id"],))
     db.executemany("INSERT INTO tournament_teams (tournament_id, team_id) VALUES (?, ?)",
                    [(tournament["id"], team_id) for team_id in values["team_ids"]])
@@ -494,8 +653,8 @@ def _log_system(db, match_id, score, comment):
 
 
 def _username(db, entry_id):
-    return db.execute("SELECT p.username FROM tournament_entries e JOIN players p ON p.id = e.player_id "
-                      "WHERE e.id = ?", (entry_id,)).fetchone()[0]
+    """O nick do inscrito (na dupla completa, "A & B")."""
+    return players_label(*entry_usernames(db, entry_id))
 
 
 def _record_walkover(db, tournament, match, loser):
@@ -885,6 +1044,11 @@ def arrange_bracket(db, tournament, slots, confirm=False):
 def start(db, tournament, rng=random):
     if tournament["status"] != "registration":
         raise TournamentError("Abra as inscrições antes de iniciar o campeonato.")
+    alone = incomplete_teams(db, tournament)
+    if alone:
+        raise TournamentError("Campeonato de duplas: estas equipes ainda esperam o 2º jogador: "
+                              + ", ".join(team_label(e) for e in alone) + ". O campeonato só começa com todas as "
+                              "equipes completas (ou remova as incompletas em Participantes).")
     missing = entries_without_team(db, tournament)
     if missing:
         raise TournamentError("Ainda sem time: " + ", ".join(e["username"] for e in missing) + ". Eles foram avisados "
@@ -1295,26 +1459,28 @@ def _pay_match(db, tournament, match):
                                            (match["away_entry_id"], match["away_goals"], match["home_goals"])):
             kind = "vitoria" if scored > conceded else "empate" if scored == conceded else "derrota"
             amount = setting(db, "torneios_" + kind)
-            player_id = db.execute("SELECT player_id FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()[0]
-            ensure_wallet(db, player_id)
-            ref_key = f"partida:{match_id}:v{version}:{player_id}"
-            if amount > 0:
-                if to_bonus:
-                    bonus += amount
-                else:
-                    post(db, player_id, amount, kind, ref_key, tournament_id=tournament["id"], match_id=match_id,
-                         note=tournament["name"])
-            elif amount < 0:
-                # Débito por derrota: só até zerar o saldo, nunca negativo. Zerou: marca para
-                # avisar o jogador e a administração (notify.empty_wallets, depois do commit).
-                balance = db.execute("SELECT wallet_cents FROM players WHERE id = ?", (player_id,)).fetchone()[0]
-                debit = max(amount, -balance)
-                if debit < 0 and post(db, player_id, debit, kind, ref_key, tournament_id=tournament["id"],
-                                      match_id=match_id, note=tournament["name"]):
+            entry = db.execute("SELECT * FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()
+            # (Campeonato de duplas: o W$ do jogo vale para cada um dos dois, como no individual.)
+            for player_id in entry_players(entry):
+                ensure_wallet(db, player_id)
+                ref_key = f"partida:{match_id}:v{version}:{player_id}"
+                if amount > 0:
                     if to_bonus:
-                        bonus -= debit
-                    if debit == -balance:
-                        db.execute("UPDATE players SET wallet_empty_pending = 1 WHERE id = ?", (player_id,))
+                        bonus += amount
+                    else:
+                        post(db, player_id, amount, kind, ref_key, tournament_id=tournament["id"], match_id=match_id,
+                             note=tournament["name"])
+                elif amount < 0:
+                    # Débito por derrota: só até zerar o saldo, nunca negativo. Zerou: marca para
+                    # avisar o jogador e a administração (notify.empty_wallets, depois do commit).
+                    balance = db.execute("SELECT wallet_cents FROM players WHERE id = ?", (player_id,)).fetchone()[0]
+                    debit = max(amount, -balance)
+                    if debit < 0 and post(db, player_id, debit, kind, ref_key, tournament_id=tournament["id"],
+                                          match_id=match_id, note=tournament["name"]):
+                        if to_bonus:
+                            bonus -= debit
+                        if debit == -balance:
+                            db.execute("UPDATE players SET wallet_empty_pending = 1 WHERE id = ?", (player_id,))
     db.execute("UPDATE tournament_matches SET bonus_cents = ? WHERE id = ?", (bonus, match_id))
 
 
@@ -1553,8 +1719,9 @@ def finish(db, tournament):
         entry = db.execute("SELECT * FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()
         db.execute("UPDATE tournament_entries SET final_position = ? WHERE id = ?", (position, entry_id))
         if position <= len(shares) and shares[position - 1]:
-            post(db, entry["player_id"], shares[position - 1], "premio", f"premio:{tournament['id']}:{position}",
-                 tournament_id=tournament["id"], note=f"{position}º lugar - {tournament['name']}")
+            # (Campeonato de duplas: metade para cada jogador da equipe.)
+            _post_to_entry(db, entry, shares[position - 1], "premio", f"premio:{tournament['id']}:{position}",
+                           tournament_id=tournament["id"], note=f"{position}º lugar - {tournament['name']}")
     if tournament["scorer_prize"]:
         pay_scorer_prize(db, tournament)
     db.execute("UPDATE tournament_stages SET status = 'done' WHERE id = ?", (stage["id"],))
@@ -1638,7 +1805,7 @@ def pay_scorer_prize(db, tournament):
     plan = scorer_prize_plan(db, tournament)
     for key, label in (("scorers", "Artilheiro"), ("assists", "Líder de assistências")):
         for entry_id, amount in plan[key]:
-            player_id = db.execute("SELECT player_id FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()[0]
-            post(db, player_id, amount, "premio", f"premio:{tournament['id']}:{key}:{entry_id}",
-                 tournament_id=tournament["id"], note=f"{label} - {tournament['name']}")
+            entry = db.execute("SELECT * FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()
+            _post_to_entry(db, entry, amount, "premio", f"premio:{tournament['id']}:{key}:{entry_id}",
+                           tournament_id=tournament["id"], note=f"{label} - {tournament['name']}")
     return plan

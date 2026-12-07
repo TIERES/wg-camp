@@ -181,7 +181,7 @@
     <label class="slots-field"><span>Vagas <span class="req">*</span> {{ info_button('ajuda-vagas', 'Sobre as vagas') }}</span><input type="number" name="max_players"{{ fa() }} min="{{ min_players }}" max="{{ max_players }}" required value="{{ form.get('max_players', 8) }}"></label>
   </div>
   {% call info_dialog('ajuda-vagas', 'Vagas') %}
-    <p>Quantos jogadores podem se inscrever (de {{ min_players }} a {{ max_players }}).</p>
+    <p>Quantos jogadores podem se inscrever (de {{ min_players }} a {{ max_players }}). No Campeonato de duplas, as vagas contam as equipes (cada uma com 2 jogadores).</p>
     <p>As vagas valem para o resto do campeonato: nos times da lista, é preciso escolher pelo menos um time por vaga; nos grupos dinâmicos, cada grupo aceita até Vagas ÷ Grupos jogadores; e os classificados para o mata-mata (Pontos corridos + mata-mata) precisam ser menos que as vagas.</p>
   {% endcall %}
 {% endmacro %}
@@ -192,6 +192,18 @@
     <p>O campeonato fica privado: sai das listas para quem não é seu amigo, e só os seus amigos se inscrevem e podem ser convidados.</p>
     <p>Quem recebe o link vê os dados do campeonato, sem poder se inscrever.</p>
     {% if editing and edit_entries %}<p>Quem já está inscrito e não é seu amigo sai, com a inscrição devolvida e um aviso por e-mail.</p>{% endif %}
+  {% endcall %}
+{% endmacro %}
+
+{# Campeonato de duplas (store.is_doubles): cada inscrição é uma equipe de 2 jogadores (2 x 2 com o MultiTap). #}
+{% macro duplas() %}
+  <label class="check"><input type="checkbox" name="doubles"{{ fa() }} id="doubles" {% if form.get('doubles') %}checked{% endif %}> <span><strong>Campeonato de duplas</strong> {{ info_button('ajuda-duplas', 'Sobre o Campeonato de duplas') }}</span></label>
+  {% call info_dialog('ajuda-duplas', 'Campeonato de duplas') %}
+    <p>Cada equipe tem 2 jogadores, que jogam juntos no mesmo time: 2 x 2 no RetroArch TIERES, com o MultiTap (na sala do Kaillera ele liga sozinho com 3 ou mais jogadores).</p>
+    <p>Na inscrição, o jogador cria uma equipe (com o time, como no campeonato individual) ou entra numa equipe que ainda espera o 2º jogador. As vagas contam as equipes.</p>
+    <p>Cada jogador paga a sua inscrição. O prêmio da colocação da equipe é dividido entre os dois, e o W$ e o XP de cada jogo valem para os dois.</p>
+    <p>O campeonato só começa com todas as equipes completas. A partida só vale para o campeonato com os dois de cada equipe controlando o mesmo time no jogo.</p>
+    {% if editing and edit_entries %}<p>Para desligar, nenhuma equipe pode ter 2 jogadores: tire os parceiros em Inscritos antes.</p>{% endif %}
   {% endcall %}
 {% endmacro %}
 

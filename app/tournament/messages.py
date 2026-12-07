@@ -169,8 +169,11 @@ def _thread(tournament, stage, a, b, matches, messages, entries, me=None, at=Non
 
 
 def _messages(db, tournament_id, stage_id=None, a=None, b=None):
-    sql = ("SELECT m.*, p.username, p.id AS player_id FROM tournament_messages m "
+    # (Campeonato de duplas: a mensagem é da equipe - "A & B".)
+    sql = ("SELECT m.*, CASE WHEN pp.username IS NULL THEN p.username ELSE p.username || ' & ' || pp.username END "
+           "AS username, p.id AS player_id FROM tournament_messages m "
            "JOIN tournament_entries e ON e.id = m.from_entry_id JOIN players p ON p.id = e.player_id "
+           "LEFT JOIN players pp ON pp.id = e.partner_id "
            "WHERE m.tournament_id = ?")
     args = [tournament_id]
     if stage_id is not None:
@@ -181,8 +184,10 @@ def _messages(db, tournament_id, stage_id=None, a=None, b=None):
 
 def _entries(db, tournament_id):
     return {row["id"]: row for row in db.execute(
-        "SELECT e.id, e.player_id, e.withdrawn_at, p.username FROM tournament_entries e "
-        "JOIN players p ON p.id = e.player_id WHERE e.tournament_id = ?", (tournament_id,))}
+        "SELECT e.id, e.player_id, e.partner_id, e.withdrawn_at, CASE WHEN pp.username IS NULL THEN p.username "
+        "ELSE p.username || ' & ' || pp.username END AS username FROM tournament_entries e "
+        "JOIN players p ON p.id = e.player_id LEFT JOIN players pp ON pp.id = e.partner_id "
+        "WHERE e.tournament_id = ?", (tournament_id,))}
 
 
 def pair_matches(db, stage_id, a, b):

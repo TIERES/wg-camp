@@ -97,8 +97,10 @@ def group_view(db, tournament, stage, entry_id):
         return None
     members = []
     for row in db.execute(
-            "SELECT e.id, e.team_name, e.team_id, p.username FROM tournament_group_members gm "
+            "SELECT e.id, e.team_name, e.team_id, CASE WHEN pp.username IS NULL THEN p.username "
+            "ELSE p.username || ' & ' || pp.username END AS username FROM tournament_group_members gm "
             "JOIN tournament_entries e ON e.id = gm.entry_id JOIN players p ON p.id = e.player_id "
+            "LEFT JOIN players pp ON pp.id = e.partner_id "
             "WHERE gm.group_id = ? ORDER BY gm.draw_order", (group["id"],)):
         team = db.execute("SELECT * FROM teams WHERE id = ?", (row["team_id"],)).fetchone() if row["team_id"] else None
         members.append({"team": row["team_name"] or row["username"], "username": row["username"] if row["team_name"] else "",
@@ -113,7 +115,8 @@ def pending(db, player_id):
     """O campeonato em andamento em que o jogador está inscrito e ainda não clicou
     em "Entendi" (o mais antigo primeiro), ou None."""
     row = db.execute(
-        "SELECT t.* FROM tournaments t JOIN tournament_entries e ON e.tournament_id = t.id AND e.player_id = ? "
+        "SELECT t.* FROM tournaments t JOIN tournament_entries e ON e.tournament_id = t.id "
+        "AND ? IN (e.player_id, e.partner_id) "
         # Quem desistiu (store.withdraw_running) não recebe mais o aviso.
         "WHERE t.status = 'running' AND e.withdrawn_at IS NULL AND NOT EXISTS (SELECT 1 FROM tournament_notices_seen s "
         "WHERE s.tournament_id = t.id AND s.player_id = ?) "

@@ -246,15 +246,15 @@ def can_view(db, tournament):
     me = session.get("player_id")
     if not tournament["friends_only"] or can_manage(tournament):
         return True
-    return bool(me) and (store.are_friends(db, me, tournament["organizer_id"]) or db.execute(
-        "SELECT 1 FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-        (tournament["id"], me)).fetchone() is not None or editors.is_helper(db, "tournament", tournament["id"], me))
+    return bool(me) and (store.are_friends(db, me, tournament["organizer_id"])
+                         or store.entry_of(db, tournament["id"], me) is not None
+                         or editors.is_helper(db, "tournament", tournament["id"], me))
 
 
 _FRIEND_OF_ORGANIZER = ("EXISTS (SELECT 1 FROM friendships f WHERE f.status = 'accepted' AND "
                         "((f.requester_id = t.organizer_id AND f.addressee_id = ?) "
                         "OR (f.addressee_id = t.organizer_id AND f.requester_id = ?)))")
-_ENROLLED = "t.id IN (SELECT tournament_id FROM tournament_entries WHERE player_id = ?)"
+_ENROLLED = "t.id IN (SELECT tournament_id FROM tournament_entries WHERE ? IN (player_id, partner_id))"
 _HELPER = "t.id IN (SELECT tournament_id FROM tournament_editors WHERE player_id = ?)"
 
 
@@ -346,15 +346,18 @@ def _names(db, tournament):
     (store.set_match_teams) tem o seu, "m<jogo>h"/"m<jogo>a" -> HTML com o time
     daquele jogo (side_name)."""
     rows = db.execute(
-        "SELECT e.id, e.team_name, e.withdrawn_at, p.username, t.name, t.logo, t.flag FROM tournament_entries e "
-        "JOIN players p ON p.id = e.player_id LEFT JOIN teams t ON t.id = e.team_id WHERE e.tournament_id = ?",
+        "SELECT e.id, e.team_name, e.withdrawn_at, p.username, pp.username AS partner_username, t.name, t.logo, t.flag "
+        "FROM tournament_entries e JOIN players p ON p.id = e.player_id LEFT JOIN players pp ON pp.id = e.partner_id "
+        "LEFT JOIN teams t ON t.id = e.team_id WHERE e.tournament_id = ?",
         (tournament["id"],)).fetchall()
     names, players = {}, {}
     for row in rows:
         gave_up = Markup(' <span class="gave-up" title="Desistiu do campeonato">desistiu</span>') \
             if row["withdrawn_at"] else ""
-        players[row["id"]] = (row["username"], gave_up)
-        names[row["id"]] = _entry_html(row["username"], gave_up, row["team_name"], row)
+        # Campeonato de duplas: os dois jogadores da equipe ("A & B").
+        username = store.players_label(row["username"], row["partner_username"])
+        players[row["id"]] = (username, gave_up)
+        names[row["id"]] = _entry_html(username, gave_up, row["team_name"], row)
     if tournament["team_mode"] == "round":
         for row in db.execute(
                 "SELECT m.id, m.home_entry_id, m.away_entry_id, m.home_team_name, m.away_team_name, "
@@ -1547,7 +1550,8 @@ def show(slug):
     outsider = not can_view(db, tournament)
     entries = store.entries_of(db, tournament["id"])
     player_id = session.get("player_id")
-    my_entry = next((e for e in entries if e["player_id"] == player_id), None)
+    # (Campeonato de duplas: também o parceiro da equipe.)
+    my_entry = next((e for e in entries if player_id and player_id in (e["player_id"], e["partner_id"])), None)
     stages = [] if outsider else _stage_views(db, tournament)
     config = store.settings_of(tournament)
     # Encerrado abre na Visão geral, com os vencedores; em andamento, na tabela.
@@ -1588,11 +1592,12 @@ def show(slug):
         if phase not in [v["stage"]["seq"] for v in stages]:
             phase = running[-1] if running else stages[-1]["stage"]["seq"]
     # Times da lista (modos choose/draw): todos, com o dono quando já tem.
-    team_list = [dict(row, image=team_image(row)) for row in db.execute(
-        "SELECT t.*, p.username AS owner FROM tournament_teams tt JOIN teams t ON t.id = tt.team_id "
+    team_list = [dict(row, image=team_image(row), owner=store.players_label(row["owner"], row["partner"])
+                      if row["owner"] else None) for row in db.execute(
+        "SELECT t.*, p.username AS owner, pp.username AS partner FROM tournament_teams tt JOIN teams t ON t.id = tt.team_id "
         "LEFT JOIN tournament_entries e ON e.tournament_id = tt.tournament_id AND e.team_id = t.id "
-        "LEFT JOIN players p ON p.id = e.player_id WHERE tt.tournament_id = ? ORDER BY t.name COLLATE NOCASE",
-        (tournament["id"],))]
+        "LEFT JOIN players p ON p.id = e.player_id LEFT JOIN players pp ON pp.id = e.partner_id "
+        "WHERE tt.tournament_id = ? ORDER BY t.name COLLATE NOCASE", (tournament["id"],))]
     # Modo livre: a base de times vira sugestão do campo, e o nome digitado que
     # bate com um time da base usa esse time (store._entry_team).
     free_teams = []
@@ -1621,7 +1626,7 @@ def show(slug):
     scorer_prize = None
     if tournament["scorer_prize"] and stages and tab in ("geral", "artilharia"):
         plan = store.scorer_prize_plan(db, tournament)
-        nick = {e["id"]: e["username"] for e in entries}
+        nick = {e["id"]: store.players_label(e["username"], e["partner_username"]) for e in entries}
         scorer_prize = dict(plan, paid=tournament["status"] == "finished",
                             scorers=[(nick.get(e, "?"), amount) for e, amount in plan["scorers"]],
                             assists=[(nick.get(e, "?"), amount) for e, amount in plan["assists"]])
@@ -1632,9 +1637,13 @@ def show(slug):
         withdraw = _withdraw_view(db, tournament, my_entry)
     # Grupos dinâmicos: os grupos com os inscritos e as vagas (escolha na inscrição e troca).
     groups = store.group_views(db, tournament, entries) if store.is_dynamic(tournament) else None
+    # Campeonato de duplas: as equipes esperando o 2º jogador (a inscrição pode entrar numa delas).
+    doubles = store.is_doubles(tournament)
+    open_teams = [dict(row, label=store.team_label(row)) for row in store.open_teams(db, tournament)] if doubles and tournament["status"] == "registration" and not my_entry and not outsider else []
     return render_template(
         "tournaments/show.html", t=tournament, entries=entries, my_entry=my_entry, stages=stages, tab=tab,
-        groups=groups,
+        groups=groups, doubles=doubles, open_teams=open_teams,
+        teams_full=len(entries) >= tournament["max_players"],
         live_table=live_table, confirm_hours=setting(db, "torneios_confirmacao_horas"), scorers=scorers,
         scorer_prize=scorer_prize,
         team_list=team_list, free_teams=free_teams, team_modes=TEAM_MODES, crests=_crests(names),
@@ -1657,12 +1666,17 @@ def _withdraw_view(db, tournament, entry):
     débito por derrota, se a administração o configurou, até zerar o saldo)."""
     preview = store.withdraw_preview(db, tournament, entry)
     losses = preview["walkovers"] + preview["kept"]
-    points = player_xp = xp.player_xp(entry["player_id"])
+    # (Campeonato de duplas: a equipe toda desiste - a estimativa é a de quem está vendo.)
+    me = session.get("player_id") if session.get("player_id") in store.entry_players(entry) else entry["player_id"]
+    points = player_xp = xp.player_xp(me)
     for _ in range(losses):
         points -= min(xp.loss(points), points)
     debit = setting(db, "torneios_derrota")
-    balance = db.execute("SELECT wallet_cents FROM players WHERE id = ?", (entry["player_id"],)).fetchone()[0]
-    return dict(preview, losses=losses, xp_loss=player_xp - points,
+    balance = db.execute("SELECT wallet_cents FROM players WHERE id = ?", (me,)).fetchone()[0]
+    partner = None
+    if entry["partner_id"]:
+        partner = store.entry_usernames(db, entry["id"])[1 if me == entry["player_id"] else 0]
+    return dict(preview, losses=losses, xp_loss=player_xp - points, partner=partner,
                 wcash_loss=min(-debit * losses, balance) if debit < 0 else 0,
                 pays=setting(db, "torneios_vitoria") > 0 and not tournament["scorer_prize"],
                 reason_min=store.WITHDRAW_REASON_MIN, reason_max=store.WITHDRAW_REASON_MAX)
@@ -1881,6 +1895,8 @@ def _tournament_form(db, form, games, max_fee, keep_team_ids=()):
     return {"name": name, "game_id": game_id, "format": fmt, "max_players": max_players, "fee": fee, "split": split,
             "config": config, "starts_on": starts_on, "ends_on": ends_on, "rules": rules[:5000],
             "team_mode": team_mode, "friends_only": 1 if form.get("friends_only") else 0, "team_ids": team_ids,
+            # Campeonato de duplas: cada inscrição é uma equipe de 2 jogadores (store.is_doubles).
+            "doubles": 1 if form.get("doubles") else 0,
             # Só com time fixo (o jogador escolhe ou recebe um time): no "um time diferente a cada
             # rodada" a opção fica desligada.
             "scorer_prize": 1 if form.get("scorer_prize") and team_mode != "round" else 0}
@@ -1895,7 +1911,8 @@ def _form_values(db, tournament):
               "entry_fee": format_cents(tournament["entry_fee_cents"]), "prize_split": tournament["prize_split"],
               "team_mode": tournament["team_mode"], "rules": tournament["rules"] or "",
               "friends_only": "on" if tournament["friends_only"] else "",
-              "scorer_prize": "on" if tournament["scorer_prize"] else ""}
+              "scorer_prize": "on" if tournament["scorer_prize"] else "",
+              "doubles": "on" if store.is_doubles(tournament) else ""}
     for key, value in store.settings_of(tournament).items():
         values[key] = _form_value(value)
     return values
@@ -1961,11 +1978,11 @@ def new():
             tournament_id = db.execute(
                 "INSERT INTO tournaments (slug, name, game_title_id, organizer_id, format, status, max_players, "
                 "entry_fee_cents, prize_split, settings_json, rules, team_mode, team_display, starts_on, ends_on, "
-                "image, friends_only, scorer_prize, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, 'registration', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "image, friends_only, scorer_prize, doubles, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, 'registration', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (f"tmp-{now()}-{session['player_id']}", name, game_id, session["player_id"], fmt, max_players, fee,
                  split, json.dumps(config), rules[:5000], team_mode, "flag", starts_on,
-                 ends_on, image_name, friends_only, values["scorer_prize"], now(), now())).lastrowid
+                 ends_on, image_name, friends_only, values["scorer_prize"], values["doubles"], now(), now())).lastrowid
             slug = f"{slugify(name)}-{tournament_id}"
             db.execute("UPDATE tournaments SET slug = ? WHERE id = ?", (slug, tournament_id))
             db.executemany("INSERT INTO tournament_teams (tournament_id, team_id) VALUES (?, ?)",
@@ -2017,8 +2034,13 @@ def enroll(slug):
     tournament = _load(slug)
     team_id = request.form.get("team_id", type=int)
     group_slot = request.form.get("group_slot", type=int)
+    # Campeonato de duplas: a equipe (que espera o 2º jogador) escolhida para entrar; sem ela, uma equipe nova.
+    join = request.form.get("equipe", type=int) if store.is_doubles(tournament) else None
     _run(lambda db, t: store.enroll(db, t, session["player_id"], request.form.get("team_name", ""), team_id,
-                                    group_slot), tournament, "Inscrição feita!")
+                                    group_slot, join),
+         tournament, "Inscrição feita! Você entrou na equipe." if join else
+         "Inscrição feita! Agora a sua equipe espera o 2º jogador." if store.is_doubles(tournament)
+         else "Inscrição feita!")
     return redirect(url_for("tournaments.show", slug=slug, aba="geral"))
 
 
@@ -2028,8 +2050,7 @@ def choose_group(slug):
     """Grupos dinâmicos: o inscrito escolhe (ou troca) o seu grupo antes do início, se houver vaga."""
     validate_csrf()
     tournament = _load(slug)
-    entry = get_db().execute("SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-                             (tournament["id"], session["player_id"])).fetchone()
+    entry = store.entry_of(get_db(), tournament["id"], session["player_id"])
     if entry:
         slot = request.form.get("group_slot", type=int)
         _run(lambda db, t: store.choose_group(db, t, entry, slot), tournament, "Grupo escolhido!")
@@ -2042,8 +2063,7 @@ def choose_team(slug):
     """O inscrito sem time (o dele saiu da lista ou o modo de times mudou) escolhe outro."""
     validate_csrf()
     tournament = _load(slug)
-    entry = get_db().execute("SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-                             (tournament["id"], session["player_id"])).fetchone()
+    entry = store.entry_of(get_db(), tournament["id"], session["player_id"])
     if entry:
         team_id = request.form.get("team_id", type=int)
         _run(lambda db, t: store.choose_team(db, t, entry, request.form.get("team_name", ""), team_id),
@@ -2056,10 +2076,11 @@ def choose_team(slug):
 def leave(slug):
     validate_csrf()
     tournament = _load(slug)
-    entry = get_db().execute("SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-                             (tournament["id"], session["player_id"])).fetchone()
+    entry = store.entry_of(get_db(), tournament["id"], session["player_id"])
     if entry:
-        _run(lambda db, t: store.withdraw(db, t, entry), tournament, "Você saiu do campeonato; a inscrição foi devolvida.")
+        # (Campeonato de duplas: sai só quem pediu; a equipe fica com o parceiro, esperando outro.)
+        _run(lambda db, t: store.withdraw(db, t, entry, session["player_id"]), tournament,
+             "Você saiu do campeonato; a inscrição foi devolvida.")
     return redirect(url_for("tournaments.show", slug=slug, aba="geral"))
 
 
@@ -2074,8 +2095,7 @@ def give_up(slug):
     validate_csrf()
     db = get_db()
     tournament = _load(slug)
-    entry = db.execute("SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-                       (tournament["id"], session["player_id"])).fetchone()
+    entry = store.entry_of(db, tournament["id"], session["player_id"])
     back = redirect(url_for("tournaments.show", slug=slug))
     if request.form.get("confirmar", "").strip().upper() != WITHDRAW_WORD:
         flash(f"Para desistir, digite {WITHDRAW_WORD} no campo de confirmação.", "error")
@@ -2159,7 +2179,8 @@ def _pending_form_values(values):
             "max_players": str(values["max_players"]), "entry_fee": format_cents(values["fee"]),
             "prize_split": values["split"], "team_mode": values["team_mode"], "rules": values["rules"] or "",
             "friends_only": "on" if values["friends_only"] else "",
-            "scorer_prize": "on" if values.get("scorer_prize") else ""}
+            "scorer_prize": "on" if values.get("scorer_prize") else "",
+            "doubles": "on" if values.get("doubles") else ""}
     for key, value in values["config"].items():
         form[key] = _form_value(value)
     return form
@@ -2273,7 +2294,7 @@ def manage(slug):
         "rules": tournament["rules"], "friends_only": tournament["friends_only"]}
     entry_search = request.args.get("inscrito", "").strip()
     shown_entries = [e for e in entries if entry_search.lower() in " ".join(
-        str(e[key] or "") for key in ("username", "team_name")).lower()] if entry_search else entries
+        str(e[key] or "") for key in ("username", "partner_username", "team_name")).lower()] if entry_search else entries
     groups = store.group_views(db, tournament, entries) if store.is_dynamic(tournament) else None
     # Ordem dinâmica do mata-mata: a chave em rascunho, para o organizador arrastar e confirmar.
     bracket_board = None
@@ -2303,7 +2324,10 @@ def manage(slug):
             "SELECT m.id FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
             "WHERE s.tournament_id = ?", (tournament["id"],))])
     return render_template("tournaments/manage.html", t=tournament, entries=entries, shown_entries=shown_entries,
-                           live_cards=live_cards, entry_nicks={e["id"]: e["username"] for e in entries},
+                           live_cards=live_cards,
+                           entry_nicks={e["id"]: store.players_label(e["username"], e["partner_username"])
+                                        for e in entries},
+                           doubles=store.is_doubles(tournament), incomplete=store.incomplete_teams(db, tournament),
                            groups=groups, bracket_board=bracket_board, team_board=team_board, steps=STEPS,
                            format_label=formats.FORMATS.get(tournament["format"], tournament["format"]),
                            summary=formats.describe(tournament["format"], store.settings_of(tournament))
@@ -2843,12 +2867,21 @@ def remove_entry(tournament, entry_id):
     entry = get_db().execute("SELECT * FROM tournament_entries WHERE id = ? AND tournament_id = ?",
                              (entry_id, tournament["id"])).fetchone()
     if entry:
+        # Campeonato de duplas: jogador=<id> tira só esse jogador da equipe (o outro continua,
+        # esperando outro parceiro); sem ele, sai a equipe toda (os dois recebem a inscrição de volta).
+        player_id = request.form.get("jogador", type=int)
+        player_id = player_id if entry["partner_id"] and player_id in store.entry_players(entry) else None
+        gone = [player_id] if player_id else store.entry_players(entry)
+
         # O convite sai junto: o jogador volta a aparecer sem marcação em "Convidar jogadores"
         # e o organizador pode convidá-lo de novo se quiser.
         def remove(db, t):
-            store.withdraw(db, t, entry)
-            friends.remove_invite(db, t["id"], entry["player_id"])
-        _run(remove, tournament, "Inscrição removida e devolvida ao jogador.")
+            store.withdraw(db, t, entry, player_id)
+            for gone_id in gone:
+                friends.remove_invite(db, t["id"], gone_id)
+        _run(remove, tournament, "Jogador tirado da equipe; a inscrição dele foi devolvida." if player_id else
+             "Inscrição removida e devolvida ao jogador." if len(gone) == 1 else
+             "Equipe removida; a inscrição foi devolvida aos dois jogadores.")
     return redirect(url_for("tournaments.manage", slug=tournament["slug"]))
 
 
@@ -2875,9 +2908,9 @@ def _result_actor(db, tournament):
     """Quem lança o resultado: a conta da administração ou a inscrição do
     organizador, inclusive quando ele joga a partida."""
     user_id = session.get("user_id") if is_admin() else None
-    organizer = None if user_id else db.execute(
-        "SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-        (tournament["id"], session.get("player_id"))).fetchone()
+    organizer = None if user_id else store.entry_of(db, tournament["id"], session.get("player_id"))
+    if organizer is not None and organizer["partner_id"]:
+        organizer = dict(organizer, player_id=session.get("player_id"))  # (na dupla: quem lançou, para o histórico)
     return user_id, organizer
 
 
@@ -3118,8 +3151,7 @@ def _talk_action(slug, match_id, action, success):
     tournament = _load(slug)
     validate_csrf()
     db = get_db()
-    entry = db.execute("SELECT * FROM tournament_entries WHERE tournament_id = ? AND player_id = ?",
-                       (tournament["id"], session["player_id"])).fetchone()
+    entry = store.entry_of(db, tournament["id"], session["player_id"])
     match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
     key = messages.thread_key(match["stage_id"], match["home_entry_id"], match["away_entry_id"]) if match else ""
     try:
