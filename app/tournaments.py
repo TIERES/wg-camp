@@ -570,6 +570,8 @@ def _stage_views(db, tournament, provisional=None):
 # inscrições abertas, em andamento, encerrados e cancelados; os mais mexidos antes.
 _CARDS_SQL = ("SELECT t.*, g.name AS game_name, g.code AS game_code, p.username AS organizer_name, "
               "(SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id) AS entries, "
+              # Nos de duplas: quem criou a equipe e o parceiro (o card mostra "n/x times, y/z jogadores").
+              "(SELECT COUNT(*) + COUNT(e.partner_id) FROM tournament_entries e WHERE e.tournament_id = t.id) AS players, "
               "i.original_filename AS iso_name, i.archive_url AS iso_archive_url, i.local_removed_at AS iso_removed "
               "FROM tournaments t JOIN game_titles g ON g.id = t.game_title_id JOIN players p ON p.id = t.organizer_id "
               "LEFT JOIN tournament_isos i ON i.tournament_id = t.id WHERE t.status != 'draft'")

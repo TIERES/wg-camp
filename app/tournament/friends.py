@@ -156,9 +156,10 @@ def invite(db, tournament, invited_by, player_ids):
 def my_invites(db, me):
     """Convites ainda valendo: torneio com inscrições abertas e sem a minha inscrição."""
     return db.execute(
-        "SELECT i.*, t.slug, t.name, t.max_players, t.entry_fee_cents, t.starts_on, g.name AS game_name, "
+        "SELECT i.*, t.slug, t.name, t.max_players, t.doubles, t.entry_fee_cents, t.starts_on, g.name AS game_name, "
         "g.code AS game_code, o.username AS organizer_name, "
-        "(SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id) AS entries "
+        "(SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id) AS entries, "
+        "(SELECT COUNT(*) + COUNT(e.partner_id) FROM tournament_entries e WHERE e.tournament_id = t.id) AS players "
         "FROM tournament_invites i JOIN tournaments t ON t.id = i.tournament_id "
         "JOIN game_titles g ON g.id = t.game_title_id JOIN players o ON o.id = t.organizer_id "
         "WHERE i.player_id = ? AND i.status = 'pending' AND t.status = 'registration' "

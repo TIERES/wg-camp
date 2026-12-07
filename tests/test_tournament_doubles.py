@@ -378,6 +378,39 @@ class DoublesWebTest(unittest.TestCase):
         owner.post(f"/torneios/{slug}/inscritos/{entry['id']}/remover", data={"csrf_token": CSRF})
         self.assertEqual(self.query("SELECT COUNT(*) FROM tournament_entries")[0][0], 0)
 
+    def test_card_shows_badge_teams_and_players(self):
+        game = self.query("SELECT id FROM game_titles WHERE code = 'we2002'")[0]["id"]
+        owner = self.client(self.players[0])
+        for name, doubles in (("Copa Duplas", "1"), ("Copa Simples", "")):
+            owner.post("/torneios/novo", data={"csrf_token": CSRF, "name": name, "starts_on": "2026-12-20",
+                                               "rules": "Regras", "game_title_id": game, "format": "league",
+                                               "max_players": "3", "entry_fee": "0", "legs": "1",
+                                               "doubles": doubles})
+        duplas, simples = (self.query("SELECT slug FROM tournaments WHERE name = ?", name)[0]["slug"]
+                           for name in ("Copa Duplas", "Copa Simples"))
+        # Duplas: uma equipe completa (jog1 & jog2) e uma esperando o parceiro (jog3).
+        self.client(self.players[1]).post(f"/torneios/{duplas}/inscrever", data={"csrf_token": CSRF, "team_name": "Real"})
+        team = self.query("SELECT id FROM tournament_entries")[0]["id"]
+        self.client(self.players[2]).post(f"/torneios/{duplas}/inscrever", data={"csrf_token": CSRF, "equipe": str(team)})
+        self.client(self.players[3]).post(f"/torneios/{duplas}/inscrever", data={"csrf_token": CSRF, "team_name": "Milan"})
+        self.client(self.players[1]).post(f"/torneios/{simples}/inscrever", data={"csrf_token": CSRF, "team_name": "Ajax"})
+        page = self.client().get("/torneios/").get_data(as_text=True)
+        cards = {name: page[page.index(f'<strong class="t-name">{name}') - 900:page.index(f'<strong class="t-name">{name}') + 400]
+                 for name in ("Copa Duplas", "Copa Simples")}
+        self.assertIn('class="badge doubles"', cards["Copa Duplas"])
+        self.assertIn("2/3 times, 3/6 jogadores", cards["Copa Duplas"])
+        self.assertNotIn('class="badge doubles"', cards["Copa Simples"])
+        self.assertIn("1/3 jogadores", cards["Copa Simples"])
+        # O convite em "Meus campeonatos" também conta times e jogadores.
+        t = self.query("SELECT id FROM tournaments WHERE slug = ?", duplas)[0]["id"]
+        with self.app.app_context():
+            db = get_db()
+            db.execute("INSERT INTO tournament_invites (tournament_id, player_id, invited_by, created_at) "
+                       "VALUES (?, ?, ?, '2026-12-07')", (t, self.players[4], self.players[0]))
+            db.commit()
+        mine = self.client(self.players[4]).get("/torneios/meus-campeonatos").get_data(as_text=True)
+        self.assertIn("Duplas · 2/3 times, 3/6 jogadores", mine)
+
 
 if __name__ == "__main__":
     unittest.main()
