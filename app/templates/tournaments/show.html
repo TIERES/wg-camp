@@ -41,7 +41,7 @@
     {% if t.image %}<img class="t-header-cover t-image" src="{{ image_url('torneio', t.image) }}" alt="Imagem do campeonato {{ t.name }}">{% endif %}
     <img class="t-header-cover" src="{{ game_cover(t.game_code) }}" alt="{{ t.game_name }}" width="200" height="250">
   </div>
-  <span class="badge status-{{ t.status }}">{{ status_labels[t.status] }}</span>{% if t.friends_only %} <span class="badge friends-only" title="Campeonato privado: só os amigos de quem criou se inscrevem">Somente amigos</span>{% endif %}
+  <span class="badge status-{{ t.status }}">{{ status_labels[t.status] }}</span>{% if t.friends_only %} <span class="badge friends-only" title="Campeonato privado: só os amigos de quem criou se inscrevem">Somente amigos</span>{% endif %}{% if t.doubles %} <span class="badge doubles" title="Campeonato de duplas: cada time tem 2 jogadores e as partidas são 2 x 2">Duplas</span>{% endif %}
   {# O botão de compartilhar vai colado na última palavra do nome: se o nome quebra, ele não fica sozinho na linha de baixo. #}
   {% set words = t.name.split() %}
   <h1>{{ words[:-1]|join(' ') }} <span class="t-title-end">{{ words[-1] }} {{ share_button(share.url, 'Compartilhar o campeonato (copia o link)', 'Link do campeonato copiado, você pode compartilhar utilizando o CTRL + V!') }}</span></h1>

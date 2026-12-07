@@ -364,6 +364,7 @@ class DoublesWebTest(unittest.TestCase):
         self.assertEqual((entry["player_id"], entry["partner_id"]), (self.players[1], self.players[2]))
         page = self.client().get(f"/torneios/{slug}").get_data(as_text=True)
         self.assertIn("jog1 &amp; jog2", page)
+        self.assertIn('class="badge doubles"', page)
         # O parceiro sai pelo botão Sair: a equipe continua com quem a criou.
         self.client(self.players[2]).post(f"/torneios/{slug}/sair", data={"csrf_token": CSRF})
         entry = self.query("SELECT * FROM tournament_entries")[0]
