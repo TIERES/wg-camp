@@ -2384,6 +2384,28 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertEqual(self.rows("SELECT game_report FROM live_matches WHERE id = ?", live_id)[0]["game_report"],
                          "reportado")
 
+    def test_resumed_game_does_not_blame_the_drop_that_was_reconnected(self):
+        """A saída que interrompeu a partida (no replay da sessão retomada) não é
+        "saiu no meio do jogo" da partida retomada que terminou - nem com aquela
+        sessão ainda aberta (o PC caiu e ela não fechou). O teste de cima falhava
+        de vez em quando por isso: a sessão fechada no mesmo segundo do fim."""
+        live_id, match_id = self.interrupted_league_game()
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_sessions SET status = 'live', ended_at = NULL WHERE session_id = 't0'")
+            db.commit()
+        self.reconnect("t0")
+        resumed = dict(kickoff=0, pads=(1, 0), clock=6000)
+        self.post(state(frame=30, goals=(0, 2), **resumed), players="ANDERSHOW,TIERES", resume="t0")
+        self.post(state(frame=90000, goals=(1, 2), period=1, final=True, **dict(resumed, clock=0)),
+                  players="ANDERSHOW,TIERES", resume="t0")
+        self.settle()
+        self.cards()
+        self.assertEqual(self.rows("SELECT game_report FROM live_matches WHERE id = ?", live_id)[0]["game_report"],
+                         "reportado")
+        match = self.rows("SELECT * FROM tournament_matches")[0]
+        self.assertEqual((match["status"], match["quitter_id"]), ("reported", None))
+
     def test_second_reconnect_of_the_resumed_replay_continues_the_same_card(self):
         """O 2º Reconectar escolhe o replay da partida retomada (live_sessions.
         resume_of = o replay do 1º): continua o mesmo card. Abria outro - o card

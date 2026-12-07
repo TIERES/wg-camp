@@ -2376,6 +2376,24 @@ def _krec_drops(path):
 QUIT_MARGIN_FRAMES = 1200
 
 
+def _resumed_from(db, game):
+    """Os replays (live_sessions.session_id) de onde o Reconectar retomou a
+    partida - o escolhido (reconnect_session) e os anteriores da corrente
+    (resume_of) -, só se ela foi mesmo retomada (resume_key: chegou o placar
+    retomado; o Reconectar cancelado não conta). A saída que a interrompeu
+    neles não é "saiu no meio do jogo": os dois voltaram e terminaram. Sem
+    isso, a sessão de antes ainda aberta (o PC caiu e ela não fechou) ou
+    fechada no mesmo segundo do fim punia quem reconectou."""
+    if not game["resume_key"] or not game["reconnect_session"]:
+        return set()
+    chain, sid = set(), game["reconnect_session"]
+    while sid and sid not in chain and len(chain) < 20:
+        chain.add(sid)
+        row = db.execute("SELECT resume_of FROM live_sessions WHERE session_id = ?", (sid,)).fetchone()
+        sid = row["resume_of"] if row else None
+    return chain
+
+
 def _game_quitter(db, nicks, game):
     """Quem saiu deste jogo: pelo menu do jogo (quit_nick) ou da sessão do
     Kaillera no meio dele - o primeiro dos dois com saída no replay da
@@ -2396,11 +2414,12 @@ def _game_quitter(db, nicks, game):
         last = db.execute("SELECT MAX(frame) AS frame FROM live_match_reports WHERE live_match_id = ?",
                           (game["id"],)).fetchone()["frame"] or 0
         until = last + QUIT_MARGIN_FRAMES
-    for row in db.execute("SELECT player_names, stored_name FROM live_sessions WHERE started_at <= ? "
+    healed = _resumed_from(db, game)
+    for row in db.execute("SELECT session_id, player_names, stored_name FROM live_sessions WHERE started_at <= ? "
                           "AND (status = 'live' OR ended_at >= ?) ORDER BY started_at DESC",
                           (game["started_at"], game["updated_at"])):
         names = {n.strip().casefold() for n in (row["player_names"] or "").split(",")}
-        if not all(nick in names for nick in wanted):
+        if not all(nick in names for nick in wanted) or row["session_id"] in healed:
             continue
         for nick, frame in _krec_drops(Path(current_app.config["LIVE_DIR"]) / row["stored_name"]):
             if nick.casefold() in wanted and game["kickoff_frame"] <= frame <= until:
