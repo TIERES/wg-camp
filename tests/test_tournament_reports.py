@@ -269,7 +269,7 @@ class ReportsTest(unittest.TestCase):
             "voltar": "jogo"})
         self.assertEqual(self.status(m["id"]), "confirmed")
         history = self.client().get(f"/torneios/{slug}/jogos/{m['id']}").data.decode()
-        self.assertIn("jog0", history)
+        self.assertIn("<strong>p0</strong> definiu o resultado: 1 x 1", history)  # o organizador (p0), pelo nick
         self.assertNotIn("adm (administração)", history)
         self.assertNotIn("todo-badge", away_client.get("/torneios/").data.decode())
 

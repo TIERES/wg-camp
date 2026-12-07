@@ -1,8 +1,8 @@
 {
 "groups": [
 {
-"slug": "brasileirao-a",
-"name": "Brasileirão Série A (Brasil)",
+"slug": "brasil",
+"name": "Brasil",
 "teams": [
 "brazil/athletico-paranaense",
 "brazil/atletico-mineiro",
@@ -23,13 +23,7 @@
 "brazil/sao-paulo",
 "brazil/santos",
 "brazil/vasco-da-gama",
-"brazil/vitoria"
-]
-},
-{
-"slug": "brasileirao-b",
-"name": "Brasileirão Série B (Brasil)",
-"teams": [
+"brazil/vitoria",
 "brazil/america-mineiro",
 "brazil/athletic",
 "brazil/atletico-goianiense",
@@ -53,8 +47,8 @@
 ]
 },
 {
-"slug": "mls",
-"name": "MLS (EUA)",
+"slug": "eua",
+"name": "EUA",
 "teams": [
 "usa/atlanta-united",
 "usa/austins-fc",
@@ -85,29 +79,7 @@
 "usa/seattle-sounders-fc",
 "usa/st-louis-city-sc",
 "usa/toronto-fc",
-"usa/vancouver-whitecaps-fc"
-]
-},
-{
-"slug": "mls-2000",
-"name": "MLS 2000 (EUA)",
-"teams": [
-"usa/arena17-mls-2000/chicago-fire",
-"usa/colorado-rapids",
-"usa/arena17-mls-2000/dallas-burn-fc",
-"usa/dc-united",
-"usa/arena17-mls-2000/kc-wizards",
-"usa/la-galaxy",
-"usa/arena17-mls-2000/metro-stars",
-"usa/arena17-mls-2000/miami-fusion",
-"usa/san-jose-earthquakes",
-"usa/arena17-mls-2000/tampa-bay-mutiny"
-]
-},
-{
-"slug": "usl-championship",
-"name": "USL Championship (EUA)",
-"teams": [
+"usa/vancouver-whitecaps-fc",
 "usa/birmingham-legion-fc",
 "usa/charleston-battery",
 "usa/fc-tulsa",
@@ -136,8 +108,25 @@
 ]
 },
 {
-"slug": "liga-mx",
-"name": "Liga MX (México)",
+"slug": "mls-2000",
+"name": "MLS 2000 (EUA)",
+"historic": true,
+"teams": [
+"usa/arena17-mls-2000/chicago-fire",
+"usa/colorado-rapids",
+"usa/arena17-mls-2000/dallas-burn-fc",
+"usa/dc-united",
+"usa/arena17-mls-2000/kc-wizards",
+"usa/la-galaxy",
+"usa/arena17-mls-2000/metro-stars",
+"usa/arena17-mls-2000/miami-fusion",
+"usa/san-jose-earthquakes",
+"usa/arena17-mls-2000/tampa-bay-mutiny"
+]
+},
+{
+"slug": "mexico",
+"name": "México",
 "teams": [
 "mexico/cruz-azul",
 "mexico/toluca",
@@ -156,13 +145,7 @@
 "mexico/pachuca",
 "mexico/queretaro-fc",
 "mexico/santos-laguna",
-"mexico/atlante"
-]
-},
-{
-"slug": "liga-expansion-mx",
-"name": "Liga de Expansión MX (México)",
-"teams": [
+"mexico/atlante",
 "mexico/tepatitlan-fc",
 "mexico/cancun-fc",
 "mexico/atletico-morelia",
@@ -179,8 +162,8 @@
 ]
 },
 {
-"slug": "premier-league",
-"name": "Premier League (Inglaterra)",
+"slug": "inglaterra",
+"name": "Inglaterra",
 "teams": [
 "england/arsenal",
 "england/aston-villa",
@@ -201,13 +184,7 @@
 "england/ipswich",
 "england/leeds-united",
 "england/nottingham-forest",
-"england/sunderland"
-]
-},
-{
-"slug": "championship",
-"name": "Championship (Inglaterra)",
-"teams": [
+"england/sunderland",
 "england/west-ham",
 "england/birmingham",
 "england/blackburn-rovers",
@@ -235,8 +212,8 @@
 ]
 },
 {
-"slug": "la-liga",
-"name": "La Liga (Espanha)",
+"slug": "espanha",
+"name": "Espanha",
 "teams": [
 "spain/barcelona",
 "spain/real-madrid",
@@ -257,13 +234,7 @@
 "spain/malaga",
 "spain/osasuna",
 "spain/racing",
-"spain/rayo-vallecano"
-]
-},
-{
-"slug": "la-liga-2",
-"name": "La Liga 2 (Espanha)",
-"teams": [
+"spain/rayo-vallecano",
 "spain/albacete",
 "spain/almeria",
 "spain/burgos",
@@ -287,8 +258,8 @@
 ]
 },
 {
-"slug": "serie-a-italia",
-"name": "Serie A (Itália)",
+"slug": "italia",
+"name": "Itália",
 "teams": [
 "italy/juventus",
 "italy/milan",
@@ -309,13 +280,7 @@
 "italy/sassuolo",
 "italy/torino",
 "italy/udinese",
-"italy/venezia"
-]
-},
-{
-"slug": "serie-b-italia",
-"name": "Serie B (Itália)",
-"teams": [
+"italy/venezia",
 "italy/carrarese",
 "italy/catanzaro",
 "italy/cesena",
@@ -339,8 +304,8 @@
 ]
 },
 {
-"slug": "bundesliga",
-"name": "Bundesliga (Alemanha)",
+"slug": "alemanha",
+"name": "Alemanha",
 "teams": [
 "germany/bayern-munchen",
 "germany/borussia-dortmund",
@@ -359,13 +324,7 @@
 "germany/borussia-monchengladbach",
 "germany/paderborn",
 "germany/sv-elversberg",
-"germany/vfb-stuttgart"
-]
-},
-{
-"slug": "2-bundesliga",
-"name": "2. Bundesliga (Alemanha)",
-"teams": [
+"germany/vfb-stuttgart",
 "germany/arminia-bielefeld",
 "germany/vfl-bochum",
 "germany/darmstadt",
@@ -387,8 +346,8 @@
 ]
 },
 {
-"slug": "ligue-1",
-"name": "Ligue 1 (França)",
+"slug": "franca",
+"name": "França",
 "teams": [
 "france/paris-saint-germain",
 "france/angers",
@@ -407,13 +366,7 @@
 "france/rennes",
 "france/rc-strasbourg-alsace",
 "france/toulouse",
-"france/troyes"
-]
-},
-{
-"slug": "ligue-2",
-"name": "Ligue 2 (França)",
-"teams": [
+"france/troyes",
 "france/annecy",
 "france/boulogne",
 "france/clermont-foot",
@@ -435,8 +388,8 @@
 ]
 },
 {
-"slug": "primeira-liga",
-"name": "Primeira Liga (Portugal)",
+"slug": "portugal",
+"name": "Portugal",
 "teams": [
 "portugal/sporting-cp",
 "portugal/benfica",
@@ -455,13 +408,7 @@
 "portugal/rio-ave",
 "portugal/santa-clara",
 "portugal/sc-braga",
-"portugal/vitoria-de-guimaraes"
-]
-},
-{
-"slug": "liga-2-portugal",
-"name": "Liga 2 (Portugal)",
-"teams": [
+"portugal/vitoria-de-guimaraes",
 "portugal/academica-de-coimbra",
 "portugal/amarante",
 "portugal/avs-futebol-sad",
@@ -480,8 +427,8 @@
 ]
 },
 {
-"slug": "eredivisie",
-"name": "Eredivisie (Holanda)",
+"slug": "holanda",
+"name": "Holanda",
 "teams": [
 "netherlands/psv",
 "netherlands/ajax",
@@ -500,13 +447,7 @@
 "netherlands/sparta-rotterdam",
 "netherlands/willem-ii",
 "netherlands/pec-zwolle",
-"netherlands/sc-cambuur"
-]
-},
-{
-"slug": "eerste-divisie",
-"name": "Eerste Divisie (Holanda)",
-"teams": [
+"netherlands/sc-cambuur",
 "netherlands/almere-city-fc",
 "netherlands/fc-emmen",
 "netherlands/heracles-almelo",
@@ -527,7 +468,7 @@
 },
 {
 "slug": "argentina",
-"name": "Primera División (Argentina)",
+"name": "Argentina",
 "teams": [
 "argentina/aldosivi",
 "argentina/argeninos-juniors",
@@ -560,13 +501,7 @@
 "argentina/gimnasia-y-esgrima",
 "argentina/estudiantes-de-rio-cuarto",
 "argentina/argentinos-juniors",
-"argentina/platense"
-]
-},
-{
-"slug": "primera-nacional",
-"name": "Primera Nacional (Argentina)",
-"teams": [
+"argentina/platense",
 "argentina/almagro",
 "argentina/all-boys",
 "argentina/atletico-atlanta",
@@ -607,7 +542,7 @@
 },
 {
 "slug": "uruguai",
-"name": "Primera División (Uruguai)",
+"name": "Uruguai",
 "teams": [
 "uruguay/penarol",
 "uruguay/defensor-sporting",
@@ -624,13 +559,7 @@
 "uruguay/montevideo-city-torque",
 "uruguay/deportivo-maldonado",
 "uruguay/central-espanol",
-"uruguay/albion"
-]
-},
-{
-"slug": "segunda-uruguai",
-"name": "Segunda División (Uruguai)",
-"teams": [
+"uruguay/albion",
 "uruguay/plaza-colonia",
 "uruguay/river-plate",
 "uruguay/miramar-misiones",
@@ -649,7 +578,7 @@
 },
 {
 "slug": "chile",
-"name": "Primera División (Chile)",
+"name": "Chile",
 "teams": [
 "chile/coquimbo-unido",
 "chile/audax-italiano",
@@ -666,13 +595,7 @@
 "chile/everton",
 "chile/deportes-limache",
 "chile/universidad-de-concepcion",
-"chile/deportes-concepcion"
-]
-},
-{
-"slug": "primera-b-chile",
-"name": "Primera B (Chile)",
-"teams": [
+"chile/deportes-concepcion",
 "chile/union-espanola",
 "chile/deportes-iquique",
 "chile/rangers-de-talca",
@@ -693,7 +616,7 @@
 },
 {
 "slug": "colombia",
-"name": "Primera A (Colômbia)",
+"name": "Colômbia",
 "teams": [
 "colombia/alianza-valledupar",
 "colombia/aguilas-doradas",
@@ -719,19 +642,12 @@
 "colombia/la-equidad",
 "colombia/union-magdalena",
 "colombia/atletico-huila",
-"colombia/internacional-palmira"
-]
-},
-{
-"slug": "primera-b-colombia",
-"name": "Primera B (Colômbia)",
-"teams": [
+"colombia/internacional-palmira",
 "colombia/atletico-fc",
 "colombia/barranquilla-fc",
 "colombia/boca-juniors-de-cali",
 "colombia/bogota-fc",
 "colombia/deportes-quindio",
-"colombia/envigado",
 "colombia/independiente-valle-del-cauca",
 "colombia/inter-de-palmira",
 "colombia/itagui-leones",
@@ -740,13 +656,12 @@
 "colombia/real-cartagena",
 "colombia/real-cundinamarca",
 "colombia/real-santander",
-"colombia/tigres-fc",
-"colombia/union-magdalena"
+"colombia/tigres-fc"
 ]
 },
 {
 "slug": "paraguai",
-"name": "Primera División (Paraguai)",
+"name": "Paraguai",
 "teams": [
 "paraguay/cerro-porteno",
 "paraguay/guarani",
@@ -762,22 +677,14 @@
 "paraguay/deportivo-recoleta",
 "paraguay/general-caballero-jlm",
 "paraguay/club-atletico-tembetary",
-"paraguay/presidente-hayes"
-]
-},
-{
-"slug": "division-intermedia",
-"name": "División Intermedia (Paraguai)",
-"teams": [
+"paraguay/presidente-hayes",
 "paraguay/12-de-junio",
 "paraguay/3-de-noviembre",
-"paraguay/club-atletico-tembetary",
 "paraguay/benjamin-aceval",
 "paraguay/deportivo-capiata",
 "paraguay/deportivo-santani",
 "paraguay/encarnacion-fc",
 "paraguay/fernando-de-la-mora",
-"paraguay/general-caballero-jlm",
 "paraguay/guairena-fc",
 "paraguay/independiente-fbc",
 "paraguay/paraguari-ac",
@@ -789,7 +696,7 @@
 },
 {
 "slug": "peru",
-"name": "Liga 1 (Peru)",
+"name": "Peru",
 "teams": [
 "peru/universitario",
 "peru/cusco",
@@ -819,27 +726,15 @@
 "peru/deportivo-municipal",
 "peru/union-comercio",
 "peru/universidad-cesar-vallejo",
-"peru/universidad-san-martin"
-]
-},
-{
-"slug": "liga-2-peru",
-"name": "Liga 2 (Peru)",
-"teams": [
+"peru/universidad-san-martin",
 "peru/academia-cantolao",
-"peru/ada-jaen",
-"peru/ayacucho",
-"peru/universidad-cesar-vallejo",
 "peru/bentin-tacna-heroica",
 "peru/estudiantil-cni",
 "peru/santos-fc",
-"peru/alianza-universidad",
 "peru/union-minas",
-"peru/universidad-san-martin",
 "peru/deportivo-llacuabamba",
 "peru/carlos-a-mannucci",
 "peru/sport-huancayo-ii",
-"peru/union-comercio",
 "peru/comerciantes-fc",
 "peru/deportivo-binacional",
 "peru/fc-san-marcos",
@@ -848,7 +743,7 @@
 },
 {
 "slug": "equador",
-"name": "Serie A (Equador)",
+"name": "Equador",
 "teams": [
 "ecuador/independiente-del-valle",
 "ecuador/barcelona-sc",
@@ -868,19 +763,12 @@
 "ecuador/leones-del-norte",
 "ecuador/el-nacional",
 "ecuador/vinotinto",
-"ecuador/deportivo-quito"
-]
-},
-{
-"slug": "serie-b-equador",
-"name": "Serie B (Equador)",
-"teams": [
+"ecuador/deportivo-quito",
 "ecuador/22-de-julio",
 "ecuador/9-de-octubre",
 "ecuador/atletico-rojiblanco",
 "ecuador/cuenca-juniors",
 "ecuador/cumbaya",
-"ecuador/el-nacional",
 "ecuador/gualaceo",
 "ecuador/independiente-juniors",
 "ecuador/liga-de-portoviejo",
@@ -891,7 +779,7 @@
 },
 {
 "slug": "bolivia",
-"name": "Primera División (Bolívia)",
+"name": "Bolívia",
 "teams": [
 "bolivia/always-ready",
 "bolivia/bolivar",
@@ -911,13 +799,7 @@
 "bolivia/universitario-de-vinto",
 "bolivia/real-santa-cruz",
 "bolivia/universitario-de-sucre",
-"bolivia/real-potosi"
-]
-},
-{
-"slug": "copa-simon-bolivar",
-"name": "Copa Simón Bolívar (Bolívia)",
-"teams": [
+"bolivia/real-potosi",
 "bolivia/universitario-del-beni",
 "bolivia/primero-de-mayo-fc",
 "bolivia/cd-kivon",
@@ -925,7 +807,6 @@
 "bolivia/atletico-del-beni",
 "bolivia/deportivo-a-y-b",
 "bolivia/the-strongest-guayaramerin",
-"bolivia/universitario-de-sucre",
 "bolivia/atletico-sucre",
 "bolivia/fancesa",
 "bolivia/ca-nacional-sucre",
@@ -975,7 +856,6 @@
 "bolivia/ciudad-nueva-santa-cruz-academia-fc",
 "bolivia/esperanza",
 "bolivia/cd-nueva-santa-cruz",
-"bolivia/real-santa-cruz",
 "bolivia/virginia-usc",
 "bolivia/in-san-juan-fc",
 "bolivia/los-angeles-fc",
@@ -991,7 +871,7 @@
 },
 {
 "slug": "venezuela",
-"name": "Primera División (Venezuela)",
+"name": "Venezuela",
 "teams": [
 "venezuela/deportivo-la-guaira",
 "venezuela/deportivo-tachira",
@@ -1008,19 +888,12 @@
 "venezuela/portuguesa",
 "venezuela/trujillanos-fc",
 "venezuela/yaracuyanos",
-"venezuela/mineros-de-guayana"
-]
-},
-{
-"slug": "segunda-venezuela",
-"name": "Liga FUTVE 2 (Venezuela)",
-"teams": [
+"venezuela/mineros-de-guayana",
 "venezuela/atletico-avila",
 "venezuela/aragua",
 "venezuela/bolivar",
 "venezuela/deportivo-miranda",
 "venezuela/dynamo-puerto",
-"venezuela/mineros-de-guayana",
 "venezuela/monagas-b",
 "venezuela/academia-puerto-cabello-b",
 "venezuela/atletico-barinas",
@@ -1029,7 +902,6 @@
 "venezuela/deportivo-lara",
 "venezuela/real-frontera",
 "venezuela/urena",
-"venezuela/yaracuyanos",
 "venezuela/zamora-b"
 ]
 },
@@ -1268,6 +1140,37 @@
 ]
 }
 ],
+"merged_groups": {
+"brasileirao-a": "brasil",
+"brasileirao-b": "brasil",
+"mls": "eua",
+"usl-championship": "eua",
+"liga-mx": "mexico",
+"liga-expansion-mx": "mexico",
+"premier-league": "inglaterra",
+"championship": "inglaterra",
+"la-liga": "espanha",
+"la-liga-2": "espanha",
+"serie-a-italia": "italia",
+"serie-b-italia": "italia",
+"bundesliga": "alemanha",
+"2-bundesliga": "alemanha",
+"ligue-1": "franca",
+"ligue-2": "franca",
+"primeira-liga": "portugal",
+"liga-2-portugal": "portugal",
+"eredivisie": "holanda",
+"eerste-divisie": "holanda",
+"primera-nacional": "argentina",
+"segunda-uruguai": "uruguai",
+"primera-b-chile": "chile",
+"primera-b-colombia": "colombia",
+"division-intermedia": "paraguai",
+"liga-2-peru": "peru",
+"serie-b-equador": "equador",
+"copa-simon-bolivar": "bolivia",
+"segunda-venezuela": "venezuela"
+},
 "teams": [
 {
 "key": "argentina/aldosivi",

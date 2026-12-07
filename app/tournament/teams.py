@@ -60,6 +60,7 @@ def seed_teams(db):
         for key in group["teams"]:
             db.execute("INSERT OR IGNORE INTO team_group_members (group_id, team_id) "
                        "SELECT ?, id FROM teams WHERE source_key = ?", (group_id, key))
+    _merge_old_groups(db, seed)
     _fix_national_duplicates(db, seed, stamp)
     # Escudos de federação saíram da base (seleção = bandeira): limpa os que o banco ainda aponta.
     db.execute("UPDATE teams SET logo = NULL, updated_at = ? WHERE kind = 'national' AND flag IS NOT NULL "
@@ -67,6 +68,24 @@ def seed_teams(db):
     db.execute("INSERT OR REPLACE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)",
                (SEED_SETTING, version, stamp))
     return True
+
+
+def _merge_old_groups(db, seed):
+    """Os times da base são agrupados por país, sem separar 1ª e 2ª divisão (que
+    mudam a cada ano: os times novos, como os que sobem da 3ª, entram no grupo do
+    país). Os grupos por divisão de antes (Brasileirão Série A e B, Premier League
+    e Championship...) estão em merged_groups (slug antigo -> o do país): os times
+    deles - os da base e os que a administração pôs neles - passam para o grupo
+    do país, e o antigo sai. Listas históricas (MLS 2000, "historic") ficam à parte."""
+    for old, new in (seed.get("merged_groups") or {}).items():
+        source = db.execute("SELECT id FROM team_groups WHERE slug = ?", (old,)).fetchone()
+        target = db.execute("SELECT id FROM team_groups WHERE slug = ?", (new,)).fetchone()
+        if source is None or target is None:
+            continue
+        db.execute("INSERT OR IGNORE INTO team_group_members (group_id, team_id) "
+                   "SELECT ?, team_id FROM team_group_members WHERE group_id = ?", (target["id"], source["id"]))
+        db.execute("DELETE FROM team_group_members WHERE group_id = ?", (source["id"],))
+        db.execute("DELETE FROM team_groups WHERE id = ?", (source["id"],))
 
 
 def _base_logo(team):

@@ -8,7 +8,7 @@ from pathlib import Path
 from app.db import get_db, init_db, now
 from app.tournament import formats, store
 from app.tournament.store import TournamentError
-from app.tournament.teams import generated_badge, seed_teams
+from app.tournament.teams import SEED_PATH, generated_badge, seed_teams
 from tests.test_tournament_store import add_player, make_app
 
 CSRF = "test-csrf"
@@ -54,31 +54,41 @@ class TeamsTest(unittest.TestCase):
     def test_seed_base_is_complete_and_idempotent(self):
         teams = self.db.execute("SELECT COUNT(*) FROM teams").fetchone()[0]
         self.assertGreaterEqual(teams, 580)
-        self.assertEqual(len(self.team_ids("brasileirao-a")), 20)
+        self.assertEqual(len(self.team_ids("brasil")), 40)  # um grupo por país: Série A e B juntas
         self.assertGreaterEqual(len(self.team_ids("selecoes")), 220)
         brasil = self.db.execute("SELECT * FROM teams WHERE kind = 'national' AND country = 'br'").fetchone()
         self.assertEqual(brasil["name"], "Brasil")
         self.assertEqual(brasil["flag"], "br.svg")
         self.assertIsNotNone(self.db.execute("SELECT 1 FROM teams WHERE name = 'Portugal' AND kind = 'national'")
                              .fetchone())
-        # Todo escudo e bandeira da base existe no disco.
-        for logo, flag in self.db.execute("SELECT logo, flag FROM teams"):
-            self.assertTrue(logo or flag)  # seleção: só a bandeira
+        # Todo escudo e bandeira da base existe no disco. Seleção: a bandeira (ou, sem país
+        # ISO - Catalunha, Curdistão, Zanzibar -, o escudo da federação). Clube que a fonte
+        # não tem (as 2ªs divisões sul-americanas dos packs) fica sem escudo: as telas usam
+        # o escudo gerado com as iniciais (teams.generated_badge).
+        for kind, logo, flag in self.db.execute("SELECT kind, logo, flag FROM teams"):
+            if kind == "national":
+                self.assertTrue(logo or flag)
             if logo:
                 self.assertTrue((STATIC / "teams" / logo[5:]).is_file(), logo)
             if flag:
                 self.assertTrue((STATIC / "flags" / flag).is_file(), flag)
         # Rodar de novo não duplica nem sobrescreve o que o admin mudou.
-        self.db.execute("UPDATE teams SET name = 'Mengão' WHERE id = ?", (self.team_ids("brasileirao-a")[0],))
+        self.db.execute("UPDATE teams SET name = 'Mengão' WHERE id = ?", (self.team_ids("brasil")[0],))
         self.db.execute("DELETE FROM site_settings WHERE key = 'teams_seed_version'")
         seed_teams(self.db)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM teams").fetchone()[0], teams)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM teams WHERE name = 'Mengão'").fetchone()[0], 1)
 
     def test_seed_has_each_team_in_one_group_and_fixes_old_national_duplicates(self):
-        # Nenhum time em dois grupos da base (seleção só em Seleções, não na liga do país).
-        self.assertIsNone(self.db.execute("SELECT team_id FROM team_group_members GROUP BY team_id "
-                                          "HAVING COUNT(*) > 1").fetchone())
+        # Nenhum time em dois grupos da base (seleção só em Seleções, não no grupo do país;
+        # clube só no grupo do país, sem separar 1ª e 2ª divisão) - fora as listas
+        # históricas (MLS 2000), que repetem times de hoje.
+        historic = [g["slug"] for g in json.loads(SEED_PATH.read_text(encoding="utf-8"))["groups"] if g.get("historic")]
+        self.assertEqual(historic, ["mls-2000"])
+        self.assertIsNone(self.db.execute(
+            "SELECT m.team_id FROM team_group_members m JOIN team_groups g ON g.id = m.group_id "
+            f"WHERE g.slug NOT IN ({','.join('?' * len(historic))}) GROUP BY m.team_id HAVING COUNT(*) > 1",
+            historic).fetchone())
         # Banco carregado com a base antiga: a Bolívia virou "clube" em inglês e estava também na liga.
         bolivia = self.db.execute("SELECT id FROM teams WHERE source_key = 'bolivia/bolivia-national-team'").fetchone()[0]
         self.db.execute("UPDATE teams SET name = 'Bolivia National Team', kind = 'club', flag = NULL, "
@@ -94,6 +104,25 @@ class TeamsTest(unittest.TestCase):
         self.assertIn(bolivia, self.team_ids("selecoes"))
         self.assertIsNotNone(self.db.execute("SELECT 1 FROM tournament_teams WHERE tournament_id = ? AND team_id = ?",
                                              (tid, bolivia)).fetchone())
+
+    def test_seed_joins_the_old_division_groups_into_the_country(self):
+        """Banco com os grupos por divisão de antes (Brasileirão Série A e B...): o
+        seed junta os times no grupo do país - também o que a administração pôs no
+        grupo antigo - e o grupo antigo sai. Os grupos da administração ficam."""
+        serie_b = self.db.execute("INSERT INTO team_groups (slug, name, seq, created_at) "
+                                  "VALUES ('brasileirao-b', 'Brasileirão Série B (Brasil)', 1, ?)", (now(),)).lastrowid
+        mine = self.db.execute("INSERT INTO team_groups (slug, name, seq, created_at) "
+                               "VALUES ('meu-grupo', 'Meu grupo', 1000, ?)", (now(),)).lastrowid
+        custom = self.db.execute("INSERT INTO teams (name, kind, created_at, updated_at) VALUES ('Tombense', 'custom', ?, ?)",
+                                 (now(), now())).lastrowid
+        brasil = self.team_ids("brasil")
+        self.db.executemany("INSERT INTO team_group_members (group_id, team_id) VALUES (?, ?)",
+                            [(serie_b, custom), (serie_b, brasil[0]), (mine, brasil[1])])
+        self.db.execute("DELETE FROM site_settings WHERE key = 'teams_seed_version'")
+        seed_teams(self.db)
+        self.assertIsNone(self.db.execute("SELECT 1 FROM team_groups WHERE slug = 'brasileirao-b'").fetchone())
+        self.assertEqual(self.team_ids("brasil"), sorted(brasil + [custom]))
+        self.assertEqual(self.team_ids("meu-grupo"), [brasil[1]])
 
     def test_free_mode_requires_unique_name(self):
         t = store.get_tournament(self.db, self.tournament("free", []))
@@ -121,13 +150,13 @@ class TeamsTest(unittest.TestCase):
             store.enroll(self.db, t, self.players[3], "unidos da varzea")  # acento não faz outro time
 
     def test_choose_mode(self):
-        teams = self.team_ids("brasileirao-a", 4)
+        teams = self.team_ids("brasil", 4)
         t = store.get_tournament(self.db, self.tournament("choose", teams))
         store.enroll(self.db, t, self.players[1], team_id=teams[0])
         with self.assertRaises(TournamentError):
             store.enroll(self.db, t, self.players[2], team_id=teams[0])  # já escolhido
         with self.assertRaises(TournamentError):
-            store.enroll(self.db, t, self.players[2], team_id=self.team_ids("la-liga", 1)[0])  # fora da lista
+            store.enroll(self.db, t, self.players[2], team_id=self.team_ids("espanha", 1)[0])  # fora da lista
         self.assertEqual(len(store.available_teams(self.db, t["id"])), 3)
         entry = self.db.execute("SELECT * FROM tournament_entries").fetchone()
         self.assertEqual(entry["team_id"], teams[0])
@@ -156,8 +185,8 @@ class TeamsTest(unittest.TestCase):
             session["csrf_token"] = CSRF
             session["player_id"] = self.players[0]
         page = client.get("/torneios/novo")
-        self.assertIn("Brasileirão Série A".encode(), page.data)
-        teams = self.team_ids("brasileirao-a")
+        self.assertIn('<option value="brasil">Brasil</option>'.encode(), page.data)  # Filtrar por país
+        teams = self.team_ids("brasil")
         data = {"csrf_token": CSRF, "name": "Copa BR", "starts_on": "2026-12-01", "rules": "Regras", "game_title_id": self.game, "format": "league",
                 "max_players": "4", "entry_fee": "0", "prize_split": "60,30,10", "legs": "1",
                 "team_mode": "choose", "team_ids": [str(t) for t in teams[:3]]}
