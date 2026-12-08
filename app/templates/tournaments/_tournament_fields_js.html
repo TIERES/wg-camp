@@ -54,6 +54,63 @@
     syncNames();
   }
 
+  // Fase em duplas (formats.doubles_choice / apply_doubles - o servidor aplica as mesmas regras): a caixa
+  // da 1ª fase (a do fieldset à mostra: Pontos corridos, Fase de grupos ou Fase de liga) e a do Mata-mata.
+  //  - 1ª fase marcada: o Mata-mata vai junto (marcado e travado - as mesmas duplas);
+  //  - com grupos e o Mata-mata em duplas: 2 classificados por grupo (travado);
+  //  - Pontos corridos + mata-mata e Liga dos Campeões: a dupla só vem da inscrição, o Mata-mata acompanha a 1ª fase.
+  // Somar pontos do grupo: só com o confronto entre outros grupos.
+  var koBox = document.getElementById('ko-doubles');
+  var firstBoxes = ['doubles-league', 'doubles-groups', 'doubles-ucl'].map(function (id) { return document.getElementById(id); })
+    .filter(Boolean);
+  var qualifiers = form.elements.qualifiers, matchups = form.elements.group_matchups;
+  var pointsBox = document.getElementById('group-points-box'), points = document.getElementById('group-points');
+  var koWanted = posted.ko_doubles === 'on';  // a escolha do Mata-mata quando ele não está travado
+  function firstBox() {
+    return firstBoxes.filter(function (box) { return !box.closest('fieldset[data-formats]').hidden; })[0] || null;
+  }
+  function doublesNote(box, text) {
+    var note = box.closest('label').querySelector('.doubles-note');
+    note.textContent = text;
+    note.hidden = !text;
+  }
+  function syncDoubles() {
+    var fmt = select.value, grouped = fmt === 'world_cup' || fmt === 'dynamic_groups';
+    var first = firstBox(), firstOn = !!(first && first.checked);
+    if (koBox && !koBox.closest('fieldset[data-formats]').hidden) {
+      var follows = fmt !== 'knockout' && (firstOn || !grouped);
+      koBox.checked = follows ? firstOn : koWanted;
+      koBox.disabled = follows;  // travada não vai no formulário: o servidor deduz da 1ª fase
+      doublesNote(koBox, fmt === 'knockout' ? ''
+        : firstOn ? 'Marcada junto com a 1ª fase: as mesmas duplas seguem no mata-mata' + (grouped ? ', 2 por grupo.' : '.')
+        : !grouped ? 'Neste formato a dupla vem da inscrição: marque a Fase em duplas na 1ª fase.'
+        : koBox.checked ? 'O 1º e o 2º de cada grupo formam a dupla do grupo no mata-mata.' : '');
+    }
+    if (qualifiers && grouped) {
+      var lock = firstOn || !!(koBox && koBox.checked);
+      if (lock && qualifiers.dataset.free === undefined) qualifiers.dataset.free = qualifiers.value;
+      if (lock) qualifiers.value = 2;
+      else if (qualifiers.dataset.free !== undefined) { qualifiers.value = qualifiers.dataset.free; delete qualifiers.dataset.free; }
+      qualifiers.disabled = lock;  // o servidor grava 2 (formats.apply_doubles)
+      qualifiers.title = lock ? 'Com a Fase em duplas no mata-mata, são 2 classificados por grupo.' : '';
+    }
+    if (pointsBox) {
+      var others = grouped && matchups.value === 'others';
+      pointsBox.hidden = !others;
+      points.disabled = !others;
+    }
+  }
+  firstBoxes.forEach(function (box) {
+    box.addEventListener('change', function () {
+      firstBoxes.forEach(function (other) { other.checked = box.checked; });  // a mesma escolha em todos os formatos
+      syncDoubles();
+    });
+  });
+  if (koBox) koBox.addEventListener('change', function () { koWanted = koBox.checked; syncDoubles(); });
+  if (matchups) matchups.addEventListener('change', syncDoubles);
+  select.addEventListener('change', syncDoubles);
+  syncDoubles();
+
   // Classificados para o mata-mata (aba Formato): menos que as vagas (aba Participantes). O aviso fica nas
   // vagas, que vêm depois no cadastro: ao avançar no Formato, elas ainda não foram escolhidas.
   var slots = form.elements.max_players, playoff = document.getElementById('playoff-qualifiers');

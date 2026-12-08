@@ -316,7 +316,7 @@ class KnockoutArrangeWebTest(unittest.TestCase):
         self.assertEqual(manage.count('class="group-chip bracket-chip"'), 5)
         self.assertEqual(manage.count('class="group-chip bracket-chip bye-chip"'), 3)
         self.assertNotIn("Resultados: Mata-mata", manage)
-        show = owner.get(f"/torneios/{slug}?aba=tabela").get_data(as_text=True)
+        show = owner.get(f"/torneios/{slug}?aba=chaves").get_data(as_text=True)
         self.assertIn("O organizador está definindo o chaveamento", show)
 
         with self.app.app_context():
@@ -341,14 +341,14 @@ class KnockoutArrangeWebTest(unittest.TestCase):
         with mock.patch("app.tournaments.notify.tournament_started") as started:
             confirmed = owner.post(f"/torneios/{slug}/chaveamento", data={"csrf_token": CSRF, "acao": "confirmar",
                                                                          **swapped})
-            self.assertTrue(confirmed.headers["Location"].endswith(f"/torneios/{slug}?aba=tabela"))
+            self.assertTrue(confirmed.headers["Location"].endswith(f"/torneios/{slug}?aba=chaves"))
             started.assert_called_once()
         self.assertEqual(self.query("SELECT arranging FROM tournament_stages")[0][0], 0)
         self.assertGreater(self.query("SELECT COUNT(*) FROM tournament_matches")[0][0], 0)
         manage = owner.get(f"/torneios/{slug}/gerenciar").get_data(as_text=True)
         self.assertNotIn('id="bracket-board"', manage)
         # 5 numa chave de 8: os 3 que passam direto aparecem na 1ª rodada com "Sem adversário" e o aviso.
-        show = owner.get(f"/torneios/{slug}?aba=tabela").get_data(as_text=True)
+        show = owner.get(f"/torneios/{slug}?aba=chaves").get_data(as_text=True)
         self.assertEqual(show.count("<span>Sem Adversário</span>"), 3)
         self.assertEqual(show.count("passa direto para a fase seguinte."), 3)
         again = owner.post(f"/torneios/{slug}/chaveamento", data={"csrf_token": CSRF, "acao": "salvar", **form},

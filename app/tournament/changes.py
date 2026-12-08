@@ -138,7 +138,8 @@ def _values_diff(db, current, new):
                 _split_text(new["split"]))
         add("scorer_prize", "Premiação para artilheiro e assistência", "Sim" if current.get("scorer_prize") else "Não",
             "Sim" if new.get("scorer_prize") else "Não")
-        add("doubles", "Campeonato de duplas", "Sim" if current.get("doubles") else "Não",
+        # (A dupla só do mata-mata - ko_pairs - aparece no texto do formato.)
+        add("doubles", "Fase em duplas (inscrição em dupla)", "Sim" if current.get("doubles") else "Não",
             "Sim" if new.get("doubles") else "Não")
         add("team_mode", "Times", TEAM_MODES[current["team_mode"]], TEAM_MODES[new["team_mode"]])
         before, after = set(current["team_ids"]), set(new["team_ids"])

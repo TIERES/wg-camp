@@ -363,7 +363,7 @@
       {{ fields.formato() }}
       {{ save_edit }}
     {% else %}
-      <dl class="t-readonly"><dt>Formato</dt><dd>{{ format_label }}</dd><dt>Como funciona</dt><dd>{{ summary }}</dd></dl>
+      <dl class="t-readonly"><dt>Formato</dt><dd>{{ format_label }}</dd><dt>Como funciona</dt><dd>{{ summary }}</dd><dt>Fase em duplas</dt><dd>{{ doubles_text }}</dd></dl>
       <p class="muted">O formato não muda depois do início do campeonato.</p>
     {% endif %}
   </section>
@@ -373,7 +373,6 @@
     {% if editing %}
       {{ fields.vagas() }}
       {{ fields.amigos() }}
-      {{ fields.duplas() }}
       {{ fields.times() }}
       {{ save_edit }}
     {% elif t.status not in ('finished', 'cancelled') %}
@@ -381,10 +380,10 @@
       {% call info_dialog('ajuda-amigos-andamento', 'Somente para amigos') %}
         <p>Campeonato privado: fora das listas para quem não é amigo de quem criou, e só os amigos se inscrevem (quem já está inscrito continua). Quem recebe o link vê os dados do campeonato, sem poder se inscrever.</p>
       {% endcall %}
-      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Campeonato de duplas</dt><dd>{{ 'Sim (2 x 2)' if doubles else 'Não' }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
+      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
       {{ save_basic }}
     {% else %}
-      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Somente para amigos</dt><dd>{{ 'Sim' if t.friends_only else 'Não' }}</dd><dt>Campeonato de duplas</dt><dd>{{ 'Sim (2 x 2)' if doubles else 'Não' }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
+      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Somente para amigos</dt><dd>{{ 'Sim' if t.friends_only else 'Não' }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
     {% endif %}
 
     {% if full %}

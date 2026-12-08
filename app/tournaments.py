@@ -358,15 +358,24 @@ def _names(db, tournament):
         username = store.players_label(row["username"], row["partner_username"])
         players[row["id"]] = (username, gave_up)
         names[row["id"]] = _entry_html(username, gave_up, row["team_name"], row)
-    if tournament["team_mode"] == "round":
+    # Dupla do grupo (Fase em duplas só no mata-mata): "p<inscrição da dupla>" -> o grupo com os dois
+    # ("Nordeste" e "A & B" embaixo); os jogos dela, com o time de cada partida, como no modo 'round'.
+    pair_rows = _pair_names(db, tournament)
+    for entry_id, (group_name, label) in pair_rows.items():
+        players[entry_id] = (label, players.get(entry_id, ("", ""))[1])
+        names[f"p{entry_id}"] = _entry_html(label, players[entry_id][1], group_name)
+    if tournament["team_mode"] == "round" or pair_rows:
         for row in db.execute(
                 "SELECT m.id, m.home_entry_id, m.away_entry_id, m.home_team_name, m.away_team_name, "
+                "m.home_mate_id, m.away_mate_id, "
                 "ht.name AS home_name, ht.logo AS home_logo, ht.flag AS home_flag, "
                 "at.name AS away_name, at.logo AS away_logo, at.flag AS away_flag FROM tournament_matches m "
                 "JOIN tournament_stages s ON s.id = m.stage_id LEFT JOIN teams ht ON ht.id = m.home_team_id "
                 "LEFT JOIN teams at ON at.id = m.away_team_id "
                 "WHERE s.tournament_id = ? AND (m.home_team_name != '' OR m.away_team_name != '')",
                 (tournament["id"],)):
+            if tournament["team_mode"] != "round" and not store.has_mates(row):
+                continue
             for side in ("home", "away"):
                 player = players.get(row[side + "_entry_id"])
                 if player and row[side + "_team_name"]:
@@ -375,11 +384,39 @@ def _names(db, tournament):
     return names
 
 
+def _pair_names(db, tournament):
+    """As duplas do grupo do mata-mata: {inscrição da dupla: (nome do grupo, "A & B")}
+    - as inscrições dos confrontos do mata-mata, com o grupo delas na fase de grupos."""
+    if not store.has_ko_pairs(tournament):
+        return {}
+    rows = db.execute(
+        "SELECT DISTINCT e.id, g.name AS group_name, p.username, mp.username AS mate FROM tournament_stages k "
+        "JOIN tournament_ties t ON t.stage_id = k.id JOIN tournament_entries e ON e.id IN (t.entry_a, t.entry_b) "
+        "JOIN players p ON p.id = e.player_id LEFT JOIN tournament_entries m ON m.pair_entry_id = e.id "
+        "LEFT JOIN players mp ON mp.id = m.player_id "
+        "LEFT JOIN tournament_group_members gm ON gm.entry_id = e.id "
+        "LEFT JOIN tournament_groups g ON g.id = gm.group_id "
+        "WHERE k.tournament_id = ? AND k.kind = 'knockout'", (tournament["id"],)).fetchall()
+    return {row["id"]: (row["group_name"] or "", store.players_label(row["username"], row["mate"])) for row in rows}
+
+
 @bp.app_template_global()
 def side_name(names, m, side):
     """Um lado do jogo (side 'home'/'away') como _names o monta: no campeonato
-    com um time diferente a cada rodada, com o time que o jogador usou nele."""
-    return names.get(f"m{m['id']}{side[0]}") or names.get(m[side + "_entry_id"], "")
+    com um time diferente a cada rodada (e nos jogos da dupla do grupo), com o
+    time usado nele; a dupla do grupo, com o grupo e os dois jogadores."""
+    entry_id = m[side + "_entry_id"]
+    # (A dupla só no mata-mata: nos jogos de grupo, o 1º é ele sozinho.)
+    knockout = "tie_id" in m.keys() and m["tie_id"]
+    return (names.get(f"m{m['id']}{side[0]}") or (names.get(f"p{entry_id}") if knockout else None)
+            or names.get(entry_id, ""))
+
+
+@bp.app_template_global()
+def entry_name(names, entry_id):
+    """Uma inscrição na chave do mata-mata: a dupla do grupo (Fase em duplas só
+    no mata-mata) ou a inscrição como _names a monta."""
+    return names.get(f"p{entry_id}") or names.get(entry_id, "")
 
 
 def _provisional(db, tournament, live_table):
@@ -541,6 +578,9 @@ def _stage_views(db, tournament, provisional=None):
             config = store.settings_of(tournament)
             if stage["kind"] == "groups":
                 view["highlight"] = config.get("qualifiers", 0)
+                # Somar pontos do grupo: a classificação dos grupos (a soma dos jogadores de cada um).
+                if config.get("group_points"):
+                    view["group_ranking"] = store.group_ranking([(g["group"], g["table"]) for g in view["groups"]])
             elif stage["kind"] == "league" and tournament["format"] == "league_knockout":
                 view["highlight"] = config.get("playoff_qualifiers", 0)
             elif stage["kind"] == "swiss":
@@ -1554,17 +1594,27 @@ def show(slug):
     player_id = session.get("player_id")
     # (Campeonato de duplas: também o parceiro da equipe.)
     my_entry = next((e for e in entries if player_id and player_id in (e["player_id"], e["partner_id"])), None)
+    # A inscrição com que ele joga agora: no mata-mata da dupla do grupo, o 2º joga pela do 1º.
+    play = store.play_entry(db, my_entry)
     stages = [] if outsider else _stage_views(db, tournament)
     config = store.settings_of(tournament)
-    # Encerrado abre na Visão geral, com os vencedores; em andamento, na tabela.
-    tab = request.args.get("aba", "tabela" if stages and tournament["status"] != "finished" else "geral")
+    # Aba Tabela (pontos corridos, grupos, fase de liga) e aba Chaves (o mata-mata - também antes de
+    # ele ser montado, nos formatos que têm).
+    has_table = any(view["stage"]["kind"] != "knockout" for view in stages)
+    has_bracket = bool(stages) and tournament["format"] != "league"
+    # Encerrado abre na Visão geral, com os vencedores; em andamento, na fase atual (tabela ou chaves).
+    current_tab = "chaves" if stages and stages[-1]["stage"]["kind"] == "knockout" else "tabela"
+    tab = request.args.get("aba", current_tab if stages and tournament["status"] != "finished" else "geral")
+    if tab == "tabela" and not has_table and has_bracket:
+        tab = "chaves"  # (links antigos de "Tabela e chaves" das Eliminatórias)
     # Central de mensagens: os inscritos (as conversas deles) e quem gerencia (todas).
     manager = can_manage(tournament)
     talks = bool(stages) and (my_entry is not None or manager)
     if tab == "mensagens" and stages and not outsider and not (player_id or is_admin()):
         deny(403)  # o link do e-mail do convite, sem login: entra e volta para cá
-    if (outsider or tab not in ("geral", "tabela", "jogos", "artilharia", "mensagens")
-            or (tab == "artilharia" and not stages) or (tab == "mensagens" and not talks)):
+    if (outsider or tab not in ("geral", "tabela", "chaves", "jogos", "artilharia", "mensagens")
+            or (tab == "artilharia" and not stages) or (tab == "mensagens" and not talks)
+            or (tab == "tabela" and not has_table) or (tab == "chaves" and not has_bracket)):
         tab = "geral"
     pool = store.prize_pool(db, tournament["id"])
     split = engine.parse_split(tournament["prize_split"])
@@ -1573,8 +1623,8 @@ def show(slug):
     # convite para a partida (tournament/messages.py).
     my_threads = []
     if my_entry and tournament["status"] == "running":
-        my_threads = messages.pending_threads(db, tournament, my_entry["id"])
-    threads = messages.threads(db, tournament, my_entry["id"] if my_entry else None, everyone=manager) \
+        my_threads = messages.pending_threads(db, tournament, play["id"])
+    threads = messages.threads(db, tournament, play["id"] if play else None, everyone=manager) \
         if tab == "mensagens" else None
     talk_summary = messages.summary(db, tournament) if tab == "mensagens" and manager else None
     # Filtro "Jogador ou time" da Central: quem está nas conversas (o próprio jogador fica de fora,
@@ -1582,8 +1632,8 @@ def show(slug):
     talk_entries = None
     if threads:
         ids = {e for th in threads for e in (th["a"], th["b"])}
-        if my_entry and not manager:
-            ids.discard(my_entry["id"])
+        if play and not manager:
+            ids.discard(play["id"])
         talk_entries = [e for e in entries if e["id"] in ids]
     waiting = sum(1 for th in my_threads if th["waiting_me"])
     # Aba Jogos com mais de uma fase: uma aba por fase (?fase=<seq>); abre na fase em andamento.
@@ -1642,8 +1692,15 @@ def show(slug):
     # Campeonato de duplas: as equipes esperando o 2º jogador (a inscrição pode entrar numa delas).
     doubles = store.is_doubles(tournament)
     open_teams = [dict(row, label=store.team_label(row)) for row in store.open_teams(db, tournament)] if doubles and tournament["status"] == "registration" and not my_entry and not outsider else []
+    # Pódio: uma posição por inscrição; a dupla do grupo aparece uma vez, com os dois (o 2º sai da lista).
+    mates = store.pair_mates(db, tournament["id"]) if store.has_ko_pairs(tournament) else {}
+    podium = [dict(e, partner_id=mates[e["id"]]["player_id"], partner_username=mates[e["id"]]["username"])
+              if e["id"] in mates else e
+              for e in sorted((e for e in entries if e["final_position"]), key=lambda e: e["final_position"])
+              if not e["pair_entry_id"]]
     return render_template(
-        "tournaments/show.html", t=tournament, entries=entries, my_entry=my_entry, stages=stages, tab=tab,
+        "tournaments/show.html", t=tournament, entries=entries, my_entry=my_entry, play_entry=play, stages=stages,
+        tab=tab, has_table=has_table, has_bracket=has_bracket, ko_pairs=store.has_ko_pairs(tournament),
         groups=groups, doubles=doubles, open_teams=open_teams,
         teams_full=len(entries) >= tournament["max_players"],
         live_table=live_table, confirm_hours=setting(db, "torneios_confirmacao_horas"), scorers=scorers,
@@ -1657,7 +1714,7 @@ def show(slug):
         format_label=formats.FORMATS[tournament["format"]], summary=formats.describe(tournament["format"], config),
         status_labels=STATUS_LABELS, pool=pool, split=split, share=_share(tournament, len(entries)),
         outsider=outsider, prizes=engine.split_prize(pool, split, 3) if pool else [],
-        podium=sorted((e for e in entries if e["final_position"]), key=lambda e: e["final_position"]),
+        podium=podium,
         invite=(friends.my_invite(db, tournament["id"], player_id)
                 if player_id and not my_entry and not outsider else None), withdraw=withdraw)
 
@@ -1678,6 +1735,8 @@ def _withdraw_view(db, tournament, entry):
     partner = None
     if entry["partner_id"]:
         partner = store.entry_usernames(db, entry["id"])[1 if me == entry["player_id"] else 0]
+    else:
+        partner = store.pair_partner(db, entry)  # dupla do grupo, no mata-mata: a dupla toda desiste
     return dict(preview, losses=losses, xp_loss=player_xp - points, partner=partner,
                 wcash_loss=min(-debit * losses, balance) if debit < 0 else 0,
                 pays=setting(db, "torneios_vitoria") > 0 and not tournament["scorer_prize"],
@@ -1871,6 +1930,11 @@ def _tournament_form(db, form, games, max_fee, keep_team_ids=()):
     if split not in PRIZE_SPLITS:
         raise TournamentError("Escolha a divisão do prêmio.")
     config = _form_config(form, fmt)
+    # Fase em duplas (aba Formato): a caixa da 1ª fase e a do Mata-mata (formats.doubles_choice).
+    doubles, config["ko_pairs"] = formats.doubles_choice(fmt, form.get("doubles"), form.get("ko_doubles"))
+    if fmt not in formats.GROUPED:
+        config.pop("ko_pairs")
+    formats.apply_doubles(fmt, config, doubles)
     error = formats.config_error(fmt, config, max_players)
     if error:
         raise TournamentError(f"Com {max_players} vagas: {error}")
@@ -1897,8 +1961,8 @@ def _tournament_form(db, form, games, max_fee, keep_team_ids=()):
     return {"name": name, "game_id": game_id, "format": fmt, "max_players": max_players, "fee": fee, "split": split,
             "config": config, "starts_on": starts_on, "ends_on": ends_on, "rules": rules[:5000],
             "team_mode": team_mode, "friends_only": 1 if form.get("friends_only") else 0, "team_ids": team_ids,
-            # Campeonato de duplas: cada inscrição é uma equipe de 2 jogadores (store.is_doubles).
-            "doubles": 1 if form.get("doubles") else 0,
+            # Fase em duplas desde a 1ª fase: cada inscrição é uma equipe de 2 jogadores (store.is_doubles).
+            "doubles": 1 if doubles else 0,
             # Só com time fixo (o jogador escolhe ou recebe um time): no "um time diferente a cada
             # rodada" a opção fica desligada.
             "scorer_prize": 1 if form.get("scorer_prize") and team_mode != "round" else 0}
@@ -1917,6 +1981,8 @@ def _form_values(db, tournament):
               "doubles": "on" if store.is_doubles(tournament) else ""}
     for key, value in store.settings_of(tournament).items():
         values[key] = _form_value(value)
+    # A caixa "Fase em duplas" do Mata-mata: marcada com a inscrição em dupla ou só no mata-mata (ko_pairs).
+    values["ko_doubles"] = "on" if values["doubles"] or values.get("ko_pairs") == "on" else ""
     return values
 
 
@@ -2185,6 +2251,7 @@ def _pending_form_values(values):
             "doubles": "on" if values.get("doubles") else ""}
     for key, value in values["config"].items():
         form[key] = _form_value(value)
+    form["ko_doubles"] = "on" if form["doubles"] or form.get("ko_pairs") == "on" else ""
     return form
 
 
@@ -2303,6 +2370,10 @@ def manage(slug):
     arranging = store.arranging_stage(db, tournament) if full else None
     if arranging is not None and current and current["bracket"]:
         by_id = {e["id"]: e for e in entries}
+        # Dupla do grupo: o chip mostra "A & B" e o grupo (no lugar do time).
+        for entry_id, (group_name, label) in _pair_names(db, tournament).items():
+            if entry_id in by_id:
+                by_id[entry_id] = dict(by_id[entry_id], username=label, team_name=group_name)
         bracket_board = {"round_name": current["bracket"][0]["name"],
                          "repechage": store.settings_of(arranging).get("repechage", True),
                          "pairs": [[by_id.get(a), by_id.get(b)] for a, b in store.bracket_pairs(db, arranging["id"])]}
@@ -2334,6 +2405,8 @@ def manage(slug):
                            format_label=formats.FORMATS.get(tournament["format"], tournament["format"]),
                            summary=formats.describe(tournament["format"], store.settings_of(tournament))
                            if tournament["format"] in formats.FORMATS else "",
+                           doubles_text=formats.doubles_text(tournament["format"], store.settings_of(tournament),
+                                                             store.is_doubles(tournament)),
                            entry_search=entry_search, editing=edit_form is not None, **(edit_form or {}),
                            full=full, helpers=helpers, helper_options=helper_options,
                            max_helpers=editors.MAX_HELPERS, change=change_view, basic=basic,
@@ -2818,7 +2891,7 @@ def arrange_bracket(tournament):
             notify.tournament_started(db, updated)  # Eliminatórias: o campeonato começa de verdade agora
         else:
             notify.stage_started(db, updated)
-        return redirect(url_for("tournaments.show", slug=tournament["slug"], aba="tabela"))
+        return redirect(url_for("tournaments.show", slug=tournament["slug"], aba="chaves"))
     return redirect(url_for("tournaments.manage", slug=tournament["slug"], _anchor="chaveamento"))
 
 
@@ -3066,10 +3139,11 @@ def match(slug, match_id):
         decisive=store.needs_pens(db, m), pens_agg=store.other_legs_goals(db, m), open=open_,
         # Confronto do mata-mata empatado: o aviso do desempate (store.tie_notice).
         tie_notice=store.tie_notice(db, m),
-        # Um time diferente a cada rodada: os campos "Time de ..." no reporte e no resultado do organizador.
+        # Um time diferente a cada rodada (e o jogo da dupla do grupo): os campos "Time de ..." no reporte e
+        # no resultado do organizador.
         round_teams=[row["name"] for row in db.execute(
             "SELECT name FROM teams WHERE is_active = 1 ORDER BY name COLLATE NOCASE")]
-        if tournament["team_mode"] == "round" else None,
+        if store.picks_team(tournament, m) else None,
         players=(home["username"] if home else "", away["username"] if away else ""))
 
 
@@ -3153,8 +3227,10 @@ def _talk_action(slug, match_id, action, success):
     tournament = _load(slug)
     validate_csrf()
     db = get_db()
-    entry = store.entry_of(db, tournament["id"], session["player_id"])
     match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
+    # A inscrição com que ele joga este jogo (no mata-mata da dupla do grupo, o 2º fala pela dupla).
+    entry = (reports.player_entry(db, tournament, match, session["player_id"]) if match else None) \
+        or store.entry_of(db, tournament["id"], session["player_id"])
     key = messages.thread_key(match["stage_id"], match["home_entry_id"], match["away_entry_id"]) if match else ""
     try:
         message_id = action(db, tournament, entry)

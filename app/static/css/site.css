@@ -1385,3 +1385,13 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 .manage-rounds .result-form .home, .manage-rounds .result-form .away { min-width:0 }
 .manage-rounds .result-form .entry { max-width:100% } .manage-rounds .result-form .entry-name { overflow:hidden; min-width:0 }
 .manage-rounds .result-form .entry-name > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+/* Somar pontos do grupo: a Classificação dos grupos com a largura toda, antes das tabelas dos grupos;
+   o grupo campeão da fase de grupos em destaque. */
+.groups > .group-ranking { grid-column:1 / -1 } .group-ranking > p.muted { margin:.25rem 0 0; font-size:.85rem }
+.group-ranking-name { display:inline-flex; align-items:center; gap:.4rem; flex-wrap:wrap }
+.standings tr.group-champion td { background:rgba(245,158,11,.10) } .group-champion-note { display:flex; align-items:center; gap:.4rem }
+/* Fase em duplas (aba Formato): a explicação embaixo da caixa (travada junto com a 1ª fase...). */
+.doubles-check .doubles-note:not([hidden]) { display:block; margin-top:.15rem } .doubles-check input:disabled + span { opacity:.85 }
+#group-points-box[hidden] { display:none }
+/* Campo travado pelas regras do formato (ex.: Classificados por grupo = 2 com a Fase em duplas no mata-mata). */
+.phase-row input:disabled, .phase-row select:disabled { opacity:.55; cursor:not-allowed }
