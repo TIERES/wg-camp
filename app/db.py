@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 
@@ -894,6 +895,18 @@ def ensure_tournament_columns(database):
             database.execute(f"ALTER TABLE catalog_iso_revisions ADD COLUMN {column} {kind}")
 
 
+def _table_ddl(script, table, new_name):
+    """O CREATE TABLE de `table` tirado do script do schema, com o nome trocado
+    para `new_name` (a tabela refeita nas migrações). A definição termina no ");"
+    do começo de uma linha: um ");" no meio de um comentário dela (ex.:
+    "(tournament_entries.partner_id);") não corta o CREATE pela metade - o que
+    dava "incomplete input" ao refazer a tabela."""
+    head = f"CREATE TABLE IF NOT EXISTS {table} ("
+    start = script.index(head)
+    end = re.compile(r"^\);", re.MULTILINE).search(script, start).end()
+    return script[start:end].replace(head, f"CREATE TABLE {new_name} (", 1)
+
+
 def allow_tournament_formats(database):
     """Bancos de antes dos formatos "Pontos corridos + mata-mata" e "Grupos
     dinâmicos" têm o CHECK de tournaments.format sem eles (e os de antes do "um
@@ -903,9 +916,7 @@ def allow_tournament_formats(database):
     row = database.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tournaments'").fetchone()
     if row is None or ("dynamic_groups" in row["sql"] and "'draw', 'round'" in row["sql"]):
         return
-    start = TOURNAMENTS_DDL.index("CREATE TABLE IF NOT EXISTS tournaments (")
-    ddl = TOURNAMENTS_DDL[start:TOURNAMENTS_DDL.index(");", start) + 2]
-    ddl = ddl.replace("CREATE TABLE IF NOT EXISTS tournaments (", "CREATE TABLE tournaments_new (")
+    ddl = _table_ddl(TOURNAMENTS_DDL, "tournaments", "tournaments_new")
     database.commit()
     database.execute("PRAGMA foreign_keys = OFF")
     try:
@@ -1206,9 +1217,7 @@ def allow_broadcast_reasons(database):
     row = database.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'broadcasts'").fetchone()
     if row is None or "'amistoso'" in row["sql"]:
         return
-    start = BROADCAST_DDL.index("CREATE TABLE IF NOT EXISTS broadcasts (")
-    ddl = BROADCAST_DDL[start:BROADCAST_DDL.index(");", start) + 2]
-    ddl = ddl.replace("CREATE TABLE IF NOT EXISTS broadcasts (", "CREATE TABLE broadcasts_new (")
+    ddl = _table_ddl(BROADCAST_DDL, "broadcasts", "broadcasts_new")
     database.commit()
     database.execute("PRAGMA foreign_keys = OFF")
     try:
