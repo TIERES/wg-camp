@@ -247,9 +247,15 @@ class TournamentsWebTest(unittest.TestCase):
         self.assertIn("Gerar próxima fase".encode(), manage.data)
         owner.post(f"/torneios/{slug}/proxima-fase", data={"csrf_token": CSRF})
         play_all()
-        for tab in ("geral", "tabela", "jogos"):
+        for tab in ("geral", "tabela", "chaves", "jogos"):
             self.assertEqual(anon.get(f"/torneios/{slug}?aba={tab}").status_code, 200)
-        bracket = anon.get(f"/torneios/{slug}?aba=tabela").data.decode()
+        # Aba Tabela: só os grupos; aba Chaves: o mata-mata.
+        table = anon.get(f"/torneios/{slug}?aba=tabela").data.decode()
+        self.assertIn('class="groups"', table)
+        self.assertNotIn('class="bracket"', table)
+        bracket = anon.get(f"/torneios/{slug}?aba=chaves").data.decode()
+        self.assertIn('class="bracket"', bracket)
+        self.assertNotIn('class="groups"', bracket)
         self.assertIn("Final", bracket)
         self.assertIn("Disputa de 3º lugar", bracket)
         # Aba Jogos: a disputa de 3º lugar num bloco próprio, antes da final; o bloco "Final" só com a final.
@@ -263,7 +269,7 @@ class TournamentsWebTest(unittest.TestCase):
         owner.post(f"/torneios/{slug}/encerrar", data={"csrf_token": CSRF})
         self.assertEqual(self.query("SELECT status FROM tournaments")[0][0], "finished")
         # Encerrado: os troféus ao lado dos times - na final (1º e 2º) e na disputa de 3º (3º).
-        for tab in ("jogos", "tabela"):
+        for tab in ("jogos", "chaves"):
             page = anon.get(f"/torneios/{slug}?aba={tab}").data.decode()
             self.assertEqual([page.count(f'class="trophy-badge trophy-{n}"') for n in (1, 2, 3)], [1, 1, 1], tab)
         games = anon.get(f"/torneios/{slug}?aba=jogos").data.decode()

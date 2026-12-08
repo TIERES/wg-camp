@@ -69,6 +69,13 @@ def player_entry(db, tournament, match, player_id):
     um dos dois da equipe: o player_id do resultado é o de quem está agindo
     (o histórico do jogo - log - mostra quem reportou/confirmou)."""
     entry = store.entry_of(db, tournament["id"], player_id)
+    if entry is not None and entry["id"] not in (match["home_entry_id"], match["away_entry_id"]):
+        # Dupla do grupo no mata-mata: o 2º age pela inscrição da dupla (a do 1º), como o parceiro na dupla.
+        mates = ({match["home_mate_id"]: match["home_entry_id"], match["away_mate_id"]: match["away_entry_id"]}
+                 if "home_mate_id" in match.keys() else {})
+        if player_id in mates and not entry["withdrawn_at"]:
+            pair = db.execute("SELECT * FROM tournament_entries WHERE id = ?", (mates[player_id],)).fetchone()
+            return dict(pair, player_id=player_id) if pair is not None and not pair["withdrawn_at"] else None
     if entry and not entry["withdrawn_at"] and entry["id"] in (match["home_entry_id"], match["away_entry_id"]):
         return dict(entry, player_id=player_id) if entry["partner_id"] else entry
     return None
@@ -315,5 +322,8 @@ def matches_for_player(db, player_id):
         "JOIN players o ON o.id = t.organizer_id "
         "JOIN tournament_stages s ON s.tournament_id = t.id "
         "JOIN tournament_matches m ON m.stage_id = s.id AND (m.home_entry_id = e.id OR m.away_entry_id = e.id) "
-        "WHERE ? IN (e.player_id, e.partner_id) AND t.status IN ('running', 'finished') "
-        "ORDER BY t.status = 'finished', t.id DESC, s.seq, m.round, m.leg, m.id", (player_id,)).fetchall()
+        # (Dupla do grupo no mata-mata: o 2º joga pela inscrição do 1º - o mate_id do lado.)
+        "WHERE (? IN (e.player_id, e.partner_id) OR (m.home_entry_id = e.id AND m.home_mate_id = ?) "
+        "OR (m.away_entry_id = e.id AND m.away_mate_id = ?)) AND t.status IN ('running', 'finished') "
+        "ORDER BY t.status = 'finished', t.id DESC, s.seq, m.round, m.leg, m.id",
+        (player_id, player_id, player_id)).fetchall()

@@ -114,6 +114,70 @@ def _post_to_entry(db, entry, amount, kind, ref_key, **kwargs):
     return True
 
 
+# --- Dupla do grupo no mata-mata (Fase em duplas só no Mata-mata) -------------
+#
+# Com grupos e a Fase em duplas marcada só no Mata-mata (settings_json ko_pairs),
+# a fase de grupos é individual e, ao gerar o mata-mata (advance), o 1º e o 2º de
+# cada grupo viram a dupla do grupo: a inscrição do 2º aponta para a do 1º
+# (tournament_entries.pair_entry_id), que é a da dupla nos confrontos e jogos do
+# mata-mata. Cada jogo do mata-mata guarda o 2º jogador de cada lado
+# (tournament_matches.home_mate_id/away_mate_id - _new_match): com ele o jogo é
+# 2 x 2 no Ao vivo (live.py), o W$/XP/V-E-D vale para os dois (_pay_match, xp.py,
+# stats.py) e o 2º jogador age no jogo como o 1º (play_entry, reports.player_entry).
+# A dupla escolhe o time a cada partida (picks_team), como no "um time diferente a
+# cada rodada". O prêmio da colocação é dividido entre os dois e os dois ganham a
+# colocação (finish). Quem desiste no mata-mata leva a dupla junto (withdraw_running).
+
+def has_ko_pairs(tournament):
+    """O mata-mata é da dupla do grupo (Fase em duplas só no Mata-mata)?"""
+    return (tournament["format"] in formats.GROUPED and not is_doubles(tournament)
+            and bool(settings_of(tournament).get("ko_pairs")))
+
+
+def pair_mates(db, tournament_id):
+    """{inscrição da dupla (a do 1º do grupo): a linha da inscrição do 2º, com o username}."""
+    return {row["pair_entry_id"]: row for row in db.execute(
+        "SELECT e.*, p.username FROM tournament_entries e JOIN players p ON p.id = e.player_id "
+        "WHERE e.tournament_id = ? AND e.pair_entry_id IS NOT NULL", (tournament_id,))}
+
+
+def play_entry(db, entry):
+    """A inscrição com que o jogador joga agora: no mata-mata da dupla do grupo, o
+    2º joga pela inscrição do 1º (pair_entry_id); nos outros casos, a dele."""
+    if entry is not None and "pair_entry_id" in entry.keys() and entry["pair_entry_id"]:
+        return db.execute("SELECT * FROM tournament_entries WHERE id = ?", (entry["pair_entry_id"],)).fetchone()
+    return entry
+
+
+def _mate_of(db, entry_id):
+    """O 2º jogador da dupla do grupo cuja inscrição (a do 1º) é entry_id, ou None."""
+    row = db.execute("SELECT player_id FROM tournament_entries WHERE pair_entry_id = ?", (entry_id,)).fetchone()
+    return row[0] if row else None
+
+
+def side_players(db, match, side):
+    """Os jogadores de um lado do jogo (side 'home'/'away'): os da inscrição (os
+    dois da equipe, no campeonato de duplas) e o 2º da dupla do grupo."""
+    entry = db.execute("SELECT * FROM tournament_entries WHERE id = ?", (match[side + "_entry_id"],)).fetchone()
+    ids = entry_players(entry) if entry is not None else []
+    mate = match[side + "_mate_id"] if side + "_mate_id" in match.keys() else None
+    if mate and mate not in ids:
+        ids.append(mate)
+    return ids
+
+
+def has_mates(match):
+    """Jogo do mata-mata da dupla do grupo (com o 2º jogador de um dos lados)?"""
+    keys = match.keys()
+    return bool(("home_mate_id" in keys and match["home_mate_id"]) or ("away_mate_id" in keys and match["away_mate_id"]))
+
+
+def picks_team(tournament, match=None):
+    """O time do jogo é escolhido a cada partida (e não é o da inscrição)? No "um
+    time diferente a cada rodada" e nos jogos da dupla do grupo."""
+    return tournament["team_mode"] == "round" or (match is not None and has_mates(match))
+
+
 def stages_of(db, tournament_id):
     return db.execute("SELECT * FROM tournament_stages WHERE tournament_id = ? ORDER BY seq",
                       (tournament_id,)).fetchall()
@@ -248,9 +312,11 @@ def match_team(db, name):
 
 def set_match_teams(db, tournament, match_id, home=None, away=None):
     """O time que cada um usou no jogo, no campeonato com um time diferente a
-    cada rodada (nos outros modos o time é o da inscrição): home/away =
-    (nome, team_id) - ('', None) tira -, None mantém o que está."""
-    if tournament["team_mode"] != "round":
+    cada rodada e nos jogos da dupla do grupo (picks_team; nos outros o time é o
+    da inscrição): home/away = (nome, team_id) - ('', None) tira -, None mantém
+    o que está."""
+    match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
+    if match is None or not picks_team(tournament, match):
         return
     for side, team in (("home", home), ("away", away)):
         if team is not None:
@@ -501,8 +567,8 @@ def check_before_start(db, tournament, values):
     if is_doubles(tournament) and not values.get("doubles", 1):
         pairs = [players_label(e["username"], e["partner_username"]) for e in entries if e["partner_id"]]
         if pairs:
-            raise TournamentError("Para desligar \"Campeonato de duplas\", as equipes não podem ter 2 jogadores: "
-                                  + ", ".join(pairs) + " (remova os parceiros em Participantes antes).")
+            raise TournamentError("Para desligar a \"Fase em duplas\" da 1ª fase, as equipes não podem ter 2 "
+                                  "jogadores: " + ", ".join(pairs) + " (remova os parceiros em Participantes antes).")
     return entries
 
 
@@ -712,6 +778,27 @@ def still_playing(db, tournament, entry):
                       "AND ? IN (entry_a, entry_b)", (stage["id"], entry["id"])).fetchone() is not None
 
 
+def _withdraw_unit(db, entry):
+    """Quem desiste junto: no mata-mata da dupla do grupo, a dupla toda (a partida
+    só vale com os dois); senão, a própria inscrição. (a inscrição que joga - a
+    da dupla, a do 1º -, [ids das inscrições que desistem])."""
+    lead = play_entry(db, entry)
+    ids = [lead["id"]] + [row[0] for row in db.execute("SELECT id FROM tournament_entries WHERE pair_entry_id = ?",
+                                                        (lead["id"],))]
+    return lead, ids
+
+
+def pair_partner(db, entry):
+    """O nick do outro jogador da dupla do grupo (no mata-mata), ou None."""
+    if entry is None:
+        return None
+    if "pair_entry_id" in entry.keys() and entry["pair_entry_id"]:
+        return entry_usernames(db, entry["pair_entry_id"])[0]
+    row = db.execute("SELECT p.username FROM tournament_entries e JOIN players p ON p.id = e.player_id "
+                     "WHERE e.pair_entry_id = ?", (entry["id"],)).fetchone()
+    return row[0] if row else None
+
+
 def withdraw_error(db, tournament, entry):
     """Por que o inscrito não pode desistir agora (texto), ou None se pode."""
     if entry is None:
@@ -720,7 +807,7 @@ def withdraw_error(db, tournament, entry):
         return "Só dá para desistir de um campeonato em andamento."
     if entry["withdrawn_at"]:
         return "Você já desistiu deste campeonato."
-    if not still_playing(db, tournament, entry):
+    if not still_playing(db, tournament, play_entry(db, entry)):
         return "Você já está fora da disputa deste campeonato."
     return None
 
@@ -734,6 +821,8 @@ def _find_substitute(db, tournament, entry):
     stage = stages[-1]
     if stage["kind"] != "knockout" or len(stages) < 2 or stages[-2]["kind"] == "knockout":
         return None
+    if _mate_of(db, entry["id"]) or entry["pair_entry_id"]:
+        return None  # dupla do grupo: a dupla toda desiste (os jogos viram WO), sem suplente
     if db.execute("SELECT 1 FROM tournament_matches WHERE stage_id = ? AND status != 'scheduled' "
                   "AND ? IN (home_entry_id, away_entry_id)", (stage["id"], entry["id"])).fetchone():
         return None  # já jogou (ou reportou) no mata-mata: os jogos que faltam viram WO
@@ -762,6 +851,7 @@ def withdraw_preview(db, tournament, entry):
     """O que a desistência faria agora (a janela de confirmação): o suplente
     que fica com a vaga (sem WO) ou quantos jogos viram WO e quantos ficam com
     o placar reportado (derrotas também)."""
+    entry = play_entry(db, entry)  # (dupla do grupo: os jogos são os da dupla)
     substitute = _find_substitute(db, tournament, entry)
     # table: a fase atual é de tabela (sem jogos pendentes, ele só sai da classificação e do pódio);
     # senão, sem jogos pendentes, ele espera o adversário do próximo confronto do mata-mata.
@@ -784,8 +874,11 @@ def withdraw_running(db, tournament, entry, reason):
     if not WITHDRAW_REASON_MIN <= len(reason) <= WITHDRAW_REASON_MAX:
         raise TournamentError(f"Conte o motivo da desistência (de {WITHDRAW_REASON_MIN} a {WITHDRAW_REASON_MAX} "
                               "caracteres).")
-    db.execute("UPDATE tournament_entries SET withdrawn_at = ?, withdraw_reason = ? WHERE id = ?",
-               (now(), reason, entry["id"]))
+    # Dupla do grupo no mata-mata: a dupla toda sai, e os jogos que faltam são os da dupla.
+    entry, ids = _withdraw_unit(db, entry)
+    for entry_id in ids:
+        db.execute("UPDATE tournament_entries SET withdrawn_at = ?, withdraw_reason = ? WHERE id = ?",
+                   (now(), reason, entry_id))
     result = {"substitute": None, "walkovers": [], "kept": []}
     substitute = _find_substitute(db, tournament, entry)
     if substitute:
@@ -847,10 +940,12 @@ def _new_group(db, stage_id, seq, name, members):
 
 
 def _new_match(db, stage_id, round_no, home, away, group_id=None, tie_id=None, leg=1, decider=None):
+    # Jogo de mata-mata (com confronto) da dupla do grupo: o 2º jogador de cada lado.
+    mates = (_mate_of(db, home), _mate_of(db, away)) if tie_id is not None else (None, None)
     db.execute(
         "INSERT INTO tournament_matches (stage_id, group_id, tie_id, round, leg, home_entry_id, away_entry_id, "
-        "decider, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (stage_id, group_id, tie_id, round_no, leg, home, away, decider, now(), now()))
+        "decider, home_mate_id, away_mate_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (stage_id, group_id, tie_id, round_no, leg, home, away, decider, *mates, now(), now()))
 
 
 def _round_robin_stage(db, tournament, seq, kind, name, groups, legs, names=None):
@@ -1192,6 +1287,8 @@ def undo_advance(db, tournament):
     db.execute("DELETE FROM tournament_ties WHERE stage_id = ?", (stage["id"],))
     db.execute("DELETE FROM tournament_stages WHERE id = ?", (stage["id"],))
     db.execute("UPDATE tournament_stages SET status = 'running' WHERE id = ?", (previous["id"],))
+    # As duplas do grupo saem com o mata-mata (advance forma de novo).
+    db.execute("UPDATE tournament_entries SET pair_entry_id = NULL WHERE tournament_id = ?", (tournament["id"],))
     db.execute("UPDATE tournaments SET updated_at = ? WHERE id = ?", (now(), tournament["id"]))
 
 
@@ -1455,13 +1552,12 @@ def _pay_match(db, tournament, match):
     bonus = 0
     # O desempate só de pênaltis (decider 'pk') não é um jogo: sem W$ (como os pênaltis).
     if match["status"] == "confirmed" and match["decider"] != "pk":
-        for entry_id, scored, conceded in ((match["home_entry_id"], match["home_goals"], match["away_goals"]),
-                                           (match["away_entry_id"], match["away_goals"], match["home_goals"])):
+        for side, scored, conceded in (("home", match["home_goals"], match["away_goals"]),
+                                       ("away", match["away_goals"], match["home_goals"])):
             kind = "vitoria" if scored > conceded else "empate" if scored == conceded else "derrota"
             amount = setting(db, "torneios_" + kind)
-            entry = db.execute("SELECT * FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()
-            # (Campeonato de duplas: o W$ do jogo vale para cada um dos dois, como no individual.)
-            for player_id in entry_players(entry):
+            # (Campeonato de duplas e dupla do grupo: o W$ do jogo vale para cada um dos dois, como no individual.)
+            for player_id in side_players(db, match, side):
                 ensure_wallet(db, player_id)
                 ref_key = f"partida:{match_id}:v{version}:{player_id}"
                 if amount > 0:
@@ -1593,6 +1689,54 @@ def group_tables(db, stage_id, provisional=None):
     return tables
 
 
+# Somar pontos do grupo (settings_json group_points): as colunas da tabela que a
+# classificação dos grupos soma.
+_GROUP_SUMS = ("played", "won", "drawn", "lost", "goals_for", "goals_against", "goal_diff", "points", "yellow", "red",
+               "discipline", "provisional")
+
+
+def group_ranking(tables):
+    """Somar pontos do grupo: cada grupo da fase (tables = group_tables, já com os
+    placares provisórios, se houver) como a soma dos seus jogadores - {"group",
+    "position", "players" e as colunas de _GROUP_SUMS} -, na ordem da
+    classificação: pontos, vitórias, saldo, gols pró, cartões e a ordem dos grupos."""
+    rows = []
+    for index, (group, table) in enumerate(tables):
+        row = {"group": group, "index": index, "players": len(table)}
+        for key in _GROUP_SUMS:
+            row[key] = sum(item.get(key) or 0 for item in table)
+        rows.append(row)
+    rows.sort(key=lambda row: (-row["points"], -row["won"], -row["goal_diff"], -row["goals_for"], row["discipline"],
+                               row["index"]))
+    for position, row in enumerate(rows, 1):
+        row["position"] = position
+    return rows
+
+
+def _group_pairs(db, tables, config):
+    """Gera as duplas do grupo (advance): o 1º e o 2º de cada grupo (tables sem
+    quem desistiu) - a inscrição do 2º passa a apontar para a do 1º
+    (pair_entry_id). Devolve as inscrições das duplas (as dos 1ºs) na ordem das
+    cabeças de chave: a classificação dos grupos (Somar pontos do grupo) ou, sem
+    ela, a campanha somada dos dois. Grupo com um jogador só (o outro desistiu)
+    vai com ele sozinho; grupo sem ninguém fica de fora."""
+    order = {row["index"]: row["position"] for row in group_ranking(tables)} if config.get("group_points") else {}
+    ranked = []
+    for index, (_, table) in enumerate(tables):
+        top = table[:formats.DOUBLES_QUALIFIERS]
+        if not top:
+            continue
+        lead = top[0]["entry_id"]
+        for row in top[1:]:
+            db.execute("UPDATE tournament_entries SET pair_entry_id = ? WHERE id = ?", (lead, row["entry_id"]))
+        total = lambda key: sum(row[key] for row in top)
+        ranked.append((order.get(index, 0), -total("points"), -total("won"), -total("goal_diff"), -total("goals_for"),
+                       total("discipline"), index, lead))
+    if len(ranked) < 2:
+        raise TournamentError("Fase em duplas no mata-mata: são precisas pelo menos 2 duplas (2 grupos com jogadores).")
+    return [item[-1] for item in sorted(ranked)]
+
+
 def stage_complete(db, stage):
     if stage["kind"] != "knockout":
         return db.execute("SELECT 1 FROM tournament_matches WHERE stage_id = ? AND status != 'confirmed'",
@@ -1640,6 +1784,9 @@ def advance(db, tournament):
         # Pontos corridos + mata-mata: os N primeiros da tabela, 1º x último classificado...
         seeded = [row["entry_id"] for row in tables[0][1][:config["playoff_qualifiers"]]]
         pairs, first_round_name = bracket(seeded), None
+    elif has_ko_pairs(tournament):
+        # Fase em duplas só no mata-mata: uma dupla por grupo (o 1º e o 2º), uma contra a outra.
+        pairs, first_round_name = bracket(_group_pairs(db, tables, config)), None
     else:
         qualifiers = config["qualifiers"]
         groups = len(tables)
@@ -1715,11 +1862,17 @@ def finish(db, tournament):
     ranking = final_ranking(db, tournament)
     shares = engine.split_prize(prize_pool(db, tournament["id"]), engine.parse_split(tournament["prize_split"]),
                                 len(ranking))
+    mates = pair_mates(db, tournament["id"])
     for position, entry_id in enumerate(ranking, 1):
         entry = db.execute("SELECT * FROM tournament_entries WHERE id = ?", (entry_id,)).fetchone()
         db.execute("UPDATE tournament_entries SET final_position = ? WHERE id = ?", (position, entry_id))
+        mate = mates.get(entry_id)
+        if mate is not None:
+            # Dupla do grupo: os dois ficam com a colocação (troféus, histórico) e dividem o prêmio.
+            db.execute("UPDATE tournament_entries SET final_position = ? WHERE id = ?", (position, mate["id"]))
+            entry = dict(entry, partner_id=mate["player_id"])
         if position <= len(shares) and shares[position - 1]:
-            # (Campeonato de duplas: metade para cada jogador da equipe.)
+            # (Campeonato de duplas e dupla do grupo: metade para cada jogador.)
             _post_to_entry(db, entry, shares[position - 1], "premio", f"premio:{tournament['id']}:{position}",
                            tournament_id=tournament["id"], note=f"{position}º lugar - {tournament['name']}")
     if tournament["scorer_prize"]:

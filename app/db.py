@@ -291,6 +291,10 @@ CREATE TABLE IF NOT EXISTS tournament_entries (
     partner_id INTEGER REFERENCES players(id) ON DELETE RESTRICT,
     partner_fee_ref TEXT,
     partner_joined_at TEXT,
+    -- Fase em duplas só no mata-mata (settings_json ko_pairs): o 1º e o 2º de cada grupo viram a
+    -- dupla do grupo. A inscrição do 2º aponta para a do 1º, que é a da dupla nos confrontos e
+    -- jogos do mata-mata (store.advance). NULL fora disso (e antes de o mata-mata ser gerado).
+    pair_entry_id INTEGER REFERENCES tournament_entries(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     UNIQUE (tournament_id, player_id)
 );
@@ -431,6 +435,11 @@ CREATE TABLE IF NOT EXISTS tournament_matches (
     home_team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
     away_team_name TEXT NOT NULL DEFAULT '',
     away_team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+    -- Mata-mata com a dupla do grupo (tournament_entries.pair_entry_id): o 2º jogador de cada lado
+    -- (o da inscrição que aponta para a do lado). O jogo é 2 x 2 e cada dupla escolhe o time a cada
+    -- partida, como no "um time diferente a cada rodada" (store.picks_team). NULL nos outros jogos.
+    home_mate_id INTEGER REFERENCES players(id) ON DELETE SET NULL,
+    away_mate_id INTEGER REFERENCES players(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -836,18 +845,23 @@ def ensure_tournament_columns(database):
                          ("group_slot", "INTEGER"),
                          # Campeonato de duplas: o 2º jogador da equipe.
                          ("partner_id", "INTEGER REFERENCES players(id) ON DELETE RESTRICT"),
-                         ("partner_fee_ref", "TEXT"), ("partner_joined_at", "TEXT")):
+                         ("partner_fee_ref", "TEXT"), ("partner_joined_at", "TEXT"),
+                         # Fase em duplas só no mata-mata: a dupla do grupo (o 2º aponta para o 1º).
+                         ("pair_entry_id", "INTEGER REFERENCES tournament_entries(id) ON DELETE SET NULL")):
         if entry_columns and column not in entry_columns:
             database.execute(f"ALTER TABLE tournament_entries ADD COLUMN {column} {kind}")
     match_columns = {column["name"] for column in database.execute("PRAGMA table_info(tournament_matches)")}
     if match_columns and "walkover_entry_id" not in match_columns:
         database.execute("ALTER TABLE tournament_matches ADD COLUMN walkover_entry_id INTEGER "
                          "REFERENCES tournament_entries(id) ON DELETE SET NULL")
-    # O time de cada um no jogo (campeonato com um time diferente a cada rodada).
+    # O time de cada um no jogo (campeonato com um time diferente a cada rodada) e, no mata-mata
+    # com a dupla do grupo, o 2º jogador de cada lado.
     for column, kind in (("home_team_name", "TEXT NOT NULL DEFAULT ''"),
                          ("home_team_id", "INTEGER REFERENCES teams(id) ON DELETE SET NULL"),
                          ("away_team_name", "TEXT NOT NULL DEFAULT ''"),
-                         ("away_team_id", "INTEGER REFERENCES teams(id) ON DELETE SET NULL")):
+                         ("away_team_id", "INTEGER REFERENCES teams(id) ON DELETE SET NULL"),
+                         ("home_mate_id", "INTEGER REFERENCES players(id) ON DELETE SET NULL"),
+                         ("away_mate_id", "INTEGER REFERENCES players(id) ON DELETE SET NULL")):
         if match_columns and column not in match_columns:
             database.execute(f"ALTER TABLE tournament_matches ADD COLUMN {column} {kind}")
     # CRC32:TAMANHO do arquivo (o content_id que o RetroArch TIERES manda no placar ao vivo - app/live.py).

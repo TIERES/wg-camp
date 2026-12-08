@@ -51,33 +51,42 @@ _WALKOVER = ("CASE WHEN m.walkover_entry_id IS NULL THEN 0 WHEN m.walkover_entry
 # game_number) - é a chave do XP (xp.py) e dos popups. match_id do amistoso = o id dele.
 # Campeonato de duplas: a equipe tem dois jogadores - uma linha para cada um (partner_id = o
 # parceiro dele, opponent2_id = o 2º da equipe adversária; NULL no individual). O adversário
-# (opponent_id) é quem criou a equipe adversária.
+# (opponent_id) é quem criou a equipe adversária. Mata-mata da dupla do grupo: o 2º de cada lado
+# é o mate_id do jogo (store.side_players) - a linha dele vem de match_mates (match_id do jogo).
 _SIDES = f"""
 WITH friendly_results AS ({FRIENDLY_RESULTS}), entry_players AS (
-    SELECT id AS entry_id, player_id, partner_id AS mate_id FROM tournament_entries
+    SELECT id AS entry_id, player_id, partner_id AS mate_id, NULL AS match_id FROM tournament_entries
     UNION ALL
-    SELECT id, partner_id, player_id FROM tournament_entries WHERE partner_id IS NOT NULL
+    SELECT id, partner_id, player_id, NULL FROM tournament_entries WHERE partner_id IS NOT NULL
+    UNION ALL
+    SELECT m.home_entry_id, m.home_mate_id, e.player_id, m.id FROM tournament_matches m
+    JOIN tournament_entries e ON e.id = m.home_entry_id WHERE m.home_mate_id IS NOT NULL
+    UNION ALL
+    SELECT m.away_entry_id, m.away_mate_id, e.player_id, m.id FROM tournament_matches m
+    JOIN tournament_entries e ON e.id = m.away_entry_id WHERE m.away_mate_id IS NOT NULL
 ), sides AS (
     SELECT m.id AS match_id, s.tournament_id, s.name AS stage_name, m.round, m.leg, m.tie_id,
            COALESCE(m.confirmed_at, m.updated_at) AS played_at,
            mp.player_id, op.player_id AS opponent_id, me.id AS entry_id, op.id AS opponent_entry_id,
            m.home_goals AS goals_for, m.away_goals AS goals_against,
            m.home_pens AS pens_for, m.away_pens AS pens_against, 1 AS is_home,
-           {_WALKOVER} AS walkover, mp.mate_id AS partner_id, op.partner_id AS opponent2_id
+           {_WALKOVER} AS walkover, COALESCE(mp.mate_id, m.home_mate_id) AS partner_id,
+           COALESCE(op.partner_id, m.away_mate_id) AS opponent2_id
     FROM tournament_matches m
     JOIN tournament_stages s ON s.id = m.stage_id
     JOIN tournament_entries me ON me.id = m.home_entry_id
-    JOIN entry_players mp ON mp.entry_id = me.id
+    JOIN entry_players mp ON mp.entry_id = me.id AND (mp.match_id IS NULL OR mp.match_id = m.id)
     JOIN tournament_entries op ON op.id = m.away_entry_id
     WHERE m.status = 'confirmed' AND m.decider IS NOT 'pk'
     UNION ALL
     SELECT m.id, s.tournament_id, s.name, m.round, m.leg, m.tie_id, COALESCE(m.confirmed_at, m.updated_at),
            mp.player_id, op.player_id, me.id, op.id,
-           m.away_goals, m.home_goals, m.away_pens, m.home_pens, 0, {_WALKOVER}, mp.mate_id, op.partner_id
+           m.away_goals, m.home_goals, m.away_pens, m.home_pens, 0, {_WALKOVER},
+           COALESCE(mp.mate_id, m.away_mate_id), COALESCE(op.partner_id, m.home_mate_id)
     FROM tournament_matches m
     JOIN tournament_stages s ON s.id = m.stage_id
     JOIN tournament_entries me ON me.id = m.away_entry_id
-    JOIN entry_players mp ON mp.entry_id = me.id
+    JOIN entry_players mp ON mp.entry_id = me.id AND (mp.match_id IS NULL OR mp.match_id = m.id)
     JOIN tournament_entries op ON op.id = m.home_entry_id
     WHERE m.status = 'confirmed' AND m.decider IS NOT 'pk'
 ), results AS (

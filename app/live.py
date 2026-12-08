@@ -696,8 +696,10 @@ def detect_doubles_context(db, match, local, visita):
     if any(0 in side for side in sides) or len({pid for side in sides for pid in side}) != 4:
         return
     (a1, a2), (b1, b2) = sides
-    pair = ("min(he.player_id, he.partner_id) = ? AND max(he.player_id, he.partner_id) = ? "
-            "AND min(ae.player_id, ae.partner_id) = ? AND max(ae.player_id, ae.partner_id) = ?")
+    # (O 2º de cada lado: o parceiro da equipe ou, no mata-mata da dupla do grupo, o mate_id do jogo.)
+    home2, away2 = "COALESCE(he.partner_id, m.home_mate_id, 0)", "COALESCE(ae.partner_id, m.away_mate_id, 0)"
+    pair = (f"min(he.player_id, {home2}) = ? AND max(he.player_id, {home2}) = ? "
+            f"AND min(ae.player_id, {away2}) = ? AND max(ae.player_id, {away2}) = ?")
     _link_tournament_match(db, match, f"(({pair}) OR ({pair}))", (a1, a2, b1, b2, b1, b2, a1, a2), doubles=True)
 
 
@@ -724,8 +726,10 @@ def _link_tournament_match(db, match, players_sql, params, doubles):
         "JOIN tournaments t ON t.id = s.tournament_id LEFT JOIN tournament_isos ti ON ti.tournament_id = t.id "
         "JOIN tournament_entries he ON he.id = m.home_entry_id JOIN tournament_entries ae ON ae.id = m.away_entry_id "
         "WHERE t.status = 'running' AND s.status = 'running' AND m.status != 'confirmed' "
-        # O 1 x 1 não vale no campeonato de duplas, nem o 2 x 2 no individual.
-        f"AND t.doubles = {1 if doubles else 0} AND {players_sql} "
+        # O 1 x 1 não vale no campeonato de duplas (nem no jogo da dupla do grupo), nem o 2 x 2 no individual.
+        + ("AND (t.doubles = 1 OR m.home_mate_id IS NOT NULL OR m.away_mate_id IS NOT NULL) " if doubles else
+           "AND t.doubles = 0 AND m.home_mate_id IS NULL AND m.away_mate_id IS NULL ")
+        + f"AND {players_sql} "
         "AND (ti.content_id IS NULL OR ti.content_id = ? COLLATE NOCASE OR t.id IN "
         "(SELECT tournament_id FROM iso_profiles WHERE content_id = ? COLLATE NOCASE)) "
         + ("AND m.decider = 'pk' " if pk_game else "")
@@ -740,11 +744,13 @@ def _link_tournament_match(db, match, players_sql, params, doubles):
 
 
 def _entry_team(db, match, nick):
-    """Time inscrito no campeonato por quem controla um lado: (nome, linha de teams)."""
+    """Time inscrito no campeonato por quem controla um lado: (nome, linha de teams).
+    No jogo da dupla do grupo o time é o escolhido na partida (como no modo 'round'): nenhum."""
     row = db.execute(
         "SELECT e.team_name, e.team_id FROM tournament_matches m JOIN tournament_entries e "
         "ON e.id IN (m.home_entry_id, m.away_entry_id) JOIN players p ON p.id IN (e.player_id, e.partner_id) "
-        "WHERE m.id = ? AND p.username = ? COLLATE NOCASE", (match["tournament_match_id"], nick)).fetchone()
+        "WHERE m.id = ? AND p.username = ? COLLATE NOCASE AND m.home_mate_id IS NULL AND m.away_mate_id IS NULL",
+        (match["tournament_match_id"], nick)).fetchone()
     if not row or not row["team_name"]:
         return None, None
     team = db.execute("SELECT * FROM teams WHERE id = ?", (row["team_id"],)).fetchone() if row["team_id"] else None
@@ -1188,13 +1194,15 @@ def _confirmation(db, match, views):
     if match["tournament_match_id"]:
         row = db.execute(
             "SELECT m.*, t.slug, t.id AS tournament_id, hp.username AS home_nick, ap.username AS away_nick, "
-            "he.player_id AS home_player, ae.player_id AS away_player, he.partner_id AS home_partner, "
-            "ae.partner_id AS away_partner, hp2.username AS home_nick2, ap2.username AS away_nick2 "
+            "he.player_id AS home_player, ae.player_id AS away_player, "
+            "COALESCE(he.partner_id, m.home_mate_id) AS home_partner, COALESCE(ae.partner_id, m.away_mate_id) AS "
+            "away_partner, hp2.username AS home_nick2, ap2.username AS away_nick2 "
             "FROM tournament_matches m "
             "JOIN tournament_stages s ON s.id = m.stage_id JOIN tournaments t ON t.id = s.tournament_id "
             "JOIN tournament_entries he ON he.id = m.home_entry_id JOIN players hp ON hp.id = he.player_id "
             "JOIN tournament_entries ae ON ae.id = m.away_entry_id JOIN players ap ON ap.id = ae.player_id "
-            "LEFT JOIN players hp2 ON hp2.id = he.partner_id LEFT JOIN players ap2 ON ap2.id = ae.partner_id "
+            "LEFT JOIN players hp2 ON hp2.id = COALESCE(he.partner_id, m.home_mate_id) "
+            "LEFT JOIN players ap2 ON ap2.id = COALESCE(ae.partner_id, m.away_mate_id) "
             "WHERE m.id = ?", (match["tournament_match_id"],)).fetchone()
         if row is None or row["status"] not in ("reported", "confirmed"):
             return None
@@ -1788,8 +1796,10 @@ _TOURNAMENT_LIVE_SQL = (
     "JOIN tournament_matches tm ON tm.id = m.tournament_match_id JOIN tournament_stages s ON s.id = tm.stage_id "
     "JOIN tournament_entries he ON he.id = tm.home_entry_id JOIN players hp ON hp.id = he.player_id "
     "JOIN tournament_entries ae ON ae.id = tm.away_entry_id JOIN players ap ON ap.id = ae.player_id "
-    # Campeonato de duplas: o 2º jogador de cada equipe (NULL no individual).
-    "LEFT JOIN players hp2 ON hp2.id = he.partner_id LEFT JOIN players ap2 ON ap2.id = ae.partner_id ")
+    # Campeonato de duplas: o 2º jogador de cada equipe; mata-mata da dupla do grupo: o mate_id do jogo
+    # (NULL no individual).
+    "LEFT JOIN players hp2 ON hp2.id = COALESCE(he.partner_id, tm.home_mate_id) "
+    "LEFT JOIN players ap2 ON ap2.id = COALESCE(ae.partner_id, tm.away_mate_id) ")
 
 
 def _home_side(row):
@@ -1943,7 +1953,8 @@ def pick_card(db, tournament, match_id, live_id, user_id=None, entry=None):
     db.execute("UPDATE live_matches SET tournament_match_id = ?, game_report = ? WHERE id = ?",
                (match_id, PICKED_OUTCOME, live_id))
     reports.resolve(db, tournament, match_id, score, user_id=user_id, entry=entry, comment=PICKED_NOTE % live_id)
-    if tournament["team_mode"] == "round":
+    # Um time diferente a cada rodada / dupla do grupo: o time de cada lado, lido do jogo.
+    if store.picks_team(tournament, db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()):
         linked = db.execute(_TOURNAMENT_LIVE_SQL + "WHERE m.id = ?", (live_id,)).fetchone()
         store.set_match_teams(db, tournament, match_id, *_game_teams(db, linked))
     # A ISO do campeonato (ou ele sem ISO identificada), como em detect_context.
@@ -2256,7 +2267,8 @@ def _report_game(db, tournament, row, score, note, interrupted=False):
                                  _player_id(db, quitter) if quitter else None, interrupted)
     except TournamentError as error:
         return str(error)[:200]
-    if tournament["team_mode"] == "round":
+    if store.picks_team(tournament, db.execute("SELECT * FROM tournament_matches WHERE id = ?",
+                                               (row["tournament_match_id"],)).fetchone()):
         store.set_match_teams(db, tournament, row["tournament_match_id"], *_game_teams(db, row))
     return "reportado" + ("; " + left if quitter else "")
 

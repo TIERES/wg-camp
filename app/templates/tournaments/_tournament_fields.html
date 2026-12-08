@@ -64,6 +64,15 @@
   </fieldset>
 {% endmacro %}
 
+{# "Fase em duplas" de uma fase (formats.doubles_choice): name="doubles" na 1ª fase (Pontos corridos, Fase de
+   grupos, Fase de liga - só a do formato escolhido fica ligada e vai no formulário) e name="ko_doubles" no
+   Mata-mata. As regras entre as duas (o mata-mata junto, 2 classificados por grupo) ficam no
+   _tournament_fields_js.html e no servidor (formats.apply_doubles). #}
+{% macro doubles_box(name, box_id) %}
+  <label class="check doubles-check"><input type="checkbox" name="{{ name }}"{{ fa() }} id="{{ box_id }}" {% if form.get(name) %}checked{% endif %}> <span><strong>Fase em duplas</strong> {{ info_button('ajuda-duplas', 'Sobre a Fase em duplas') }}
+    <small class="muted doubles-note" hidden></small></span></label>
+{% endmacro %}
+
 {# --- Formato: formato e as configurações das fases (as vagas ficam em Participantes) --- #}
 {% macro formato() %}
   <div class="form-row">
@@ -78,6 +87,7 @@
   <fieldset data-formats="league league_knockout">
     <legend>Pontos corridos</legend>
     <label>Jogos<select name="legs"{{ fa() }}><option value="2">Turno e returno (ida e volta)</option><option value="1">Turno único</option></select></label>
+    {{ doubles_box('doubles', 'doubles-league') }}
   </fieldset>
 
   <fieldset data-formats="league_knockout">
@@ -93,6 +103,9 @@
       <label>Jogos nos grupos<select name="group_legs"{{ fa() }}><option value="1">Jogo único</option><option value="2">Ida e volta</option></select></label>
       <label class="wide"><span>Confronto na fase de grupos <span class="req">*</span></span><select name="group_matchups"{{ fa() }} required>{% for key, label in matchup_labels.items() %}<option value="{{ key }}">{{ label }}{% if loop.first %} (padrão){% endif %}</option>{% endfor %}</select></label>
     </div>
+    {# Só com o confronto entre outros grupos (o script mostra e esconde). #}
+    <label class="check" id="group-points-box"><input type="checkbox" name="group_points"{{ fa() }} id="group-points"> <span><strong>Somar pontos do grupo</strong> {{ info_button('ajuda-somar-grupo', 'Sobre o Somar pontos do grupo') }}</span></label>
+    {{ doubles_box('doubles', 'doubles-groups') }}
     {# Grupos dinâmicos: um nome por grupo (os campos group_name, montados pelo _tournament_fields_js.html
        conforme o número de grupos). #}
     {% set typed_names = form.getlist('group_name') if form.getlist is defined else (form.get('group_names') or []) %}
@@ -109,6 +122,7 @@
       <label>Adversários de cada pote<select name="per_pot"{{ fa() }}><option value="1">1 (um jogo por pote)</option><option value="2">2 (um em casa e um fora)</option></select></label>
       <label>Classificados direto ao mata-mata<select name="direct"{{ fa() }}>{% for n in (1, 2, 4, 8, 16) %}<option value="{{ n }}" {% if n == 2 %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
     </div>
+    {{ doubles_box('doubles', 'doubles-ucl') }}
   </fieldset>
 
   <fieldset data-formats="world_cup dynamic_groups ucl knockout league_knockout">
@@ -120,6 +134,7 @@
     <label class="wide"><span>Empate no confronto do mata-mata {{ info_button('ajuda-desempate', 'Sobre o empate no confronto do mata-mata') }}</span><select name="ko_tiebreak"{{ fa() }}>{% for key, item in tiebreaks.items() %}<option value="{{ key }}"{% if key == 2 %} selected{% endif %}>{{ key }} - {{ item.label }}{% if key == 2 %} (padrão){% endif %}</option>{% endfor %}</select></label>
     <label class="check"><input type="checkbox" name="third_place"{{ fa() }}> Disputa de 3º lugar</label>
     <label class="check"><input type="checkbox" name="ko_arrange"{{ fa() }}> <span><strong>Ordem dinâmica do Mata-mata</strong> {{ info_button('ajuda-ordem-dinamica', 'Sobre a Ordem dinâmica do Mata-mata') }}</span></label>
+    {{ doubles_box('ko_doubles', 'ko-doubles') }}
   </fieldset>
   </div>
 
@@ -172,6 +187,19 @@
     <p>Quem fica sem adversário passa direto, e um confronto pode ficar vazio (quem passar do confronto vizinho segue direto).</p>
     <p>Os jogos só são liberados quando você confirmar o chaveamento, e depois disso as posições não mudam mais. Vale quando o mata-mata tem 3 ou mais jogadores.</p>
   {% endcall %}
+  {% call info_dialog('ajuda-somar-grupo', 'Somar pontos do grupo') %}
+    <p>Com o confronto entre outros grupos, cada grupo vira um time: os pontos que os jogadores do grupo fazem contra os dos outros grupos são somados.</p>
+    <p>A aba <strong>Tabela</strong> do campeonato ganha a <strong>Classificação dos grupos</strong> (P, J, V, E, D, GP, GC e SG de cada grupo, a soma dos seus jogadores). Quando a fase de grupos termina, o 1º dessa classificação é o grupo campeão da fase de grupos.</p>
+    <p>Os classificados para o mata-mata continuam saindo da tabela de cada grupo.</p>
+  {% endcall %}
+  {% call info_dialog('ajuda-duplas', 'Fase em duplas') %}
+    <p>Na fase em duplas, cada lado do jogo tem 2 jogadores, que jogam juntos no mesmo time: 2 x 2 no RetroArch TIERES, com o MultiTap (na sala do Kaillera ele liga sozinho com 3 ou mais jogadores). A partida só vale com os dois de cada dupla controlando o mesmo time.</p>
+    <p><strong>Marcada na 1ª fase</strong> (Fase de grupos, Pontos corridos ou Fase de liga; nas Eliminatórias, no Mata-mata): a inscrição é em dupla. O jogador cria uma equipe (com o time, como no campeonato individual) ou entra numa equipe que ainda espera o 2º jogador; as vagas contam as equipes e o campeonato só começa com todas completas. O mata-mata segue com as mesmas duplas, por isso ele fica marcado junto.</p>
+    <p><strong>Marcada só no Mata-mata</strong> (formatos com fase de grupos): a fase de grupos é individual e o 1º e o 2º de cada grupo formam a <strong>dupla do grupo</strong>, que joga o mata-mata junta. A dupla escolhe o time a cada partida, no próprio jogo. O campeão do mata-mata é o grupo da dupla campeã.</p>
+    <p>Com fase de grupos e o mata-mata em duplas, são sempre <strong>2 classificados por grupo</strong> (o campo fica travado em 2).</p>
+    <p>Cada jogador paga a sua inscrição. O prêmio da colocação da dupla é dividido entre os dois, e o W$ e o XP de cada jogo em dupla valem para os dois.</p>
+    {% if editing and edit_entries %}<p>Para desligar a Fase em duplas da 1ª fase, nenhuma equipe pode ter 2 jogadores: tire os parceiros em Participantes antes.</p>{% endif %}
+  {% endcall %}
 {% endmacro %}
 
 {# --- Participantes: as vagas (vagas), Somente para amigos (amigos) e os times (times); ao criar, os convites
@@ -181,7 +209,7 @@
     <label class="slots-field"><span>Vagas <span class="req">*</span> {{ info_button('ajuda-vagas', 'Sobre as vagas') }}</span><input type="number" name="max_players"{{ fa() }} min="{{ min_players }}" max="{{ max_players }}" required value="{{ form.get('max_players', 8) }}"></label>
   </div>
   {% call info_dialog('ajuda-vagas', 'Vagas') %}
-    <p>Quantos jogadores podem se inscrever (de {{ min_players }} a {{ max_players }}). No Campeonato de duplas, as vagas contam as equipes (cada uma com 2 jogadores).</p>
+    <p>Quantos jogadores podem se inscrever (de {{ min_players }} a {{ max_players }}). Com a Fase em duplas na 1ª fase (aba Formato), as vagas contam as equipes (cada uma com 2 jogadores).</p>
     <p>As vagas valem para o resto do campeonato: nos times da lista, é preciso escolher pelo menos um time por vaga; nos grupos dinâmicos, cada grupo aceita até Vagas ÷ Grupos jogadores; e os classificados para o mata-mata (Pontos corridos + mata-mata) precisam ser menos que as vagas.</p>
   {% endcall %}
 {% endmacro %}
@@ -192,18 +220,6 @@
     <p>O campeonato fica privado: sai das listas para quem não é seu amigo, e só os seus amigos se inscrevem e podem ser convidados.</p>
     <p>Quem recebe o link vê os dados do campeonato, sem poder se inscrever.</p>
     {% if editing and edit_entries %}<p>Quem já está inscrito e não é seu amigo sai, com a inscrição devolvida e um aviso por e-mail.</p>{% endif %}
-  {% endcall %}
-{% endmacro %}
-
-{# Campeonato de duplas (store.is_doubles): cada inscrição é uma equipe de 2 jogadores (2 x 2 com o MultiTap). #}
-{% macro duplas() %}
-  <label class="check"><input type="checkbox" name="doubles"{{ fa() }} id="doubles" {% if form.get('doubles') %}checked{% endif %}> <span><strong>Campeonato de duplas</strong> {{ info_button('ajuda-duplas', 'Sobre o Campeonato de duplas') }}</span></label>
-  {% call info_dialog('ajuda-duplas', 'Campeonato de duplas') %}
-    <p>Cada equipe tem 2 jogadores, que jogam juntos no mesmo time: 2 x 2 no RetroArch TIERES, com o MultiTap (na sala do Kaillera ele liga sozinho com 3 ou mais jogadores).</p>
-    <p>Na inscrição, o jogador cria uma equipe (com o time, como no campeonato individual) ou entra numa equipe que ainda espera o 2º jogador. As vagas contam as equipes.</p>
-    <p>Cada jogador paga a sua inscrição. O prêmio da colocação da equipe é dividido entre os dois, e o W$ e o XP de cada jogo valem para os dois.</p>
-    <p>O campeonato só começa com todas as equipes completas. A partida só vale para o campeonato com os dois de cada equipe controlando o mesmo time no jogo.</p>
-    {% if editing and edit_entries %}<p>Para desligar, nenhuma equipe pode ter 2 jogadores: tire os parceiros em Inscritos antes.</p>{% endif %}
   {% endcall %}
 {% endmacro %}
 

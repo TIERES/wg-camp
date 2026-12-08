@@ -168,7 +168,7 @@
       <li>As partidas restantes serão consideradas como WO, sendo registradas 3 x 0 para o adversário.</li>
       <li>Pode existir a perda de XP e W$ dependendo da quantidade de partidas pendentes.</li>
       <li>Se o participante estiver classificado para uma próxima fase, a vaga dele será para o próximo da lista de suplentes.</li>
-      {% if withdraw.partner %}<li><strong>Campeonato de duplas: a equipe toda desiste</strong> (você e {{ withdraw.partner }}), porque a partida só vale com os dois. {{ withdraw.partner }} recebe o aviso por e-mail.</li>{% endif %}
+      {% if withdraw.partner %}<li><strong>Fase em duplas: a dupla toda desiste</strong> (você e {{ withdraw.partner }}), porque a partida só vale com os dois. {{ withdraw.partner }} recebe o aviso por e-mail.</li>{% endif %}
     </ul>
     <p class="withdraw-mine">
       {% if withdraw.substitute %}<strong>No seu caso:</strong> você ainda não jogou no mata-mata, então a sua vaga vai para o próximo suplente da tabela, sem WO.
@@ -241,7 +241,9 @@
 {% if live_table is not none %}<script src="{{ url_for('static', filename='js/live-table.js', v='20261201') }}" defer></script>{% endif %}
 <nav class="tabs">
   <a href="?aba=geral" class="{{ 'active' if tab == 'geral' }}">Visão geral</a>
-  {% if stages %}<a href="?aba=tabela" class="{{ 'active' if tab == 'tabela' }}">Tabela e chaves</a>
+  {% if has_table %}<a href="?aba=tabela" class="{{ 'active' if tab == 'tabela' }}">Tabela</a>{% endif %}
+  {% if has_bracket %}<a href="?aba=chaves" class="{{ 'active' if tab == 'chaves' }}">Chaves</a>{% endif %}
+  {% if stages %}
   <a href="?aba=jogos" class="{{ 'active' if tab == 'jogos' }}">Jogos</a>
   <a href="?aba=artilharia" class="{{ 'active' if tab == 'artilharia' }}">Artilharia</a>{% endif %}
   {% if talks %}<a href="?aba=mensagens" class="{{ 'active' if tab == 'mensagens' }}">Mensagens{% if waiting %} <span class="todo-badge" title="Convites esperando a sua resposta">{{ waiting }}</span>{% endif %}</a>{% endif %}
@@ -251,7 +253,7 @@
 {% if tab == 'geral' %}
   {% if podium %}
   <section class="podium">
-    {% for e in podium %}<div class="podium-{{ e.final_position }}"><span class="podium-photo">{{ entry_avatars(e, 'lg' if e.final_position == 1 else 'md') }}</span><span class="podium-place">{{ e.final_position }}º</span><strong>{{ names[e.id] }}</strong>{% if prizes and loop.index0 < prizes|length and prizes[loop.index0] %}<small>{{ prizes[loop.index0]|wcash }}</small>{% endif %}</div>{% endfor %}
+    {% for e in podium %}<div class="podium-{{ e.final_position }}"><span class="podium-photo">{{ entry_avatars(e, 'lg' if e.final_position == 1 else 'md') }}</span><span class="podium-place">{{ e.final_position }}º</span><strong>{{ entry_name(names, e.id) }}</strong>{% if prizes and loop.index0 < prizes|length and prizes[loop.index0] %}<small>{{ prizes[loop.index0]|wcash }}</small>{% endif %}</div>{% endfor %}
   </section>
   {% endif %}
   <section class="t-info">
@@ -298,18 +300,32 @@
   {% endif %}
 
 {% elif tab == 'tabela' %}
-  {% for view in stages %}
+  {# Aba Tabela: as fases de tabela (pontos corridos, grupos, fase de liga); o mata-mata fica na aba Chaves. #}
+  {% for view in stages if view.stage.kind != 'knockout' %}
   <section class="stage">
     <h2>{{ view.stage.name }}</h2>
-    {% if view.stage.kind == 'knockout' and view.stage.arranging %}<p class="notice">O organizador está definindo o chaveamento: os confrontos abaixo ainda podem mudar. Os jogos são liberados quando ele confirmar.</p>{% endif %}
-    {% if view.stage.kind == 'knockout' %}{{ bracket(view, names, crests, t.slug, my_entry.id if my_entry else none) }}
-    {% else %}
-      {{ tiebreak_legend(view) }}
-      {% if view.highlight %}<p class="legend"><span class="qualified-dot"></span> classificado{% if view.playoff %} direto · <span class="playoff-dot"></span> playoff{% endif %}</p>{% endif %}
-      <div class="groups"{% if live_table is not none %} data-live-stage="{{ view.stage.id }}" data-live-url="{{ url_for('tournaments.live_tables', slug=t.slug) }}"{% endif %}>
-      {{ stage_groups(view, names, t, live_table, confirm_hours) }}
-      </div>
-    {% endif %}
+    {{ tiebreak_legend(view) }}
+    {% if view.highlight %}<p class="legend"><span class="qualified-dot"></span> classificado{% if view.playoff %} direto · <span class="playoff-dot"></span> playoff{% endif %}{% if ko_pairs and view.stage.kind == 'groups' %} (o 1º e o 2º formam a dupla do grupo no mata-mata){% endif %}</p>{% endif %}
+    <div class="groups"{% if live_table is not none %} data-live-stage="{{ view.stage.id }}" data-live-url="{{ url_for('tournaments.live_tables', slug=t.slug) }}"{% endif %}>
+    {{ stage_groups(view, names, t, live_table, confirm_hours) }}
+    </div>
+  </section>
+  {% endfor %}
+
+{% elif tab == 'chaves' %}
+  {# Aba Chaves: os confrontos do mata-mata (antes dele ser montado, o aviso de quando ele sai). #}
+  {% set knockouts = stages|selectattr('stage.kind', 'eq', 'knockout')|list %}
+  {% for view in knockouts %}
+  <section class="stage">
+    <h2>{{ view.stage.name }}</h2>
+    {% if ko_pairs %}<p class="muted">Fase em duplas: cada grupo joga com a sua dupla (o 1º e o 2º da fase de grupos), 2 x 2; a dupla escolhe o time a cada partida.</p>{% endif %}
+    {% if view.stage.arranging %}<p class="notice">O organizador está definindo o chaveamento: os confrontos abaixo ainda podem mudar. Os jogos são liberados quando ele confirmar.</p>{% endif %}
+    {{ bracket(view, names, crests, t.slug, play_entry.id if play_entry else none) }}
+  </section>
+  {% else %}
+  <section class="stage">
+    <h2>Mata-mata</h2>
+    <p class="muted">{% if t.status == 'cancelled' %}O campeonato foi cancelado antes do mata-mata.{% else %}As chaves do mata-mata aparecem aqui quando a {{ 'fase de grupos' if t.format in ('world_cup', 'dynamic_groups') else 'fase de liga' if t.format == 'ucl' else 'fase anterior' }} terminar{% if ko_pairs %}: o 1º e o 2º de cada grupo formam a dupla do grupo{% endif %}.{% endif %}</p>
   </section>
   {% endfor %}
 

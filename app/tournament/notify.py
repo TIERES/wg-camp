@@ -70,13 +70,22 @@ def _deliver(messages):
 
 
 def _entry(db, entry_id):
-    return db.execute("SELECT e.*, p.username, p.email, pp.username AS partner_username, pp.email AS partner_email "
-                      "FROM tournament_entries e JOIN players p ON p.id = e.player_id "
-                      "LEFT JOIN players pp ON pp.id = e.partner_id WHERE e.id = ?", (entry_id,)).fetchone()
+    # (Dupla do grupo: depois de o mata-mata ser gerado, o 2º - a inscrição que aponta para esta - entra
+    # como o parceiro: os e-mails dali em diante são os do mata-mata, que os dois jogam juntos.)
+    row = db.execute("SELECT e.*, p.username, p.email, pp.username AS partner_username, pp.email AS partner_email, "
+                     "mp.id AS mate_id, mp.username AS mate_username, mp.email AS mate_email "
+                     "FROM tournament_entries e JOIN players p ON p.id = e.player_id "
+                     "LEFT JOIN players pp ON pp.id = e.partner_id "
+                     "LEFT JOIN tournament_entries me ON me.pair_entry_id = e.id LEFT JOIN players mp ON mp.id = me.player_id "
+                     "WHERE e.id = ?", (entry_id,)).fetchone()
+    if row is not None and row["mate_id"] and not row["partner_id"]:
+        row = dict(row, partner_id=row["mate_id"], partner_username=row["mate_username"],
+                   partner_email=row["mate_email"])
+    return row
 
 
 def _people(entry):
-    """Quem recebe os e-mails do inscrito: o jogador ou, na equipe de dupla, os dois."""
+    """Quem recebe os e-mails do inscrito: o jogador ou, na equipe de dupla (e na dupla do grupo), os dois."""
     people = [{"player_id": entry["player_id"], "username": entry["username"], "email": entry["email"]}]
     if entry["partner_id"]:
         people.append({"player_id": entry["partner_id"], "username": entry["partner_username"],
@@ -85,7 +94,7 @@ def _people(entry):
 
 
 def _who(entry):
-    """O nick do inscrito (na dupla completa, "A & B")."""
+    """O nick do inscrito (na dupla completa e na dupla do grupo, "A & B")."""
     return store.players_label(entry["username"], entry["partner_username"])
 
 

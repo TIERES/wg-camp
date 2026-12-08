@@ -73,7 +73,8 @@ QUIT_FACTOR = 3
 # ordem em que foram confirmados (os jogos do amistoso, na ordem em que foram jogados).
 _MATCHES = f"""
 SELECT id, home, away, home2, away2, home_goals, away_goals, quitter FROM (
-    SELECT m.id, he.player_id AS home, ae.player_id AS away, he.partner_id AS home2, ae.partner_id AS away2,
+    SELECT m.id, he.player_id AS home, ae.player_id AS away, COALESCE(he.partner_id, m.home_mate_id) AS home2,
+           COALESCE(ae.partner_id, m.away_mate_id) AS away2,
            m.home_goals, m.away_goals, m.quitter_id AS quitter,
            COALESCE(m.confirmed_at, m.updated_at) AS at, 0 AS kind, m.id AS seq, 0 AS sub
     FROM tournament_matches m

@@ -169,11 +169,9 @@ def _thread(tournament, stage, a, b, matches, messages, entries, me=None, at=Non
 
 
 def _messages(db, tournament_id, stage_id=None, a=None, b=None):
-    # (Campeonato de duplas: a mensagem é da equipe - "A & B".)
-    sql = ("SELECT m.*, CASE WHEN pp.username IS NULL THEN p.username ELSE p.username || ' & ' || pp.username END "
-           "AS username, p.id AS player_id FROM tournament_messages m "
-           "JOIN tournament_entries e ON e.id = m.from_entry_id JOIN players p ON p.id = e.player_id "
-           "LEFT JOIN players pp ON pp.id = e.partner_id "
+    # (Campeonato de duplas e dupla do grupo: a mensagem é da equipe - "A & B".)
+    sql = (f"SELECT m.*, {_TEAM_NICK} AS username, p.id AS player_id FROM tournament_messages m "
+           f"JOIN tournament_entries e ON e.id = m.from_entry_id {_TEAM_JOINS} "
            "WHERE m.tournament_id = ?")
     args = [tournament_id]
     if stage_id is not None:
@@ -182,12 +180,18 @@ def _messages(db, tournament_id, stage_id=None, a=None, b=None):
     return db.execute(sql + " ORDER BY m.id", args).fetchall()
 
 
+# O nick da equipe ("A & B"): o parceiro da dupla ou, no mata-mata da dupla do grupo, o 2º (que
+# aponta para a inscrição - as conversas dos grupos já estão fechadas quando a dupla se forma).
+_TEAM_JOINS = ("JOIN players p ON p.id = e.player_id LEFT JOIN players pp ON pp.id = e.partner_id "
+               "LEFT JOIN tournament_entries pe ON pe.pair_entry_id = e.id LEFT JOIN players mp ON mp.id = pe.player_id")
+_TEAM_NICK = ("CASE WHEN COALESCE(pp.username, mp.username) IS NULL THEN p.username "
+              "ELSE p.username || ' & ' || COALESCE(pp.username, mp.username) END")
+
+
 def _entries(db, tournament_id):
     return {row["id"]: row for row in db.execute(
-        "SELECT e.id, e.player_id, e.partner_id, e.withdrawn_at, CASE WHEN pp.username IS NULL THEN p.username "
-        "ELSE p.username || ' & ' || pp.username END AS username FROM tournament_entries e "
-        "JOIN players p ON p.id = e.player_id LEFT JOIN players pp ON pp.id = e.partner_id "
-        "WHERE e.tournament_id = ?", (tournament_id,))}
+        f"SELECT e.id, e.player_id, e.partner_id, e.withdrawn_at, {_TEAM_NICK} AS username FROM tournament_entries e "
+        f"{_TEAM_JOINS} WHERE e.tournament_id = ?", (tournament_id,))}
 
 
 def pair_matches(db, stage_id, a, b):

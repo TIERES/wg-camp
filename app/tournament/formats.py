@@ -3,12 +3,25 @@
 A configuração fica em tournaments.settings_json. Chaves usadas:
   league:       legs
   league_knockout: legs, playoff_qualifiers, ko_legs, final_legs, third_place, ko_arrange
-  world_cup:    groups, group_legs, group_matchups, qualifiers, ko_legs, final_legs, third_place, ko_arrange
-  dynamic_groups: groups, group_names, group_legs, group_matchups, qualifiers, ko_legs, final_legs, third_place,
-                ko_arrange
+  world_cup:    groups, group_legs, group_matchups, group_points, qualifiers, ko_legs, final_legs, third_place,
+                ko_arrange, ko_pairs
+  dynamic_groups: groups, group_names, group_legs, group_matchups, group_points, qualifiers, ko_legs, final_legs,
+                third_place, ko_arrange, ko_pairs
   ucl:          pots, per_pot, direct, ko_legs, final_legs, third_place, ko_arrange
   knockout:     ko_legs, final_legs, third_place, ko_arrange
   (todos os que têm mata-mata têm também ko_tiebreak)
+
+Fase em duplas (aba Formato): marcada na 1ª fase (Fase de grupos, Pontos corridos,
+Fase de liga - ou no Mata-mata das Eliminatórias), a inscrição é em dupla
+(tournaments.doubles - store.is_doubles) e o mata-mata segue com as mesmas duplas.
+Marcada só no Mata-mata de um formato com grupos (ko_pairs), a fase de grupos é
+individual e o 1º e o 2º de cada grupo viram a dupla do grupo no mata-mata
+(store.advance). Com grupos e o mata-mata em duplas, são sempre 2 classificados
+por grupo (DOUBLES_QUALIFIERS) - nos dois casos.
+
+group_points (Somar pontos do grupo, só com o confronto entre outros grupos): a
+aba Tabela soma os pontos dos jogadores de cada grupo numa classificação dos
+grupos (store.group_ranking) - o grupo campeão da fase de grupos.
 
 ko_tiebreak (Empate no confronto do mata-mata - TIEBREAKS): o confronto
 empatado (no agregado da ida e volta, ou o jogo único) não usa os pênaltis do
@@ -46,10 +59,12 @@ DEFAULTS = {
     "league": {"legs": 2},
     "league_knockout": {"legs": 1, "playoff_qualifiers": 4, "ko_legs": 1, "final_legs": 1, "third_place": False,
                         "ko_arrange": False, "ko_tiebreak": 2},
-    "world_cup": {"groups": 2, "group_legs": 1, "group_matchups": "within", "qualifiers": 2, "ko_legs": 1,
-                  "final_legs": 1, "third_place": True, "ko_arrange": False, "ko_tiebreak": 2},
-    "dynamic_groups": {"groups": 2, "group_names": [], "group_legs": 1, "group_matchups": "within", "qualifiers": 2,
-                       "ko_legs": 1, "final_legs": 1, "third_place": True, "ko_arrange": False, "ko_tiebreak": 2},
+    "world_cup": {"groups": 2, "group_legs": 1, "group_matchups": "within", "group_points": False, "qualifiers": 2,
+                  "ko_legs": 1, "final_legs": 1, "third_place": True, "ko_arrange": False, "ko_tiebreak": 2,
+                  "ko_pairs": False},
+    "dynamic_groups": {"groups": 2, "group_names": [], "group_legs": 1, "group_matchups": "within",
+                       "group_points": False, "qualifiers": 2, "ko_legs": 1, "final_legs": 1, "third_place": True,
+                       "ko_arrange": False, "ko_tiebreak": 2, "ko_pairs": False},
     "ucl": {"pots": 4, "per_pot": 1, "direct": 2, "ko_legs": 2, "final_legs": 1, "third_place": False,
             "ko_arrange": False, "ko_tiebreak": 2},
     "knockout": {"ko_legs": 1, "final_legs": 1, "third_place": False, "ko_arrange": False, "ko_tiebreak": 2},
@@ -105,6 +120,43 @@ MATCHUPS = {
     "others": "Confronto entre outros grupos",
     "all": "Confronto entre todos os grupos",
 }
+# Fase em duplas no mata-mata depois dos grupos: 2 classificados por grupo (a dupla do grupo, ou
+# 2 duplas de cada grupo quando a inscrição já é em dupla).
+DOUBLES_QUALIFIERS = 2
+
+
+def doubles_choice(fmt, first_phase, knockout):
+    """As caixas "Fase em duplas" do formulário -> (doubles, ko_pairs).
+    first_phase: a da 1ª fase (Fase de grupos, Pontos corridos ou Fase de liga);
+    knockout: a do Mata-mata. Nas Eliminatórias o mata-mata é a 1ª fase; com
+    grupos, a 1ª fase em dupla leva o mata-mata junto e o mata-mata sozinho é a
+    dupla do grupo (ko_pairs); nos outros formatos vale a da 1ª fase."""
+    if fmt == "knockout":
+        return bool(knockout), False
+    if fmt in GROUPED:
+        return bool(first_phase), bool(knockout) and not first_phase
+    return bool(first_phase), False
+
+
+def doubles_text(fmt, config, doubles):
+    """A Fase em duplas do campeonato em palavras (o resumo do Formato depois do início)."""
+    if doubles:
+        return "Em todas as fases: a inscrição é em dupla e cada jogo é 2 x 2."
+    if fmt in GROUPED and (config or {}).get("ko_pairs"):
+        return ("Só no mata-mata: a fase de grupos é individual, e o 1º e o 2º de cada grupo formam a dupla do "
+                "grupo, que joga o mata-mata junta (2 x 2).")
+    return "Não."
+
+
+def apply_doubles(fmt, config, doubles):
+    """Com grupos e o mata-mata em duplas (inscrição em dupla ou ko_pairs): 2
+    classificados por grupo. Fora dos grupos, ko_pairs não existe."""
+    if fmt in GROUPED:
+        if doubles or config.get("ko_pairs"):
+            config["qualifiers"] = DOUBLES_QUALIFIERS
+        if doubles:
+            config["ko_pairs"] = False
+    return config
 
 
 def _int(value, default):
@@ -133,6 +185,11 @@ def normalize(fmt, raw):
             config[key] = _int(raw[key], default)
     if fmt == "dynamic_groups":
         config["group_names"] = group_names(config["group_names"], config["groups"])
+    if fmt in GROUPED:
+        # Somar pontos do grupo: só com o confronto entre outros grupos.
+        config["group_points"] = bool(config["group_points"]) and config["group_matchups"] == "others"
+        if config["ko_pairs"]:
+            config["qualifiers"] = DOUBLES_QUALIFIERS
     return config
 
 
@@ -189,6 +246,11 @@ def config_error(fmt, config, players):
             return "A fase de grupos precisa classificar pelo menos 2 jogadores."
         if config.get("group_matchups") == "others" and groups < 2:
             return "Confronto entre outros grupos precisa de pelo menos 2 grupos."
+        if config.get("ko_pairs"):
+            if qualifiers != DOUBLES_QUALIFIERS:
+                return "Fase em duplas no mata-mata: são 2 classificados por grupo (a dupla do grupo)."
+            if groups < 2:
+                return "Fase em duplas no mata-mata: são precisos pelo menos 2 grupos (uma dupla por grupo)."
     if fmt == "ucl":
         pots, per_pot, direct = config["pots"], config["per_pot"], config["direct"]
         if pots < 1 or players % pots:
@@ -226,13 +288,18 @@ def describe(fmt, config):
     # Quem joga com quem (o padrão, dentro do grupo, não precisa dizer).
     against = {"others": ", cada um contra os jogadores dos outros grupos",
                "all": ", cada um contra todos os inscritos"}.get(config.get("group_matchups"), "")
+    if config.get("group_points"):
+        against += " (os pontos dos jogadores de cada grupo somam na classificação dos grupos)"
+    qualified = "" if fmt not in GROUPED else (
+        f"o 1º e o 2º de cada grupo formam a dupla do grupo e jogam juntos (2 x 2) o mata-mata em "
+        f"{legs(config['ko_legs'])}" if config.get("ko_pairs")
+        else f"{config['qualifiers']} classificado(s) por grupo; mata-mata em {legs(config['ko_legs'])}")
     if fmt == "world_cup":
-        return (f"{config['groups']} grupo(s) em {legs(config['group_legs'])}{against}, {config['qualifiers']} "
-                f"classificado(s) por grupo; mata-mata em {legs(config['ko_legs'])}{final}{third}.")
+        return f"{config['groups']} grupo(s) em {legs(config['group_legs'])}{against}; {qualified}{final}{third}."
     if fmt == "dynamic_groups":
         return (f"{config['groups']} grupos escolhidos pelos jogadores na inscrição "
                 f"({', '.join(config['group_names'])}), em {legs(config['group_legs'])}{against}; "
-                f"{config['qualifiers']} classificado(s) por grupo; mata-mata em {legs(config['ko_legs'])}{final}{third}.")
+                f"{qualified}{final}{third}.")
     if fmt == "ucl":
         return (f"Fase de liga com {config['pots']} potes e {config['per_pot']} adversário(s) de cada pote; "
                 f"os {config['direct']} primeiros vão direto ao mata-mata e os {config['direct'] * 2} seguintes "

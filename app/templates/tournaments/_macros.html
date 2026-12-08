@@ -57,12 +57,39 @@
 {% if table|selectattr('provisional')|list %}<p class="legend provisional-legend"><span class="provisional-dot"></span> em laranja: conta placar que ainda precisa ser confirmado entre os jogadores (jogo ao vivo, placar lido do jogo - os dois confirmam - ou reportado); sem resposta, ele é confirmado sozinho {{ confirm_hours }} h depois do jogo.</p>{% endif %}
 {%- endmacro %}
 
+{# Somar pontos do grupo (store.group_ranking): cada grupo como um time, com a soma dos seus jogadores - o
+   primeiro card da grade dos grupos, com a largura toda. Fase de grupos encerrada: o 1º é o grupo campeão. #}
+{% macro group_ranking(view) -%}
+{% set done = view.stage.status == 'done' %}
+<div class="group group-ranking">
+  <h3>Classificação dos grupos</h3>
+  <p class="muted">Os pontos que os jogadores de cada grupo fazem contra os dos outros grupos, somados.</p>
+  <div class="table-scroll">
+  <table class="standings">
+    <thead><tr><th>#</th><th class="name-col">Grupo</th><th title="Pontos">P</th><th title="Jogos">J</th><th title="Vitórias">V</th><th title="Empates">E</th><th title="Derrotas">D</th><th class="hide-sm" title="Gols pró">GP</th><th class="hide-sm" title="Gols contra">GC</th><th title="Saldo">SG</th><th class="hide-sm" title="Cartões amarelos e vermelhos dos jogos confirmados lidos pelo RetroArch TIERES">Cartões</th></tr></thead>
+    <tbody>
+    {% for row in view.group_ranking %}
+      <tr class="{% if done and row.position == 1 %}group-champion{% endif %}{% if row.provisional %} provisional{% endif %}">
+        <td>{{ row.position }}</td><td class="name-col"><span class="group-ranking-name">{% if done and row.position == 1 %}{{ trophy_badge(1) }}{% endif %}<strong>{{ row.group.name }}</strong> <small class="muted">({{ row.players }} jogador{{ 'es' if row.players != 1 }})</small></span></td><td><strong>{{ row.points }}</strong></td>
+        <td>{{ row.played }}</td><td>{{ row.won }}</td><td>{{ row.drawn }}</td><td>{{ row.lost }}</td>
+        <td class="hide-sm">{{ row.goals_for }}</td><td class="hide-sm">{{ row.goals_against }}</td><td>{{ row.goal_diff }}</td>
+        <td class="hide-sm cards-cell">{% if row.yellow %}<span class="card-chip card-y" title="{{ row.yellow }} amarelo(s)">{{ row.yellow }}</span>{% endif %}{% if row.red %}<span class="card-chip card-r" title="{{ row.red }} vermelho(s)">{{ row.red }}</span>{% endif %}{% if not row.yellow and not row.red %}<span class="muted">-</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if done and view.group_ranking %}<p class="legend group-champion-note">{{ trophy_badge(1) }}<span><strong>{{ view.group_ranking[0].group.name }}</strong>: grupo campeão da fase de grupos.</span></p>{% endif %}
+</div>
+{%- endmacro %}
+
 {# As tabelas de uma fase de grupos/pontos corridos na aba Tabela. Em
    campeonato em andamento (live = app/live.py tournament_live()) o bloco tem
    data-live-stage e a página o recarrega (static/js/live-table.js): o
    "Ao vivo" (link para o Ao vivo do campeonato) aparece no grupo com jogo
    rolando. #}
 {% macro stage_groups(view, names, t, live=none, confirm_hours=24) -%}
+{% if view.group_ranking %}{{ group_ranking(view) }}{% endif %}
 {% for g in view.groups %}
   {% set live_link = live and g.group.id in live.groups %}
   <div class="group">{% if view.stage.kind == 'groups' %}<h3>{{ g.group.name }}{% if live_link %}<a class="standings-live" href="{{ url_for('live.index', campeonato=t.id) }}" title="Ver os jogos ao vivo deste campeonato">Ao vivo</a>{% endif %}</h3>
@@ -148,7 +175,7 @@
       {% if item.label %}<div class="tie-label">{{ item.label }}</div>{% endif %}
       {% for s in slots %}
       <div class="tie-slot{% if tie.winner_entry_id and tie.winner_entry_id == s.entry %} winner{% endif %}">
-        <span>{% if s.entry %}{{ side_name(names, only, 'home' if s.entry == only.home_entry_id else 'away') if only else names[s.entry] }}{% set place = (view.tie_trophies or {}).get(tie.id, {}).get(s.entry) %}{% if place %}{{ trophy_badge(place) }}{% endif %}{% elif item.passes %}<span class="entry bye-entry"><img class="crest" src="{{ url_for('static', filename='images/sem-adversario.svg') }}" alt=""><span class="entry-name"><span>Sem Adversário</span></span></span>{% elif s.slot in item.empty_slots %}<em class="muted">vaga vazia</em>{% elif item.waits_for and s.slot == 'b' %}<em class="muted">aguarda o {{ item.waits_for }}</em>{% else %}<em class="muted">a definir</em>{% endif %}</span>
+        <span>{% if s.entry %}{{ side_name(names, only, 'home' if s.entry == only.home_entry_id else 'away') if only else entry_name(names, s.entry) }}{% set place = (view.tie_trophies or {}).get(tie.id, {}).get(s.entry) %}{% if place %}{{ trophy_badge(place) }}{% endif %}{% elif item.passes %}<span class="entry bye-entry"><img class="crest" src="{{ url_for('static', filename='images/sem-adversario.svg') }}" alt=""><span class="entry-name"><span>Sem Adversário</span></span></span>{% elif s.slot in item.empty_slots %}<em class="muted">vaga vazia</em>{% elif item.waits_for and s.slot == 'b' %}<em class="muted">aguarda o {{ item.waits_for }}</em>{% else %}<em class="muted">a definir</em>{% endif %}</span>
         {% if s.goals %}<span class="tie-score score-val score-{{ s.status }}" title="{{ score_tips[s.status] }}">{% if tie.legs == 2 %}<small aria-hidden="true">Agr.</small><span class="visually-hidden">Agregado:</span> {% endif %}<strong>{{ s.goals|sum }}</strong>{% if s.pens is not none %} <small>({{ s.pens }} pên.)</small>{% endif %}</span>{% endif %}
       </div>
       {% endfor %}
