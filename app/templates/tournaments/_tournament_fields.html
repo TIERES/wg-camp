@@ -202,29 +202,25 @@
   {% endcall %}
 {% endmacro %}
 
-{# --- Participantes: as vagas (vagas), quem pode se inscrever (amigos) e os times (times); ao criar, os convites
-   ficam entre os dois últimos --- #}
-{% macro vagas() %}
-  <div class="form-row">
-    <label class="slots-field"><span>Vagas <span class="req">*</span> {{ info_button('ajuda-vagas', 'Sobre as vagas') }}</span><input type="number" name="max_players"{{ fa() }} min="{{ min_players }}" max="{{ max_players }}" required value="{{ form.get('max_players', 8) }}"></label>
-  </div>
-  {% call info_dialog('ajuda-vagas', 'Vagas') %}
-    <p>Quantos jogadores podem se inscrever (de {{ min_players }} a {{ max_players }}). Com a Fase em duplas na 1ª fase (aba Formato), as vagas contam as equipes (cada uma com 2 jogadores).</p>
-    <p>As vagas valem para o resto do campeonato: nos times da lista, é preciso escolher pelo menos um time por vaga; nos grupos dinâmicos, cada grupo aceita até Vagas ÷ Grupos jogadores; e os classificados para o mata-mata (Pontos corridos + mata-mata) precisam ser menos que as vagas.</p>
-  {% endcall %}
-{% endmacro %}
-
+{# --- Participantes: as vagas e quem pode se inscrever, na mesma linha (vagas), e os times (times); ao criar,
+   os convites ficam entre os dois --- #}
 {# Quem pode se inscrever (store.ACCESS_MODES): Público, Somente amigos ou Somente convidados. A caixa
-   "friends_only" de antes ainda vale no formulário enviado (tournaments._form_access). #}
-{% macro amigos() %}
+   "friends_only" de antes ainda vale no formulário enviado (tournaments._form_access). A linha não quebra, nem no
+   celular: as vagas são um campo curto e a combobox fica com o resto (.slots-row no site.css). #}
+{% macro vagas() %}
   {% set access = form.get('access') or ('friends' if form.get('friends_only') else 'public') %}
-  <div class="form-row">
-    <label class="wide"><span>Quem pode se inscrever {{ info_button('ajuda-amigos', 'Sobre quem pode se inscrever') }}</span>
+  <div class="form-row slots-row">
+    <label class="slots-field"><span>Vagas <span class="req">*</span> {{ info_button('ajuda-vagas', 'Sobre as vagas') }}</span><input type="number" name="max_players"{{ fa() }} min="{{ min_players }}" max="{{ max_players }}" required value="{{ form.get('max_players', 8) }}"></label>
+    <label class="access-field"><span>Quem pode se inscrever {{ info_button('ajuda-amigos', 'Sobre quem pode se inscrever') }}</span>
       <select name="access"{{ fa() }} id="access">
         {% for key, label in access_modes.items() %}<option value="{{ key }}" {% if access == key %}selected{% endif %}>{{ label }}{% if key == 'public' %} (padrão){% endif %}</option>{% endfor %}
       </select>
     </label>
   </div>
+  {% call info_dialog('ajuda-vagas', 'Vagas') %}
+    <p>Quantos jogadores podem se inscrever (de {{ min_players }} a {{ max_players }}). Com a Fase em duplas na 1ª fase (aba Formato), as vagas contam as equipes (cada uma com 2 jogadores).</p>
+    <p>As vagas valem para o resto do campeonato: nos times da lista, é preciso escolher pelo menos um time por vaga; nos grupos dinâmicos, cada grupo aceita até Vagas ÷ Grupos jogadores; e os classificados para o mata-mata (Pontos corridos + mata-mata) precisam ser menos que as vagas.</p>
+  {% endcall %}
   {# (O ajudante não tem a seção de convites no Gerenciar: para ele, só o aviso.) #}
   <p class="muted" id="access-hint"{% if access != 'invited' %} hidden{% endif %}>{% if not editing %}Escolha os participantes em Convites, logo abaixo: só{% elif full %}Escolha os participantes em <a href="#convidar">Convidar jogadores</a>, logo abaixo: só{% else %}Só{% endif %} os convidados se inscrevem.</p>
   {% call info_dialog('ajuda-amigos', 'Quem pode se inscrever') %}

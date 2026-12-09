@@ -372,12 +372,11 @@
   <section class="t-step" data-step="participantes" id="etapa-participantes" role="tabpanel" hidden>
     {% if editing %}
       {{ fields.vagas() }}
-      {{ fields.amigos() }}
       {{ fields.times() }}
       {{ save_edit }}
     {% elif t.status not in ('finished', 'cancelled') %}
       <div class="form-row">
-        <label class="wide"><span>Quem pode ver o campeonato {{ info_button('ajuda-amigos-andamento', 'Sobre quem pode ver o campeonato') }}</span>
+        <label class="access-field"><span>Quem pode ver o campeonato {{ info_button('ajuda-amigos-andamento', 'Sobre quem pode ver o campeonato') }}</span>
           <select name="access" form="basic-tournament">
             {% for key, label in access_modes.items() %}<option value="{{ key }}" {% if basic_access == key %}selected{% endif %}>{{ label }}{% if key == 'public' %} (padrão){% endif %}</option>{% endfor %}
           </select>
