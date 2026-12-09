@@ -14,11 +14,11 @@
   <section class="emulator-download" aria-labelledby="emulator-title">
     <div>
       {# A versão, o link e o plugin vêm do pacote publicado no atualizador (public.published_package).
-         A descrição: o texto do parâmetro NOVIDADES do job "release" para esta versão
-         (public.package_news) ou, sem ele, a descrição padrão abaixo. #}
+         A descrição: "Baixe ... completo, novidades: " + o texto do parâmetro NOVIDADES do job
+         "release" (public.package_news; fica o último gravado) ou, sem nenhum, a padrão abaixo. #}
       <h2 id="emulator-title">Emulador RetroArch FFW TIERES {{ pacote.versao }}</h2>
       {% if pacote.novidades %}
-      {% for linha in pacote.novidades %}<p>{{ linha }}</p>{% endfor %}
+      <p>Baixe o RetroArch FFW TIERES {{ pacote.versao }} completo, novidades: {{ pacote.novidades[0] }}</p>{% for linha in pacote.novidades[1:] %}<p>{{ linha }}</p>{% endfor %}
       {% else %}
       <p>Baixe o RetroArch FFW TIERES {{ pacote.versao }} completo, já configurado com o plugin Kaillera netplay {{ pacote.plugin }} (Memory Card Online, MultiTap, chamada de voz no Discord, placar ao vivo no WE Camp com cartões, estatísticas e pênaltis cobrança a cobrança, e contusões do Master League; cruz vermelha quando uma lesão tira o jogador de campo; Reconectar com até 3 pontos salvos por partida, escolhidos numa lista com a imagem e o minuto do jogo, retomada automática depois que os dois jogadores carregam e a opção de seguir pela timeline) para jogos online e acompanhamento de partidas ao vivo! Já vem com o gráfico PC Antigo (VGA onboard); se você tem placa de vídeo dedicada, instale o PC Moderno do Pack de Gráficos abaixo. Ideal para quem ainda não tem o RetroArch. Depois de instalado, ele se atualiza sozinho: quando sai uma versão nova, o Kaillera avisa ao abrir, baixa só o que mudou e reinicia o RetroArch.</p>
       {% endif %}

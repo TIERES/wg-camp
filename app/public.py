@@ -95,26 +95,27 @@ def published_package():
         "plugin": plugin,
         "zip": f"{nome}.zip",
         "light": f"{nome}.light.zip",
-        "novidades": package_news(versao),
+        "novidades": package_news(),
     }
 
 
-# Descrição do card "Emulador RetroArch FFW TIERES" (parâmetro NOVIDADES do job "release"
+# Novidades do card "Emulador RetroArch FFW TIERES" (parâmetro NOVIDADES do job "release"
 # da Jenkins): o servidor grava {"versao": "0.20", "texto": "..."} em site_settings
 # (programa root wecamp-novidades, chamado pelo porteiro wecamp-deploy-gate, só para a
-# versão que o atualizador serve). O texto SUBSTITUI a descrição padrão do card (pedido
-# do Walter, 2026-12-09); uma linha = um parágrafo, texto puro (o Jinja escapa). Vale só
-# enquanto essa for a versão publicada: o release seguinte sem NOVIDADES volta à padrão.
+# versão que o atualizador serve). O card mostra "Baixe o RetroArch FFW TIERES <versão
+# publicada> completo, novidades: " + o texto no lugar da descrição padrão (pedido do
+# Walter, 2026-12-09); uma linha = um parágrafo, texto puro (o Jinja escapa). Um release
+# sem NOVIDADES mantém as últimas gravadas; sem nenhuma gravada, vale a descrição padrão.
 SETTING_PACKAGE_NEWS = "novidades_pacote"
 PACKAGE_NEWS_MAX_LINES = 20
 
 
-def package_news(versao):
+def package_news():
     try:
         dados = json.loads(get_setting(SETTING_PACKAGE_NEWS, "") or "{}")
     except ValueError:
         return []
-    if not isinstance(dados, dict) or dados.get("versao") != versao or not isinstance(dados.get("texto"), str):
+    if not isinstance(dados, dict) or not isinstance(dados.get("texto"), str):
         return []
     linhas = (" ".join(linha.split()) for linha in dados["texto"].splitlines())
     return [linha for linha in linhas if linha][:PACKAGE_NEWS_MAX_LINES]
