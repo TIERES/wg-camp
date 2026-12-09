@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import tempfile
 import unittest
@@ -120,6 +121,40 @@ class UpdatesTest(unittest.TestCase):
         self.assertIn("Já tem o RetroArch FFW TIERES (0.1 a 0.19)?".encode("utf-8"), page)
         self.assertEqual(self._full_zip_links(page), [b"RetroArch-1.16.0.FFW.TIERES.0.20.zip",
                                                       b"RetroArch-1.16.0.FFW.TIERES.0.20.light.zip"])
+
+    def _set_package_news(self, valor):
+        from app.db import set_setting
+        with self.app.app_context():
+            set_setting("novidades_pacote", valor)
+
+    def test_package_news_show_only_for_the_published_version(self):
+        self._write_pacote_manifest("RetroArch-1.16.0.FFW.TIERES.0.20", "v.TIERES.0.42")
+        self._set_package_news(json.dumps({"versao": "0.20", "texto": "Primeira  linha <b>x</b>\n\n  Segunda linha\n"}))
+        page = self.app.test_client().get("/").data.decode("utf-8")
+        self.assertIn("<p><strong>Novidades da 0.20:</strong> Primeira linha &lt;b&gt;x&lt;/b&gt;</p><p>Segunda linha</p>", page)
+        self.assertNotIn("<b>x</b>", page)
+        # the light card (hidden by default) gets them too
+        admin = self._admin_client()
+        admin.post("/admin/pagina-inicial/atualizacao-manual", data={"csrf_token": "test-csrf-token", "mostrar": "1"})
+        page = self.app.test_client().get("/").data.decode("utf-8")
+        self.assertEqual(page.count("<strong>Novidades da 0.20:</strong>"), 2)
+
+        # the next release without news: the card keeps only the version and the link
+        self._write_pacote_manifest("RetroArch-1.16.0.FFW.TIERES.0.21", "v.TIERES.0.43")
+        page = self.app.test_client().get("/").data.decode("utf-8")
+        self.assertIn("Emulador RetroArch FFW TIERES 0.21", page)
+        self.assertNotIn("Novidades da", page)
+        self.assertNotIn("Primeira linha", page)
+
+    def test_package_news_ignore_a_setting_out_of_format(self):
+        self._write_pacote_manifest("RetroArch-1.16.0.FFW.TIERES.0.20", "v.TIERES.0.42")
+        for valor in ("nao e json", json.dumps(["0.20", "texto"]), json.dumps({"versao": "0.20", "texto": 5}),
+                      json.dumps({"versao": "0.20", "texto": " \n \n"})):
+            with self.subTest(valor=valor):
+                self._set_package_news(valor)
+                response = self.app.test_client().get("/")
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn(b"Novidades da", response.data)
 
     def test_retroarch_cards_ignore_a_manifest_out_of_format(self):
         for pacote, versao in (("../../etc/passwd", "v.TIERES.0.42"),

@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -87,13 +88,36 @@ def published_package():
     if not (_PACOTE_NOME.fullmatch(nome) and _PLUGIN_VERSAO.fullmatch(plugin)):
         nome, plugin = PACOTE_PADRAO
     maior, menor = (int(n) for n in _PACOTE_NOME.fullmatch(nome).groups())
+    versao = f"{maior}.{menor}"
     return {
-        "versao": f"{maior}.{menor}",
+        "versao": versao,
         "anterior": f"{maior}.{menor - 1}" if menor > 1 else None,
         "plugin": plugin,
         "zip": f"{nome}.zip",
         "light": f"{nome}.light.zip",
+        "novidades": package_news(versao),
     }
+
+
+# Novidades da versão (parâmetro NOVIDADES do job "release" da Jenkins): o servidor
+# grava {"versao": "0.20", "texto": "..."} em site_settings (programa root
+# wecamp-novidades, chamado pelo porteiro wecamp-deploy-gate, só para a versão que o
+# atualizador serve). Uma linha do texto = um parágrafo, texto puro (o Jinja escapa).
+# Só aparecem enquanto essa for a versão publicada: o release seguinte sem novidades
+# deixa o card só com a versão e o link.
+SETTING_PACKAGE_NEWS = "novidades_pacote"
+PACKAGE_NEWS_MAX_LINES = 20
+
+
+def package_news(versao):
+    try:
+        dados = json.loads(get_setting(SETTING_PACKAGE_NEWS, "") or "{}")
+    except ValueError:
+        return []
+    if not isinstance(dados, dict) or dados.get("versao") != versao or not isinstance(dados.get("texto"), str):
+        return []
+    linhas = (" ".join(linha.split()) for linha in dados["texto"].splitlines())
+    return [linha for linha in linhas if linha][:PACKAGE_NEWS_MAX_LINES]
 
 
 @bp.get("/")
