@@ -227,7 +227,7 @@
 {# As etapas do cadastro, como abas (static/js/steps.js). Antes do início, os campos de cada aba entram no
    <form id="edit-tournament"> pelo atributo form (_tournament_fields.html) e cada aba tem o seu "Salvar
    alterações" (o formulário vai inteiro, com o campo "etapa" para voltar à mesma aba). Depois do início, só o
-   nome, as datas, o regulamento e o "Somente para amigos" (form id="basic-tournament"). #}
+   nome, as datas, o regulamento e quem pode ver o campeonato (form id="basic-tournament"). #}
 {% if needs_confirmation and t.status not in ('finished', 'cancelled') %}<p class="notice helper-note">Este campeonato tem ajudantes: o que você salvar fica guardado até outro responsável confirmar.{% if change and change.row.values_json %} As abas já estão com os dados da alteração que espera confirmação.{% endif %}</p>{% endif %}
 <div class="t-steps t-manage t-form" data-steps="tabs" id="dados">
   {% if editing %}
@@ -255,7 +255,7 @@
         <label>Fim provável<input type="date" name="ends_on" form="basic-tournament" value="{{ basic.ends_on or '' }}"></label>
       </div>
       <label>Regulamento / observações<textarea name="rules" form="basic-tournament" rows="5" maxlength="5000">{{ basic.rules }}</textarea></label>
-      <p class="muted">Com o campeonato em andamento, só o nome, as datas, o regulamento e o "Somente para amigos" mudam.</p>
+      <p class="muted">Com o campeonato em andamento, só o nome, as datas, o regulamento e quem pode ver o campeonato mudam.</p>
       {{ save_basic }}
     {% else %}
       <dl class="t-readonly"><dt>Nome</dt><dd>{{ t.name }}</dd>
@@ -368,22 +368,33 @@
     {% endif %}
   </section>
 
-  {# --- Participantes: vagas, Somente para amigos, times, inscritos, grupos e convites --- #}
+  {# --- Participantes: vagas, quem pode se inscrever, times, inscritos, grupos e convites --- #}
   <section class="t-step" data-step="participantes" id="etapa-participantes" role="tabpanel" hidden>
     {% if editing %}
       {{ fields.vagas() }}
-      {{ fields.amigos() }}
       {{ fields.times() }}
       {{ save_edit }}
     {% elif t.status not in ('finished', 'cancelled') %}
-      <label class="check"><input type="checkbox" name="friends_only" form="basic-tournament" {% if basic.friends_only %}checked{% endif %}> <span><strong>Somente para amigos</strong> {{ info_button('ajuda-amigos-andamento', 'Sobre o Somente para amigos') }}</span></label>
-      {% call info_dialog('ajuda-amigos-andamento', 'Somente para amigos') %}
-        <p>Campeonato privado: fora das listas para quem não é amigo de quem criou, e só os amigos se inscrevem (quem já está inscrito continua). Quem recebe o link vê os dados do campeonato, sem poder se inscrever.</p>
+      <div class="form-row">
+        <label class="access-field"><span>Quem pode ver o campeonato {{ info_button('ajuda-amigos-andamento', 'Sobre quem pode ver o campeonato') }}</span>
+          <select name="access" form="basic-tournament">
+            {% for key, label in access_modes.items() %}<option value="{{ key }}" {% if basic_access == key %}selected{% endif %}>{{ label }}{% if key == 'public' %} (padrão){% endif %}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      {% call info_dialog('ajuda-amigos-andamento', 'Quem pode ver o campeonato') %}
+        <p>Quem está inscrito continua no campeonato em qualquer opção.</p>
+        <ul>
+          <li><strong>Público:</strong> todos veem o campeonato nas listas.</li>
+          <li><strong>Somente amigos:</strong> campeonato privado, fora das listas para quem não é amigo de quem criou.</li>
+          <li><strong>Somente convidados:</strong> campeonato privado, fora das listas para quem não foi convidado.</li>
+        </ul>
+        <p>Nos dois privados, quem recebe o link vê os dados do campeonato.</p>
       {% endcall %}
       <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
       {{ save_basic }}
     {% else %}
-      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Somente para amigos</dt><dd>{{ 'Sim' if t.friends_only else 'Não' }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
+      <dl class="t-readonly"><dt>Vagas</dt><dd>{{ t.max_players }}{% if doubles %} equipes{% endif %}</dd><dt>Quem pode se inscrever</dt><dd>{{ access_modes[access] }}</dd><dt>Times</dt><dd>{{ team_modes[t.team_mode] }}</dd></dl>
     {% endif %}
 
     {% if full %}
@@ -525,7 +536,8 @@
         {{ invite_picker(candidates, invited, invite_labels, submit_label='Enviar convites') }}
       </form>
       {% call info_dialog('ajuda-convidar', 'Convites') %}
-        <p>Seus amigos e quem já jogou campeonatos criados por você. Os convidados recebem um e-mail e o convite em "Meus campeonatos"; a inscrição continua sendo feita por eles.</p>
+        <p>{% if t.friends_only %}Seus amigos{% else %}Seus amigos e quem já jogou campeonatos criados por você{% endif %}. Os convidados recebem um e-mail e o convite em "Meus campeonatos"; a inscrição continua sendo feita por eles.</p>
+        {% if access == 'invited' %}<p>Campeonato <strong>Somente convidados</strong>: só os convidados veem o campeonato nas listas e se inscrevem.</p>{% endif %}
       {% endcall %}
     </section>
     {% endif %}
@@ -599,10 +611,14 @@
   function cents(text) { return parseInt((text || '').replace(/\D/g, '') || '0', 10); }
   form.addEventListener('submit', function (e) {
     var kept = entries, lines = [];
-    if (form.elements.friends_only.checked && !before.friends) {
-      var out = kept.filter(function (x) { return !x.friend; });
-      if (out.length) lines.push('- ' + out.length + ' inscrito(s) que não são seus amigos saem do campeonato.');
-      kept = kept.filter(function (x) { return x.friend; });
+    var access = form.elements.access.value;
+    if (access !== 'public' && !before.friends) {
+      // Somente convidados: o amigo inscrito continua, e quem foi convidado também.
+      var stays = function (x) { return x.friend || (access === 'invited' && x.invited); };
+      var out = kept.filter(function (x) { return !stays(x); });
+      if (out.length) lines.push('- ' + out.length + ' inscrito(s) que não são seus amigos'
+          + (access === 'invited' ? ' (nem convidados)' : '') + ' saem do campeonato.');
+      kept = kept.filter(stays);
     }
     if (cents(form.elements.entry_fee.value) !== before.fee && kept.length) {
       lines.push('- O valor da inscrição mudou: os ' + kept.length + ' inscrito(s) saem e podem se inscrever de novo.');

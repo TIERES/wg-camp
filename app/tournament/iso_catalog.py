@@ -30,7 +30,7 @@ from .. import images
 from ..db import now
 from ..storage import delete_stored_file, human_size, store_upload
 from . import editors, games, iso
-from .store import TournamentError, are_friends
+from .store import TournamentError, private_member
 
 ARCHIVE_FOLDER = "isos"
 AUTO_APPROVE_HOURS = 24
@@ -563,13 +563,9 @@ def _drop_local(previous):
 
 
 def _visible(db, me, tournament):
-    """Torneio "Somente para amigos": só quem pode vê-lo vê a ISO dele."""
-    if not tournament["friends_only"] or tournament["organizer_id"] == me:
-        return True
-    if are_friends(db, me, tournament["organizer_id"]):
-        return True
-    return db.execute("SELECT 1 FROM tournament_entries WHERE tournament_id = ? AND ? IN (player_id, partner_id)",
-                      (tournament["id"], me)).fetchone() is not None
+    """Torneio privado ("Somente para amigos" ou "Somente convidados"): só quem pode vê-lo
+    (quem criou, os inscritos e os amigos ou os convidados - store.private_member) vê a ISO dele."""
+    return not tournament["friends_only"] or private_member(db, tournament, me)
 
 
 def options(db, me):
@@ -587,7 +583,7 @@ def options(db, me):
     } for row in all_rows(db) if row["is_active"] and (row["stored_name"] or row["file_id"])
         and not games.is_iso_only(row["game_code"])]
     rows = db.execute(
-        "SELECT i.*, t.id, t.name, t.image, t.friends_only, t.organizer_id, t.game_title_id, g.name AS game_name, "
+        "SELECT i.*, t.id, t.name, t.image, t.friends_only, t.invite_only, t.organizer_id, t.game_title_id, g.name AS game_name, "
         "g.code AS game_code FROM tournament_isos i JOIN tournaments t ON t.id = i.tournament_id "
         "JOIN game_titles g ON g.id = t.game_title_id WHERE t.status != 'cancelled' ORDER BY t.id DESC").fetchall()
     rows = [row for row in rows if _visible(db, me, row)]

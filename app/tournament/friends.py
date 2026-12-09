@@ -5,7 +5,8 @@ ou recusa; recusado ou desfeito, a linha é apagada e dá para pedir de novo.
 
 Convite: o organizador chama jogadores para um torneio com inscrições abertas.
 Só pode convidar os amigos dele e quem já jogou algum torneio criado por ele
-(torneio "Somente para amigos": só os amigos).
+(torneio "Somente para amigos" ou "Somente convidados": só os amigos).
+No "Somente convidados", só os convidados se inscrevem (store.ACCESS_MODES).
 O convite não inscreve ninguém - o convidado entra pela página do torneio,
 como qualquer jogador, ou recusa o convite.
 """

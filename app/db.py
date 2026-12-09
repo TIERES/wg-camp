@@ -199,6 +199,10 @@ CREATE TABLE IF NOT EXISTS tournaments (
     -- Somente para amigos (privado): só o organizador, os amigos dele e os inscritos o veem nas listas e entram
     -- nele; só amigos se inscrevem. Com o link, os outros veem o aviso e a Visão geral (tournaments.show).
     friends_only INTEGER NOT NULL DEFAULT 0,
+    -- Somente convidados (sempre junto com friends_only = 1): só quem o organizador convidou
+    -- (tournament_invites, da lista de amigos dele) se inscreve e vê o campeonato nas listas
+    -- (store.ACCESS_MODES).
+    invite_only INTEGER NOT NULL DEFAULT 0,
     -- Premiação para artilheiro e assistência: o W$ dos jogos (vitória/empate/derrota)
     -- não vai para os jogadores; vira o bônus do campeonato (tournament_matches.bonus_cents),
     -- pago no fim ao artilheiro e ao líder de assistências (store.pay_scorer_prize).
@@ -821,6 +825,8 @@ def ensure_tournament_columns(database):
             database.execute(f"ALTER TABLE tournaments ADD COLUMN {column} TEXT")
     if "friends_only" not in columns:
         database.execute("ALTER TABLE tournaments ADD COLUMN friends_only INTEGER NOT NULL DEFAULT 0")
+    if "invite_only" not in columns:
+        database.execute("ALTER TABLE tournaments ADD COLUMN invite_only INTEGER NOT NULL DEFAULT 0")
     if "scorer_prize" not in columns:
         database.execute("ALTER TABLE tournaments ADD COLUMN scorer_prize INTEGER NOT NULL DEFAULT 0")
     if "doubles" not in columns:

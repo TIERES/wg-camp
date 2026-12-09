@@ -15,7 +15,7 @@
       </div>
     </div>
     <div class="t-body">
-      <span class="t-badges"><span class="badge status-{{ t.status }}">{{ status_labels[t.status] }}</span>{% if t.friends_only %}<span class="badge friends-only" title="Campeonato privado: só os amigos de quem criou se inscrevem">Somente amigos</span>{% endif %}{% if t.doubles %}<span class="badge doubles" title="Campeonato de duplas: cada time tem 2 jogadores e as partidas são 2 x 2">Duplas</span>{% endif %}{% if t.id in pending_changes %}<span class="badge iso-revision" title="Alteração nos dados, na imagem ou na ISO esperando a confirmação de outro responsável">{{ 'Confirme a alteração' if pending_changes[t.id] == 'confirm' else 'Alteração em análise' }}</span>{% endif %}</span>
+      <span class="t-badges"><span class="badge status-{{ t.status }}">{{ status_labels[t.status] }}</span>{% if t.invite_only %}<span class="badge friends-only" title="Campeonato privado: só os convidados de quem criou se inscrevem">Somente convidados</span>{% elif t.friends_only %}<span class="badge friends-only" title="Campeonato privado: só os amigos de quem criou se inscrevem">Somente amigos</span>{% endif %}{% if t.doubles %}<span class="badge doubles" title="Campeonato de duplas: cada time tem 2 jogadores e as partidas são 2 x 2">Duplas</span>{% endif %}{% if t.id in pending_changes %}<span class="badge iso-revision" title="Alteração nos dados, na imagem ou na ISO esperando a confirmação de outro responsável">{{ 'Confirme a alteração' if pending_changes[t.id] == 'confirm' else 'Alteração em análise' }}</span>{% endif %}</span>
       <strong class="t-name">{{ t.name }}</strong>
       <span class="muted">{{ t.game_name }} · {{ format_labels[t.format] }}</span>
       <span class="t-meta">

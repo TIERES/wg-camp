@@ -1258,8 +1258,22 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 .pick-cards { align-items:start } .pick-cards > p { grid-column:1 / -1; margin:0 }
 .pick-item { display:grid; gap:.5rem; min-width:0 } .pick-item .live-card { margin:0 }
 .pick-use { display:flex; flex-wrap:wrap; gap:.4rem .75rem; align-items:center; justify-content:space-between; max-width:none; margin:0; font-size:.9rem }
-/* Vagas (aba Participantes do cadastro - _tournament_fields.html vagas()): um campo curto, não a linha toda. */
-.form-row > .slots-field { flex:0 1 12rem }
+/* Vagas e Quem pode se inscrever (aba Participantes do cadastro - _tournament_fields.html vagas()): na mesma
+   linha, também no celular. As vagas são um campo curto; a combobox, um pouco maior, fica com o resto no celular. */
+.form-row > .slots-field { flex:0 1 8rem }
+.form-row > .access-field { flex:0 1 17rem }
+.form-row.slots-row { flex-wrap:nowrap; gap:.75rem }
+@media (max-width:600px) {
+  .form-row.slots-row { gap:.5rem }
+  .form-row.slots-row > .slots-field { flex:0 0 4.75rem }
+  .form-row.slots-row > .slots-field input { padding-left:.45rem; padding-right:.2rem }
+  .form-row.slots-row > .access-field { flex:1 1 0 }
+}
+/* Celular estreito (320 px): o "Somente convidados" inteiro na combobox. */
+@media (max-width:380px) {
+  .form-row.slots-row > .slots-field { flex-basis:4rem }
+  .form-row.slots-row > .access-field select { font-size:.875rem; padding-left:.45rem; padding-right:.3rem }
+}
 /* Transmissões no YouTube (admin/broadcaster.html): campos com o título em cima e os
    botões na mesma altura dos campos, alinhados pela base deles. */
 .bc-row { display:flex; flex-wrap:wrap; gap:.75rem; align-items:flex-end; margin:.75rem 0 }

@@ -254,6 +254,100 @@ class FriendsAndInvitesTest(unittest.TestCase):
         self.assertIn("Copa Amigos", c2.get("/torneios/").data.decode())
         self.assertEqual(c2.get(f"/torneios/{slug}").status_code, 200)
 
+    def test_invite_only_tournament(self):
+        """Somente convidados: o organizador convida da lista de amigos, e só os convidados veem e se inscrevem."""
+        j0, j1, j2, j3 = self.players
+        c0, c1, c2, c3 = (self.client(p) for p in self.players)
+        for other, client in ((j1, c1), (j2, c2)):
+            c0.post("/torneios/amigos/adicionar", data={"csrf_token": CSRF, "nome": f"jog{self.players.index(other)}"})
+            client.post(f"/torneios/amigos/{j0}/aceitar", data={"csrf_token": CSRF})
+        # jog3 jogou um torneio do jog0, mas não é amigo: não pode ser convidado.
+        old = self.create(c0, "Copa Velha")
+        c3.post(f"/torneios/{old['slug']}/inscrever", data={"csrf_token": CSRF, "team_name": "Time 3"})
+        self.mails()
+        # A combobox no cadastro, com Público como padrão.
+        page = c0.get("/torneios/novo").data.decode()
+        self.assertIn('<select name="access" id="access">', page)
+        self.assertIn('<option value="public" selected>Público (padrão)</option>', page)
+        self.assertIn('<option value="invited" >Somente convidados</option>', page)
+        response = c0.post("/torneios/novo", data={
+            "csrf_token": CSRF, "name": "Copa Convidados", "starts_on": "2026-12-01", "rules": "Regras",
+            "game_title_id": self.game, "format": "knockout", "max_players": "4", "entry_fee": "0",
+            "ko_legs": "1", "final_legs": "1", "access": "invited", "invite_ids": [str(j1), str(j3)]})
+        self.assertEqual(response.status_code, 302)
+        t = self.query("SELECT * FROM tournaments WHERE name = 'Copa Convidados'")[0]
+        self.assertEqual((t["friends_only"], t["invite_only"]), (1, 1))
+        slug = t["slug"]
+        # Só o amigo convidado (jog3 não é amigo).
+        self.assertEqual([r[0] for r in self.query("SELECT player_id FROM tournament_invites WHERE tournament_id = ?",
+                                                  t["id"])], [j1])
+        self.assertEqual([m[0] for m in self.mails()], ["jog1@x.com"])
+        # O convidado vê nas listas e em Meus campeonatos, com o selo; o amigo não convidado (jog2) e os
+        # outros não veem, e pelo link têm o aviso, sem inscrição.
+        self.assertIn("Somente convidados", c1.get("/torneios/").data.decode())
+        self.assertIn('t-name">Copa Convidados', c1.get("/torneios/meus-campeonatos").data.decode())
+        for client in (c2, c3, self.app.test_client()):
+            self.assertNotIn("Copa Convidados", client.get("/torneios/").data.decode())
+        self.assertNotIn("Copa Convidados", c2.get("/torneios/meus-campeonatos?status=todos").data.decode())
+        page = c2.get(f"/torneios/{slug}").data.decode()
+        self.assertIn("Só os convidados de <strong>jog0</strong> podem se inscrever", page)
+        self.assertIn("peça um convite a jog0", page)
+        c2.post(f"/torneios/{slug}/inscrever", data={"csrf_token": CSRF, "team_name": "Time 2"})
+        self.assertFalse(self.query("SELECT 1 FROM tournament_entries WHERE tournament_id = ?", t["id"]))
+        # O convidado se inscreve (o convite recusado também vale: ele pode mudar de ideia).
+        c1.post(f"/torneios/{slug}/convite/recusar", data={"csrf_token": CSRF})
+        self.assertEqual(c1.get(f"/torneios/{slug}").status_code, 200)
+        c1.post(f"/torneios/{slug}/inscrever", data={"csrf_token": CSRF, "team_name": "Time 1"})
+        self.assertEqual(len(self.query("SELECT 1 FROM tournament_entries WHERE tournament_id = ?", t["id"])), 1)
+        # Gerenciar: a combobox com Somente convidados; o convite só lista os amigos.
+        manage = c0.get(f"/torneios/{slug}/gerenciar").data.decode()
+        self.assertIn('<option value="invited" selected>Somente convidados</option>', manage)
+        self.assertIn('name="invite_ids" value="%d"' % j2, manage)
+        self.assertNotIn('value="%d"' % j3, manage.split('id="convidar"')[1])
+        # Convidado em Gerenciar, jog2 passa a ver e se inscreve.
+        c0.post(f"/torneios/{slug}/convidar", data={"csrf_token": CSRF, "invite_ids": [str(j2), str(j3)]})
+        self.assertEqual([m[0] for m in self.mails()], ["jog2@x.com"])
+        self.assertIn("Copa Convidados", c2.get("/torneios/").data.decode())
+        c2.post(f"/torneios/{slug}/inscrever", data={"csrf_token": CSRF, "team_name": "Time 2"})
+        self.assertEqual(len(self.query("SELECT 1 FROM tournament_entries WHERE tournament_id = ?", t["id"])), 2)
+
+    def test_switch_to_invite_only_keeps_enrolled_friends(self):
+        """Público -> Somente convidados em Gerenciar: o amigo inscrito continua; quem não é amigo nem
+        convidado sai (com o aviso); o convidado que não é amigo (do convite do público) continua."""
+        j0, j1, j2, j3 = self.players
+        c0, c1 = self.client(j0), self.client(j1)
+        c0.post("/torneios/amigos/adicionar", data={"csrf_token": CSRF, "nome": "jog1"})
+        c1.post(f"/torneios/amigos/{j0}/aceitar", data={"csrf_token": CSRF})
+        old = self.create(c0, "Copa Velha")
+        self.client(j3).post(f"/torneios/{old['slug']}/inscrever", data={"csrf_token": CSRF, "team_name": "Time 3"})
+        t = self.create(c0, "Copa Aberta", [j3])
+        with self.app.app_context():
+            get_db().execute("UPDATE tournaments SET max_players = 4 WHERE id = ?", (t["id"],))
+            get_db().commit()
+        for player in (j1, j2, j3):
+            self.client(player).post(f"/torneios/{t['slug']}/inscrever",
+                                     data={"csrf_token": CSRF, "team_name": f"Time {player}"})
+        self.assertEqual(len(self.query("SELECT 1 FROM tournament_entries WHERE tournament_id = ?", t["id"])), 3)
+        self.mails()
+        c0.post(f"/torneios/{t['slug']}/editar", data={
+            "csrf_token": CSRF, "name": "Copa Aberta", "rules": "Regras", "starts_on": "2026-12-01",
+            "game_title_id": self.game, "format": "knockout", "max_players": "4", "entry_fee": "0",
+            "ko_legs": "1", "final_legs": "1", "access": "invited"})
+        row = self.query("SELECT friends_only, invite_only FROM tournaments WHERE id = ?", t["id"])[0]
+        self.assertEqual(tuple(row), (1, 1))
+        self.assertEqual(sorted(r[0] for r in self.query("SELECT player_id FROM tournament_entries WHERE tournament_id = ?",
+                                                        t["id"])), sorted([j1, j3]))
+        mail = self.mails()
+        self.assertEqual([m[0] for m in mail], ["jog2@x.com"])
+        self.assertIn("somente para convidados", mail[0][2])
+        # E de volta para Público.
+        c0.post(f"/torneios/{t['slug']}/editar", data={
+            "csrf_token": CSRF, "name": "Copa Aberta", "rules": "Regras", "starts_on": "2026-12-01",
+            "game_title_id": self.game, "format": "knockout", "max_players": "4", "entry_fee": "0",
+            "ko_legs": "1", "final_legs": "1", "access": "public"})
+        row = self.query("SELECT friends_only, invite_only FROM tournaments WHERE id = ?", t["id"])[0]
+        self.assertEqual(tuple(row), (0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()
