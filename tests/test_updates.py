@@ -1,4 +1,5 @@
 import hashlib
+import re
 import tempfile
 import unittest
 import zlib
@@ -76,37 +77,62 @@ class UpdatesTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(b"kailleraclient.dll (x64)", response.data)
 
+    def _write_pacote_manifest(self, pacote, versao):
+        pacote_dir = self.updates_dir.parent / "pacote"
+        pacote_dir.mkdir(parents=True, exist_ok=True)
+        (pacote_dir / "x64.txt").write_bytes(f"versao\t{versao}\npacote\t{pacote}\n".encode("utf-8"))
+
+    def _full_zip_links(self, page):
+        return re.findall(rb"https://archive\.org/download/one-two-iso/(RetroArch-1\.16\.[^\"]+?\.zip)", page)
+
     def test_public_page_links_full_retroarch_download_and_hides_the_light(self):
+        # no manifest published (development, tests): the last release
         response = self.app.test_client().get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Emulador RetroArch FFW TIERES 0.18".encode("utf-8"), response.data)
-        self.assertIn(b"https://archive.org/download/one-two-iso/RetroArch-1.16.0.FFW.TIERES.0.18.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.17.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.16.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.14.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.13.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.12.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.10.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.9.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.8.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.7.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.6.zip", response.data)
+        self.assertIn("Emulador RetroArch FFW TIERES 0.19".encode("utf-8"), response.data)
+        self.assertEqual(self._full_zip_links(response.data), [b"RetroArch-1.16.0.FFW.TIERES.0.19.zip"])
         self.assertIn("ele se atualiza sozinho".encode("utf-8"), response.data)
-        self.assertIn(b"plugin Kaillera netplay v.TIERES.0.40", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.5.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.4.zip", response.data)
+        self.assertIn(b"plugin Kaillera netplay v.TIERES.0.41", response.data)
+        self.assertIn("Reconectar com até 3 pontos salvos por partida".encode("utf-8"), response.data)
         # light card hidden (mostrar_atualizacao_manual): the DLL updates the package
         self.assertNotIn("Atualização light".encode("utf-8"), response.data)
         self.assertNotIn(b"Baixar atualiza", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.18.light.zip", response.data)
+        self.assertNotIn(b".light.zip", response.data)
         self.assertNotIn("Chamada de voz no Discord.".encode("utf-8"), response.data)
         # signing up is still one click away, in the header
         self.assertIn(b'href="/conta/cadastro"', response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.4.light.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.3.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.3.light.zip", response.data)
-        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.2.zip", response.data)
         self.assertNotIn(b"RetroArch-TIERES-light.zip", response.data)
+
+    def test_retroarch_cards_follow_the_published_package(self):
+        # the release swaps the updater's manifest only after the zips are on archive.org
+        self._write_pacote_manifest("RetroArch-1.16.0.FFW.TIERES.0.20", "v.TIERES.0.42")
+        page = self.app.test_client().get("/").data
+        self.assertIn("Emulador RetroArch FFW TIERES 0.20".encode("utf-8"), page)
+        self.assertIn("Baixe o RetroArch FFW TIERES 0.20 completo".encode("utf-8"), page)
+        self.assertIn(b"plugin Kaillera netplay v.TIERES.0.42", page)
+        self.assertEqual(self._full_zip_links(page), [b"RetroArch-1.16.0.FFW.TIERES.0.20.zip"])
+        self.assertNotIn(b"TIERES 0.19<", page)
+
+        admin = self._admin_client()
+        admin.post("/admin/pagina-inicial/atualizacao-manual", data={"csrf_token": "test-csrf-token", "mostrar": "1"})
+        page = self.app.test_client().get("/").data
+        self.assertIn("Atualização light: TIERES 0.20".encode("utf-8"), page)
+        self.assertIn("Já tem o RetroArch FFW TIERES (0.1 a 0.19)?".encode("utf-8"), page)
+        self.assertEqual(self._full_zip_links(page), [b"RetroArch-1.16.0.FFW.TIERES.0.20.zip",
+                                                      b"RetroArch-1.16.0.FFW.TIERES.0.20.light.zip"])
+
+    def test_retroarch_cards_ignore_a_manifest_out_of_format(self):
+        for pacote, versao in (("../../etc/passwd", "v.TIERES.0.42"),
+                               ("RetroArch-1.16.0.FFW.TIERES.0.20\" onclick=\"x", "v.TIERES.0.42"),
+                               ("RetroArch-1.16.0.FFW.TIERES.0.20", ""),
+                               ("RetroArch-1.16.0.FFW.TIERES.0.20", "<b>v.TIERES.0.42</b>")):
+            with self.subTest(pacote=pacote, versao=versao):
+                self._write_pacote_manifest(pacote, versao)
+                page = self.app.test_client().get("/").data
+                self.assertIn("Emulador RetroArch FFW TIERES 0.19".encode("utf-8"), page)
+                self.assertIn(b"plugin Kaillera netplay v.TIERES.0.41", page)
+                self.assertEqual(self._full_zip_links(page), [b"RetroArch-1.16.0.FFW.TIERES.0.19.zip"])
+                self.assertNotIn(b"0.42", page)
 
     def test_public_page_links_the_graphics_packs(self):
         response = self.app.test_client().get("/")
@@ -144,8 +170,10 @@ class UpdatesTest(unittest.TestCase):
         self.assertIn("<strong>visíveis</strong>", response.data.decode("utf-8"))
         self.assertIn("Ocultar os cards", response.data.decode("utf-8"))
         page = self.app.test_client().get("/").data
-        self.assertIn("Atualização light: TIERES 0.18".encode("utf-8"), page)
-        self.assertIn(b"https://archive.org/download/one-two-iso/RetroArch-1.16.0.FFW.TIERES.0.18.light.zip", page)
+        self.assertIn("Atualização light: TIERES 0.19".encode("utf-8"), page)
+        self.assertIn("Já tem o RetroArch FFW TIERES (0.1 a 0.18)?".encode("utf-8"), page)
+        self.assertIn(b"https://archive.org/download/one-two-iso/RetroArch-1.16.0.FFW.TIERES.0.19.light.zip", page)
+        self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.18.light.zip", page)
         self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.17.light.zip", page)
         self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.16.light.zip", page)
         self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.14.light.zip", page)
@@ -153,7 +181,9 @@ class UpdatesTest(unittest.TestCase):
         self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.12.light.zip", page)
         self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.10.light.zip", page)
         self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.9.light.zip", page)
-        self.assertIn("Novidade: <strong>Reconectar automaticamente no ponto salvo da partida</strong>".encode("utf-8"), page)
+        self.assertIn("<strong>Reconectar com 3 pontos salvos (0.19).</strong>".encode("utf-8"), page)
+        self.assertIn(b'"Reconectar por timeline"', page)
+        self.assertIn("<strong>Reconectar automaticamente no ponto salvo da partida (0.18).</strong>".encode("utf-8"), page)
         self.assertIn("<strong>Desempate do mata-mata com aviso na tela (0.16).</strong>".encode("utf-8"), page)
         self.assertIn("vale o placar dos 90 minutos".encode("utf-8"), page)
         self.assertIn("<strong>Volta automática no desync (0.15).</strong>".encode("utf-8"), page)
@@ -170,9 +200,9 @@ class UpdatesTest(unittest.TestCase):
         self.assertIn(b"<strong>Placar ao vivo do J.League 2001 e do WE2000 U-23.</strong>", page)
         self.assertIn("<strong>A janela não abre mais como uma barrinha (0.11).</strong>".encode("utf-8"), page)
         self.assertIn("<strong>Cartões e estatísticas no placar ao vivo.</strong>".encode("utf-8"), page)
-        self.assertIn(b"<strong>Plugin v.TIERES.0.40.</strong>", page)
+        self.assertIn(b"<strong>Plugin v.TIERES.0.41.</strong>", page)
         self.assertIn(b"<strong>Placar ao vivo.</strong>", page)
-        self.assertIn(b'agora se chama "Conta WE Camp"', page)
+        self.assertIn('pelo botão "Conta WE Camp"'.encode("utf-8"), page)
         self.assertNotIn('pelo botão "M. Card Online"'.encode("utf-8"), page)
         self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.8.light.zip", page)
         self.assertNotIn(b"RetroArch-1.16.0.FFW.TIERES.0.7.light.zip", page)

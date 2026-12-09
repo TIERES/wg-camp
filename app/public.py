@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from flask import Blueprint, Response, abort, current_app, redirect, render_template, request, send_from_directory, url_for
@@ -60,6 +61,41 @@ def manual_update_cards_visible():
     return get_setting(SETTING_MANUAL_UPDATE_CARDS, "0") == "1"
 
 
+# Cards "Emulador RetroArch FFW TIERES" e "Atualização light": acompanham o pacote
+# publicado no atualizador (PACOTE_DIR/x64.txt, app/updates.py): a linha "pacote"
+# dá a versão e o nome dos zips no archive.org (<pacote>.zip e <pacote>.light.zip),
+# a linha "versao" o plugin que vai dentro deles. O release (job "release" da
+# Jenkins WE Camp) sobe os zips no archive.org e confere o link ANTES de trocar o
+# manifesto, então o card só muda quando o download novo já existe. Sem manifesto
+# (desenvolvimento, testes) ou com ele fora do formato, vale o último release.
+PACOTE_PADRAO = ("RetroArch-1.16.0.FFW.TIERES.0.19", "v.TIERES.0.41")
+_PACOTE_NOME = re.compile(r"RetroArch-1\.16\.0\.FFW\.TIERES\.(\d+)\.(\d+)")
+_PLUGIN_VERSAO = re.compile(r"v\.TIERES\.\d+\.\d+")
+
+
+def published_package():
+    linhas = {}
+    try:
+        texto = (Path(current_app.config["PACOTE_DIR"]) / "x64.txt").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        texto = ""
+    for linha in texto.splitlines():
+        campos = linha.split("\t")
+        if len(campos) >= 2 and campos[0] in ("pacote", "versao"):
+            linhas.setdefault(campos[0], campos[1].strip())
+    nome, plugin = linhas.get("pacote", ""), linhas.get("versao", "")
+    if not (_PACOTE_NOME.fullmatch(nome) and _PLUGIN_VERSAO.fullmatch(plugin)):
+        nome, plugin = PACOTE_PADRAO
+    maior, menor = (int(n) for n in _PACOTE_NOME.fullmatch(nome).groups())
+    return {
+        "versao": f"{maior}.{menor}",
+        "anterior": f"{maior}.{menor - 1}" if menor > 1 else None,
+        "plugin": plugin,
+        "zip": f"{nome}.zip",
+        "light": f"{nome}.light.zip",
+    }
+
+
 @bp.get("/")
 def index():
     # Campeonatos: os ativos do portal (/torneios), com os mesmos cards. O antigo
@@ -74,6 +110,7 @@ def index():
         kailleraclient_version=kailleraclient_version,
         kailleraclient_available=kailleraclient_available,
         mostrar_atualizacao_manual=manual_update_cards_visible(),
+        pacote=published_package(),
         **active_tournament_cards(),
     )
 
