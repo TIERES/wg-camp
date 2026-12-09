@@ -358,6 +358,9 @@ def _start_job(db, broadcast, match):
             # Partida que terminou antes de o agente confirmar: o quadro do fim já vem aqui
             # (a reprise não tem: vai até o fim do replay).
             "stop_frame": broadcast["stop_frame"], "replay": bool(broadcast["replay"]), "title": title,
+            # Os nicks na ordem da sala (P1, P2...: os números em cima dos jogadores no jogo),
+            # para o agente escrever no overlay do vídeo.
+            "players": json.loads(match["players_json"] or "[]"),
             # Já se sabe como acabou (a reprise, ou a partida que terminou antes): o vídeo do fim.
             "ending": _ending(match) if broadcast["replay"] or match["status"] != "live" else None,
             "description": description, "privacy": settings()["privacy"], "card_url": card_url,

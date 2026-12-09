@@ -82,6 +82,7 @@ class BroadcasterTest(unittest.TestCase):
         self.assertEqual((job["action"], job["session_id"], job["start_frame"], job["room"], job["game_file"]),
                          ("start", "sess1", 5000 - LEAD_FRAMES, ROOM, "Euro vs Copa America 2004.bin"))
         self.assertEqual(job["title"], "TIERES x ANDERSHOW | Euro WE Camp - Final: Ida | WE Camp")
+        self.assertEqual(job["players"], ["TIERES", "ANDERSHOW"])  # ordem da sala: o overlay do vídeo
         self.assertIn("RetroArch TIERES V.0.13 com Kaillera Netplay", job["description"])
         self.assertIn("https://we2002.example/ao-vivo?partida=%d" % self.rows("SELECT id FROM live_matches")[0]["id"],
                       job["description"])
