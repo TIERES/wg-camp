@@ -270,18 +270,22 @@ class TournamentHelpersTest(unittest.TestCase):
         self.mails()
         page = self.client(self.p1).post(f"/torneios/{t['slug']}/editar", data={
             "csrf_token": CSRF, "name": "Copa em Andamento", "starts_on": "2026-12-01", "ends_on": "2026-12-20",
-            "rules": "Regras novas\ncom duas linhas"}, follow_redirects=True).get_data(as_text=True)
+            "rules": "Regras novas\ncom duas linhas", "access": "invited"}, follow_redirects=True).get_data(as_text=True)
         self.assertIn("Alteração guardada", page)
         self.assertEqual(self.tournament(t["id"])["name"], "Copa Teste")
         (to, _, body), = self.mails()
         self.assertIn("jog0@x.com", to)
         self.assertIn("Nome: Copa Teste → Copa em Andamento", body)
+        self.assertIn("Quem pode se inscrever: Público → Somente convidados", body)
         self.assertIn("Regulamento:\n    Antes:\n      Regras\n    Depois:\n      Regras novas\n      com duas linhas", body)
         owner = self.client(self.owner)
-        self.assertIn('value="Copa em Andamento"', owner.get(f"/torneios/{t['slug']}/gerenciar").get_data(as_text=True))
+        manage = owner.get(f"/torneios/{t['slug']}/gerenciar").get_data(as_text=True)
+        self.assertIn('value="Copa em Andamento"', manage)
+        self.assertIn('<option value="invited" selected>Somente convidados</option>', manage)
         self.act(owner, t["slug"], "confirmar")
         row = self.tournament(t["id"])
         self.assertEqual((row["name"], row["rules"]), ("Copa em Andamento", "Regras novas\ncom duas linhas"))
+        self.assertEqual((row["friends_only"], row["invite_only"]), (1, 1))
 
     def test_helpers_chosen_when_creating(self):
         self.client(self.owner).post("/torneios/novo", data=self.form(helpers_sent="1", helper_ids=[str(self.p1)]))

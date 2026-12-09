@@ -32,7 +32,8 @@
         {{ invite_picker(candidates, selected=invite_selected) }}
       </fieldset>
       {% call info_dialog('ajuda-convites', 'Convites') %}
-        <p>Seus amigos e quem já jogou campeonatos criados por você. Os marcados recebem um e-mail com o convite e o aviso em "Meus campeonatos"; a inscrição continua sendo feita por eles.</p>
+        <p>Seus amigos e quem já jogou campeonatos criados por você (nos campeonatos Somente amigos e Somente convidados, só os amigos). Os marcados recebem um e-mail com o convite e o aviso em "Meus campeonatos"; a inscrição continua sendo feita por eles.</p>
+        <p>No <strong>Somente convidados</strong>, só eles se inscrevem.</p>
         <p>Dá para convidar mais depois, em Gerenciar.</p>
       {% endcall %}
       {{ fields.times() }}
@@ -62,22 +63,6 @@
       <button id="create-button" data-step-finish hidden>Criar campeonato</button>
     </div>
   </div>
-  <script>
-  (function () {
-    // Somente para amigos: a lista de convite mostra só os amigos (o servidor também só convida amigos).
-    var box = document.getElementById('friends-only');
-    var picker = document.querySelector('#convidar .invite-picker');
-    if (!box || !picker) return;
-    function sync() {
-      picker.classList.toggle('friends-only', box.checked);
-      if (box.checked) picker.querySelectorAll('.invite-option[data-friend="0"] input[name="invite_ids"]').forEach(function (b) {
-        if (b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); }
-      });
-    }
-    box.addEventListener('change', sync);
-    sync();
-  })();
-  </script>
 </form>
 {% if iso_options %}
 {% call iso_picker(iso_options, 'iso-picker') %}

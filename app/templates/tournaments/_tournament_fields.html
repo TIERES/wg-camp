@@ -202,7 +202,7 @@
   {% endcall %}
 {% endmacro %}
 
-{# --- Participantes: as vagas (vagas), Somente para amigos (amigos) e os times (times); ao criar, os convites
+{# --- Participantes: as vagas (vagas), quem pode se inscrever (amigos) e os times (times); ao criar, os convites
    ficam entre os dois últimos --- #}
 {% macro vagas() %}
   <div class="form-row">
@@ -214,13 +214,46 @@
   {% endcall %}
 {% endmacro %}
 
+{# Quem pode se inscrever (store.ACCESS_MODES): Público, Somente amigos ou Somente convidados. A caixa
+   "friends_only" de antes ainda vale no formulário enviado (tournaments._form_access). #}
 {% macro amigos() %}
-  <label class="check"><input type="checkbox" name="friends_only"{{ fa() }} id="friends-only" {% if form.get('friends_only') %}checked{% endif %}> <span><strong>Somente para amigos</strong> {{ info_button('ajuda-amigos', 'Sobre o Somente para amigos') }}</span></label>
-  {% call info_dialog('ajuda-amigos', 'Somente para amigos') %}
-    <p>O campeonato fica privado: sai das listas para quem não é seu amigo, e só os seus amigos se inscrevem e podem ser convidados.</p>
-    <p>Quem recebe o link vê os dados do campeonato, sem poder se inscrever.</p>
-    {% if editing and edit_entries %}<p>Quem já está inscrito e não é seu amigo sai, com a inscrição devolvida e um aviso por e-mail.</p>{% endif %}
+  {% set access = form.get('access') or ('friends' if form.get('friends_only') else 'public') %}
+  <div class="form-row">
+    <label class="wide"><span>Quem pode se inscrever {{ info_button('ajuda-amigos', 'Sobre quem pode se inscrever') }}</span>
+      <select name="access"{{ fa() }} id="access">
+        {% for key, label in access_modes.items() %}<option value="{{ key }}" {% if access == key %}selected{% endif %}>{{ label }}{% if key == 'public' %} (padrão){% endif %}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  {# (O ajudante não tem a seção de convites no Gerenciar: para ele, só o aviso.) #}
+  <p class="muted" id="access-hint"{% if access != 'invited' %} hidden{% endif %}>{% if not editing %}Escolha os participantes em Convites, logo abaixo: só{% elif full %}Escolha os participantes em <a href="#convidar">Convidar jogadores</a>, logo abaixo: só{% else %}Só{% endif %} os convidados se inscrevem.</p>
+  {% call info_dialog('ajuda-amigos', 'Quem pode se inscrever') %}
+    <ul>
+      <li><strong>Público:</strong> qualquer jogador vê o campeonato nas listas e se inscreve.</li>
+      <li><strong>Somente amigos:</strong> o campeonato fica privado: sai das listas para quem não é seu amigo, e só os seus amigos se inscrevem e podem ser convidados.</li>
+      <li><strong>Somente convidados:</strong> você escolhe os participantes na sua lista de amigos (em Convites, e depois em Gerenciar); só os convidados veem o campeonato nas listas e se inscrevem.</li>
+    </ul>
+    <p>Nos dois privados, quem recebe o link vê os dados do campeonato, sem poder se inscrever.</p>
+    {% if editing and edit_entries %}<p>Ao mudar de Público para um privado, quem já está inscrito e não é seu amigo sai, com a inscrição devolvida e um aviso por e-mail. No Somente convidados, os seus amigos já inscritos continuam.</p>{% endif %}
   {% endcall %}
+  <script>
+  (function () {
+    // Somente convidados: a dica de onde convidar. Nos privados, a lista de convite mostra só os amigos
+    // (o servidor também só convida amigos).
+    var select = document.getElementById('access'), hint = document.getElementById('access-hint');
+    function sync() {
+      var mode = select.value, picker = document.querySelector('#convidar .invite-picker');
+      hint.hidden = mode !== 'invited';
+      if (!picker) return;
+      picker.classList.toggle('friends-only', mode !== 'public');
+      if (mode !== 'public') picker.querySelectorAll('.invite-option[data-friend="0"] input[name="invite_ids"]').forEach(function (b) {
+        if (b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); }
+      });
+    }
+    select.addEventListener('change', sync);
+    document.addEventListener('DOMContentLoaded', sync);
+  })();
+  </script>
 {% endmacro %}
 
 {% macro times() %}

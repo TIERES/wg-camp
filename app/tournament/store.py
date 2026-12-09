@@ -329,6 +329,61 @@ def are_friends(db, a, b):
                       "OR (requester_id = ? AND addressee_id = ?))", (a, b, b, a)).fetchone() is not None
 
 
+# --- Quem se inscreve ---------------------------------------------------------
+#
+# Público (qualquer um), Somente amigos (os amigos de quem criou) ou Somente
+# convidados (quem o organizador convidou, da lista de amigos dele -
+# tournament_invites). Nas colunas: friends_only = 1 nos dois privados (as regras
+# de campeonato privado valem para os dois: fora das listas, o aviso pelo link) e
+# invite_only = 1 só no Somente convidados.
+ACCESS_MODES = {"public": "Público", "friends": "Somente amigos", "invited": "Somente convidados"}
+
+
+def access_of(tournament):
+    """'public', 'friends' ou 'invited' (o campeonato ou os dados do formulário validado)."""
+    if "invite_only" in tournament.keys() and tournament["invite_only"]:
+        return "invited"
+    return "friends" if tournament["friends_only"] else "public"
+
+
+def access_values(access):
+    """As colunas (friends_only, invite_only) de um modo de ACCESS_MODES."""
+    if access not in ACCESS_MODES:
+        raise TournamentError("Escolha quem pode se inscrever.")
+    return {"friends_only": 0 if access == "public" else 1, "invite_only": 1 if access == "invited" else 0}
+
+
+def is_invited(db, tournament_id, player_id):
+    """Recebeu convite para o campeonato (esperando ou recusado: quem recusou ainda pode mudar de ideia)."""
+    return db.execute("SELECT 1 FROM tournament_invites WHERE tournament_id = ? AND player_id = ?",
+                      (tournament_id, player_id)).fetchone() is not None
+
+
+def private_member(db, tournament, player_id):
+    """Quem vê um campeonato privado (além de quem gerencia e dos ajudantes): quem
+    criou, os inscritos e os amigos de quem criou (Somente amigos) ou os convidados
+    (Somente convidados)."""
+    if not player_id:
+        return False
+    if player_id == tournament["organizer_id"] or entry_of(db, tournament["id"], player_id) is not None:
+        return True
+    if access_of(tournament) == "invited":
+        return is_invited(db, tournament["id"], player_id)
+    return are_friends(db, player_id, tournament["organizer_id"])
+
+
+def _access_error(db, tournament, player_id):
+    """Por que o jogador não pode se inscrever no campeonato privado (None se pode)."""
+    if player_id == tournament["organizer_id"]:
+        return None
+    access = access_of(tournament)
+    if access == "invited" and not is_invited(db, tournament["id"], player_id):
+        return "Este campeonato é somente para convidados de quem o criou."
+    if access == "friends" and not are_friends(db, player_id, tournament["organizer_id"]):
+        return "Este campeonato é somente para amigos de quem o criou."
+    return None
+
+
 def _pay_fee(db, tournament, player_id):
     """Cobra a inscrição W$ do jogador; devolve a chave (fee_ref) ou None sem inscrição."""
     ensure_wallet(db, player_id)
@@ -370,9 +425,9 @@ def enroll(db, tournament, player_id, team_name="", team_id=None, group_slot=Non
     como no individual) e espera o parceiro. As vagas contam as equipes."""
     if tournament["status"] != "registration":
         raise TournamentError("As inscrições deste campeonato não estão abertas.")
-    if (tournament["friends_only"] and player_id != tournament["organizer_id"]
-            and not are_friends(db, player_id, tournament["organizer_id"])):
-        raise TournamentError("Este campeonato é somente para amigos de quem o criou.")
+    error = _access_error(db, tournament, player_id)
+    if error:
+        raise TournamentError(error)
     if entry_of(db, tournament["id"], player_id):
         raise TournamentError("Você já está inscrito neste campeonato.")
     if join_entry_id and is_doubles(tournament):
@@ -575,7 +630,8 @@ def check_before_start(db, tournament, values):
 def update_before_start(db, tournament, values, editor_id=None):
     """Os dados básicos do campeonato editados antes do início (values: o
     formulário validado, tournaments._tournament_form). Com inscritos:
-      - virou "somente amigos": sai quem não é amigo do organizador;
+      - virou "somente amigos" (ou "somente convidados"): sai quem não é amigo do
+        organizador (nem convidado);
       - o valor da inscrição mudou: saem todos e se inscrevem de novo, se quiserem;
       - o time de alguém saiu da lista (ou o modo de times mudou): ele fica sem
         time e escolhe outro (choose_team) - o campeonato só começa com todos com time.
@@ -596,10 +652,16 @@ def update_before_start(db, tournament, values, editor_id=None):
         db.execute("DELETE FROM tournament_entries WHERE id = ?", (entry["id"],))
         notice(entry, "sua inscrição foi cancelada", text + refund)
 
-    def outsider(player_id):
-        return player_id != tournament["organizer_id"] and not are_friends(db, player_id, tournament["organizer_id"])
+    # Virou privado: sai quem não é amigo de quem criou. No Somente convidados, quem já
+    # está inscrito e é amigo (ou foi convidado) continua - a inscrição vale como o convite.
+    invited_only = values.get("invite_only")
 
-    friends_text = (f'O campeonato "{name}" passou a ser somente para amigos de quem o criou, e por isso '
+    def outsider(player_id):
+        return (player_id != tournament["organizer_id"] and not are_friends(db, player_id, tournament["organizer_id"])
+                and not (invited_only and is_invited(db, tournament["id"], player_id)))
+
+    friends_text = (f'O campeonato "{name}" passou a ser somente para '
+                    f'{"convidados" if invited_only else "amigos"} de quem o criou, e por isso '
                     "a sua inscrição foi cancelada.")
     kept = []
     for entry in entries:
@@ -668,10 +730,10 @@ def update_before_start(db, tournament, values, editor_id=None):
     db.execute(
         "UPDATE tournaments SET name = ?, game_title_id = ?, format = ?, max_players = ?, entry_fee_cents = ?, "
         "prize_split = ?, settings_json = ?, rules = ?, team_mode = ?, starts_on = ?, ends_on = ?, friends_only = ?, "
-        "scorer_prize = ?, doubles = ?, updated_at = ? WHERE id = ?",
+        "invite_only = ?, scorer_prize = ?, doubles = ?, updated_at = ? WHERE id = ?",
         (name, values["game_id"], values["format"], values["max_players"], values["fee"], values["split"],
          json.dumps(values["config"]), values["rules"], mode, values["starts_on"], values["ends_on"],
-         values["friends_only"], 1 if values.get("scorer_prize") else 0,
+         values["friends_only"], 1 if values.get("invite_only") else 0, 1 if values.get("scorer_prize") else 0,
          1 if values.get("doubles", is_doubles(tournament)) else 0, now(), tournament["id"]))
     db.execute("DELETE FROM tournament_teams WHERE tournament_id = ?", (tournament["id"],))
     db.executemany("INSERT INTO tournament_teams (tournament_id, team_id) VALUES (?, ?)",

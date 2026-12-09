@@ -240,14 +240,14 @@ def _load(slug, private_ok=False):
 
 
 def can_view(db, tournament):
-    """Torneio "Somente para amigos": só o organizador (e o admin), os amigos dele e quem já
-    está inscrito entram nele. Os outros não o veem nas listas; com o link, veem só o aviso
-    de campeonato privado e os dados da Visão geral (show)."""
+    """Torneio privado ("Somente para amigos" ou "Somente convidados"): só o organizador (e o
+    admin), os ajudantes, quem já está inscrito e os amigos dele (ou, no Somente convidados,
+    os convidados) entram nele - store.private_member. Os outros não o veem nas listas; com o
+    link, veem só o aviso de campeonato privado e os dados da Visão geral (show)."""
     me = session.get("player_id")
     if not tournament["friends_only"] or can_manage(tournament):
         return True
-    return bool(me) and (store.are_friends(db, me, tournament["organizer_id"])
-                         or store.entry_of(db, tournament["id"], me) is not None
+    return bool(me) and (store.private_member(db, tournament, me)
                          or editors.is_helper(db, "tournament", tournament["id"], me))
 
 
@@ -256,6 +256,10 @@ _FRIEND_OF_ORGANIZER = ("EXISTS (SELECT 1 FROM friendships f WHERE f.status = 'a
                         "OR (f.addressee_id = t.organizer_id AND f.requester_id = ?)))")
 _ENROLLED = "t.id IN (SELECT tournament_id FROM tournament_entries WHERE ? IN (player_id, partner_id))"
 _HELPER = "t.id IN (SELECT tournament_id FROM tournament_editors WHERE player_id = ?)"
+_INVITED = "t.id IN (SELECT tournament_id FROM tournament_invites WHERE player_id = ?)"
+# Quem vê o privado nas listas além de quem criou, dos inscritos e dos ajudantes (can_view): os amigos
+# de quem criou (Somente amigos) ou os convidados (Somente convidados). Dois parâmetros: o jogador.
+_PRIVATE_GUEST = f"((t.invite_only = 0 AND {_FRIEND_OF_ORGANIZER}) OR (t.invite_only = 1 AND {_INVITED}))"
 
 
 def manager_required(view):
@@ -622,13 +626,14 @@ _CARDS_LIMIT = 200
 
 def _public_scope():
     """O filtro SQL (trecho, parâmetros) da lista pública: tudo para a administração;
-    para os outros, os torneios abertos a todos e os "Somente para amigos" que a
-    pessoa pode ver (can_view: quem criou, os inscritos, os ajudantes e os amigos de quem criou)."""
+    para os outros, os torneios abertos a todos e os privados que a pessoa pode ver
+    (can_view: quem criou, os inscritos, os ajudantes e os amigos de quem criou ou, no
+    Somente convidados, os convidados)."""
     if is_admin():
         return "", []
     me = session.get("player_id") or 0
-    return (f" AND (t.friends_only = 0 OR t.organizer_id = ? OR {_ENROLLED} OR {_HELPER} OR {_FRIEND_OF_ORGANIZER})",
-            [me] * 5)
+    return (f" AND (t.friends_only = 0 OR t.organizer_id = ? OR {_ENROLLED} OR {_HELPER} OR {_PRIVATE_GUEST})",
+            [me] * 6)
 
 
 def _card_context(tournaments):
@@ -666,7 +671,8 @@ def active_tournament_cards():
 def _tournament_list(template, player_id=None, **extra):
     """Cards de torneios com os filtros de status, jogo, nome e organizador.
     Com `player_id` (Meus campeonatos), só os torneios em que esse jogador está
-    inscrito, que ele criou, que ajuda a editar ou, se forem "Somente para amigos", de um amigo dele;
+    inscrito, que ele criou, que ajuda a editar ou, se forem "Somente para amigos", de um amigo dele
+    (no "Somente convidados", os que o convidaram);
     sem escolher o status, só os com inscrições abertas e em andamento.
     Sem `player_id` (lista pública), os "Somente para amigos" só aparecem para
     quem pode vê-los (can_view)."""
@@ -675,8 +681,8 @@ def _tournament_list(template, player_id=None, **extra):
     game = request.args.get("jogo", type=int)
     if player_id:
         scope = (f" AND (t.organizer_id = ? OR {_ENROLLED} OR {_HELPER} "
-                 f"OR (t.friends_only = 1 AND {_FRIEND_OF_ORGANIZER}))")
-        scope_params = [player_id] * 5
+                 f"OR (t.friends_only = 1 AND {_PRIVATE_GUEST}))")
+        scope_params = [player_id] * 6
     else:
         scope, scope_params = _public_scope()
     sql = _CARDS_SQL + scope
@@ -1586,7 +1592,7 @@ def _share(tournament, enrolled):
 def show(slug):
     db = get_db()
     tournament = _load(slug, private_ok=True)
-    # "Somente amigos" aberto por quem não é amigo (o link compartilhado): a página avisa
+    # Privado aberto por quem não é amigo ou convidado (o link compartilhado): a página avisa
     # que o campeonato é privado e mostra só a Visão geral - sem as outras abas, a ISO e
     # a inscrição (que o store.enroll também recusa). O resto do campeonato continua 404.
     outsider = not can_view(db, tournament)
@@ -1960,12 +1966,18 @@ def _tournament_form(db, form, games, max_fee, keep_team_ids=()):
                                   f"há {len(team_ids)} marcados.")
     return {"name": name, "game_id": game_id, "format": fmt, "max_players": max_players, "fee": fee, "split": split,
             "config": config, "starts_on": starts_on, "ends_on": ends_on, "rules": rules[:5000],
-            "team_mode": team_mode, "friends_only": 1 if form.get("friends_only") else 0, "team_ids": team_ids,
+            "team_mode": team_mode, **_form_access(form), "team_ids": team_ids,
             # Fase em duplas desde a 1ª fase: cada inscrição é uma equipe de 2 jogadores (store.is_doubles).
             "doubles": 1 if doubles else 0,
             # Só com time fixo (o jogador escolhe ou recebe um time): no "um time diferente a cada
             # rodada" a opção fica desligada.
             "scorer_prize": 1 if form.get("scorer_prize") and team_mode != "round" else 0}
+
+
+def _form_access(form):
+    """Quem se inscreve (a combobox "access" - store.ACCESS_MODES): {"friends_only", "invite_only"}.
+    Sem ela, a caixa "friends_only" de antes."""
+    return store.access_values(form.get("access") or ("friends" if form.get("friends_only") else "public"))
 
 
 def _form_values(db, tournament):
@@ -1976,7 +1988,7 @@ def _form_values(db, tournament):
               "format": tournament["format"], "max_players": str(tournament["max_players"]),
               "entry_fee": format_cents(tournament["entry_fee_cents"]), "prize_split": tournament["prize_split"],
               "team_mode": tournament["team_mode"], "rules": tournament["rules"] or "",
-              "friends_only": "on" if tournament["friends_only"] else "",
+              "access": store.access_of(tournament),
               "scorer_prize": "on" if tournament["scorer_prize"] else "",
               "doubles": "on" if store.is_doubles(tournament) else ""}
     for key, value in store.settings_of(tournament).items():
@@ -2016,6 +2028,7 @@ def new():
                 friends_only, team_ids = (values[key] for key in (
                     "name", "game_id", "format", "max_players", "fee", "split", "config", "starts_on", "ends_on",
                     "rules", "team_mode", "friends_only", "team_ids"))
+            invite_only = values["invite_only"]
             if not is_admin():
                 open_count = db.execute("SELECT COUNT(*) FROM tournaments WHERE organizer_id = ? AND status IN "
                                         "('draft', 'registration', 'running')", (session["player_id"],)).fetchone()[0]
@@ -2046,11 +2059,12 @@ def new():
             tournament_id = db.execute(
                 "INSERT INTO tournaments (slug, name, game_title_id, organizer_id, format, status, max_players, "
                 "entry_fee_cents, prize_split, settings_json, rules, team_mode, team_display, starts_on, ends_on, "
-                "image, friends_only, scorer_prize, doubles, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, 'registration', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "image, friends_only, invite_only, scorer_prize, doubles, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, 'registration', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (f"tmp-{now()}-{session['player_id']}", name, game_id, session["player_id"], fmt, max_players, fee,
                  split, json.dumps(config), rules[:5000], team_mode, "flag", starts_on,
-                 ends_on, image_name, friends_only, values["scorer_prize"], values["doubles"], now(), now())).lastrowid
+                 ends_on, image_name, friends_only, invite_only, values["scorer_prize"], values["doubles"], now(),
+                 now())).lastrowid
             slug = f"{slugify(name)}-{tournament_id}"
             db.execute("UPDATE tournaments SET slug = ? WHERE id = ?", (slug, tournament_id))
             db.executemany("INSERT INTO tournament_teams (tournament_id, team_id) VALUES (?, ?)",
@@ -2080,6 +2094,9 @@ def new():
             else:
                 flash(f"{created}. Agora envie a ISO do jogo (com o patch do campeonato) ou escolha uma já enviada, "
                       "aqui em Gerenciar; dá para trocar quando quiser.", "success")
+            if invite_only and not invited:
+                flash("Campeonato Somente convidados: só quem você convidar se inscreve. Convide os participantes "
+                      "na aba Participantes, em Convidar jogadores.", "success")
             return redirect(url_for("tournaments.manage", slug=slug, _anchor="iso"))
     selected = {int(v) for v in form.getlist("team_ids") if v.isdigit()} if form else set()
     return render_template("tournaments/new.html", games=games, form=form, max_fee=max_fee,
@@ -2087,6 +2104,7 @@ def new():
                            matchup_labels=formats.MATCHUPS, tiebreaks=formats.TIEBREAKS,
                            min_players=formats.MIN_PLAYERS, max_players=formats.MAX_PLAYERS,
                            team_modes=TEAM_MODES, catalog=_team_catalog(db), selected=selected,
+                           access_modes=store.ACCESS_MODES,
                            friends=friends.friends(db, session["player_id"]), max_helpers=editors.MAX_HELPERS,
                            helper_selected=set(editors.parse_ids(form.getlist("helper_ids"))) if form else set(),
                            candidates=friends.candidates(db, session["player_id"]), invite_selected=set(_invite_ids()),
@@ -2246,7 +2264,7 @@ def _pending_form_values(values):
             "game_title_id": str(values["game_id"]), "format": values["format"],
             "max_players": str(values["max_players"]), "entry_fee": format_cents(values["fee"]),
             "prize_split": values["split"], "team_mode": values["team_mode"], "rules": values["rules"] or "",
-            "friends_only": "on" if values["friends_only"] else "",
+            "access": store.access_of(values),
             "scorer_prize": "on" if values.get("scorer_prize") else "",
             "doubles": "on" if values.get("doubles") else ""}
     for key, value in values["config"].items():
@@ -2355,12 +2373,14 @@ def manage(slug):
                      "form": form_values, "catalog": catalog, "selected": selected,
                      # O aviso antes de salvar (quantos inscritos saem ou ficam sem time).
                      "edit_entries": [{"team": e["team_id"], "named": bool(e["team_name"]),
-                                  "friend": e["player_id"] == organizer or store.are_friends(db, e["player_id"], organizer)}
+                                  "friend": e["player_id"] == organizer or store.are_friends(db, e["player_id"], organizer),
+                                  "invited": store.is_invited(db, tournament["id"], e["player_id"])}
                                  for e in entries]}
     # Depois do início: o formulário curto, com os dados atuais ou os da alteração pendente.
     basic = pending_values if pending_values and pending_values.get("kind") == "basic" else {
         "name": tournament["name"], "starts_on": tournament["starts_on"], "ends_on": tournament["ends_on"],
-        "rules": tournament["rules"], "friends_only": tournament["friends_only"]}
+        "rules": tournament["rules"], "friends_only": tournament["friends_only"],
+        "invite_only": tournament["invite_only"]}
     entry_search = request.args.get("inscrito", "").strip()
     shown_entries = [e for e in entries if entry_search.lower() in " ".join(
         str(e[key] or "") for key in ("username", "partner_username", "team_name")).lower()] if entry_search else entries
@@ -2414,6 +2434,8 @@ def manage(slug):
                            format_labels=formats.FORMATS, matchup_labels=formats.MATCHUPS, tiebreaks=formats.TIEBREAKS,
                            defaults=formats.DEFAULTS, splits=PRIZE_SPLITS, min_players=formats.MIN_PLAYERS,
                            max_players=formats.MAX_PLAYERS, team_modes=TEAM_MODES,
+                           access_modes=store.ACCESS_MODES, access=store.access_of(tournament),
+                           basic_access=store.access_of(basic),
                            open_reports=open_reports,
                            current=current, stages=stages, names=_names(db, tournament), decisive=decisive,
                            auto_finish_at=notify.auto_finish_at(tournament),
@@ -2575,7 +2597,7 @@ def edit(tournament):
             raise TournamentError("O nome precisa ter entre 3 e 80 caracteres.")
         starts_on, ends_on = _dates(request.form)
         values = {"name": name, "rules": request.form.get("rules", "").strip()[:5000], "starts_on": starts_on,
-                  "ends_on": ends_on, "friends_only": 1 if request.form.get("friends_only") else 0}
+                  "ends_on": ends_on, **_form_access(request.form)}
         change = changes.propose_values(db, store.get_tournament(db, tournament["id"]), me, values, "basic") \
             if pending else None
     except TournamentError as error:
@@ -2587,9 +2609,9 @@ def edit(tournament):
             _change_proposed(db, tournament, change)
             return redirect(url_for("tournaments.manage", slug=tournament["slug"], _anchor="alteracao"))
         db.execute("UPDATE tournaments SET name = ?, rules = ?, starts_on = ?, ends_on = ?, friends_only = ?, "
-                   "updated_at = ? WHERE id = ?",
-                   (values["name"], values["rules"], starts_on, ends_on, values["friends_only"], now(),
-                    tournament["id"]))
+                   "invite_only = ?, updated_at = ? WHERE id = ?",
+                   (values["name"], values["rules"], starts_on, ends_on, values["friends_only"],
+                    values["invite_only"], now(), tournament["id"]))
         db.commit()
         flash("Campeonato atualizado.", "success")
     return redirect(url_for("tournaments.manage", slug=tournament["slug"], _anchor=_step_anchor(None)))

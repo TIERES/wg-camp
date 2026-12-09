@@ -41,15 +41,21 @@
     {% if t.image %}<img class="t-header-cover t-image" src="{{ image_url('torneio', t.image) }}" alt="Imagem do campeonato {{ t.name }}">{% endif %}
     <img class="t-header-cover" src="{{ game_cover(t.game_code) }}" alt="{{ t.game_name }}" width="200" height="250">
   </div>
-  <span class="badge status-{{ t.status }}">{{ status_labels[t.status] }}</span>{% if t.friends_only %} <span class="badge friends-only" title="Campeonato privado: só os amigos de quem criou se inscrevem">Somente amigos</span>{% endif %}{% if t.doubles %} <span class="badge doubles" title="Campeonato de duplas: cada time tem 2 jogadores e as partidas são 2 x 2">Duplas</span>{% endif %}
+  <span class="badge status-{{ t.status }}">{{ status_labels[t.status] }}</span>{% if t.invite_only %} <span class="badge friends-only" title="Campeonato privado: só os convidados de quem criou se inscrevem">Somente convidados</span>{% elif t.friends_only %} <span class="badge friends-only" title="Campeonato privado: só os amigos de quem criou se inscrevem">Somente amigos</span>{% endif %}{% if t.doubles %} <span class="badge doubles" title="Campeonato de duplas: cada time tem 2 jogadores e as partidas são 2 x 2">Duplas</span>{% endif %}
   {# O botão de compartilhar vai colado na última palavra do nome: se o nome quebra, ele não fica sozinho na linha de baixo. #}
   {% set words = t.name.split() %}
   <h1>{{ words[:-1]|join(' ') }} <span class="t-title-end">{{ words[-1] }} {{ share_button(share.url, 'Compartilhar o campeonato (copia o link)', 'Link do campeonato copiado, você pode compartilhar utilizando o CTRL + V!') }}</span></h1>
   <p class="muted">{{ t.game_name }}{% if t.platform %} ({{ t.platform }}){% endif %} · {{ format_label }} · organizado por <strong>{{ t.organizer_name }}</strong></p>
   {% if outsider %}
-  {# "Somente amigos" aberto por quem não é amigo (o link compartilhado): o aviso e só a Visão geral (tournaments.show). #}
+  {# Privado ("Somente amigos" aberto por quem não é amigo, "Somente convidados" por quem não foi convidado - o link
+     compartilhado): o aviso e só a Visão geral (tournaments.show). #}
+  {% if t.invite_only %}
+  <div class="private-notice"><strong>Campeonato privado.</strong> Só os convidados de <strong>{{ t.organizer_name }}</strong> {{ 'podem se inscrever' if t.status == 'registration' else 'participam' }}.
+    {% if t.status == 'registration' %}{% if session.player_id %}Para participar, peça um convite a {{ t.organizer_name }}.{% else %}Se você foi convidado, entre na sua conta para se inscrever.{% endif %}{% endif %}</div>
+  {% else %}
   <div class="private-notice"><strong>Campeonato privado.</strong> Só os amigos de <strong>{{ t.organizer_name }}</strong> {{ 'podem se inscrever' if t.status == 'registration' else 'participam' }}.
     {% if t.status == 'registration' %}{% if session.player_id %}Para participar, peça a amizade de {{ t.organizer_name }} em <a href="{{ url_for('tournaments.friends_page') }}">Amigos</a>.{% else %}Para se inscrever, você precisa estar logado.{% endif %}{% endif %}</div>
+  {% endif %}
   {% endif %}
   {% if invite %}
   <div class="invite-notice"><span><strong>{{ t.organizer_name }}</strong> convidou você para este campeonato. Faça a sua inscrição abaixo.</span>

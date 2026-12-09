@@ -27,7 +27,7 @@ from .store import TournamentError
 from .teams import TEAM_MODES
 
 # Os dados que mudam depois do início (o formulário curto do Gerenciar).
-BASIC_KEYS = ("name", "rules", "starts_on", "ends_on", "friends_only")
+BASIC_KEYS = ("name", "rules", "starts_on", "ends_on", "friends_only", "invite_only")
 FULL_KEYS = BASIC_KEYS + ("game_id", "format", "max_players", "fee", "split", "config", "team_mode", "team_ids",
                           "scorer_prize", "doubles")
 
@@ -77,7 +77,8 @@ def current_values(db, tournament, kind="full"):
     (tournaments._tournament_form), para comparar com a alteração."""
     values = {"kind": kind, "name": tournament["name"], "rules": tournament["rules"] or "",
               "starts_on": tournament["starts_on"], "ends_on": tournament["ends_on"],
-              "friends_only": 1 if tournament["friends_only"] else 0}
+              "friends_only": 1 if tournament["friends_only"] else 0,
+              "invite_only": 1 if tournament["invite_only"] else 0}
     if kind == "full":
         values.update({
             "game_id": tournament["game_title_id"], "format": tournament["format"],
@@ -95,6 +96,7 @@ def _comparable(values):
     keys = FULL_KEYS if values.get("kind") == "full" else BASIC_KEYS
     out = {key: values.get(key) for key in keys}
     out["starts_on"], out["ends_on"] = out["starts_on"] or None, out["ends_on"] or None
+    out["invite_only"] = 1 if out.get("invite_only") else 0  # alterações de antes da opção: sem ela
     if "team_ids" in out:
         out["team_ids"] = sorted(out["team_ids"] or [])
         out["scorer_prize"] = 1 if out.get("scorer_prize") else 0  # alterações de antes da opção: sem ela
@@ -153,8 +155,8 @@ def _values_diff(db, current, new):
     add("starts_on", "Início provável", _date(current["starts_on"]), _date(new["starts_on"]))
     add("ends_on", "Fim provável", _date(current["ends_on"]), _date(new["ends_on"]))
     add("rules", "Regulamento", current["rules"], new["rules"])
-    yes_no = lambda value: "Sim" if value else "Não"
-    add("friends_only", "Somente para amigos", yes_no(current["friends_only"]), yes_no(new["friends_only"]))
+    access = lambda values: store.ACCESS_MODES[store.access_of(values)]
+    add("access", "Quem pode se inscrever", access(current), access(new))
     return items
 
 
@@ -334,9 +336,10 @@ def confirm(db, tournament, change):
         if tournament["status"] in ("finished", "cancelled"):
             raise TournamentError("O campeonato já terminou: os dados não mudam mais.")
         db.execute("UPDATE tournaments SET name = ?, rules = ?, starts_on = ?, ends_on = ?, friends_only = ?, "
-                   "updated_at = ? WHERE id = ?",
+                   "invite_only = ?, updated_at = ? WHERE id = ?",
                    (values["name"], values["rules"], values["starts_on"], values["ends_on"],
-                    1 if values["friends_only"] else 0, now(), tournament["id"]))
+                    1 if values["friends_only"] else 0, 1 if values.get("invite_only") else 0, now(),
+                    tournament["id"]))
     previous_iso = iso.get(db, tournament["id"]) if change["stored_name"] else None
     if change["stored_name"] and iso.uploading(previous_iso):
         raise TournamentError("A ISO atual ainda está sendo enviada para o archive.org. Confirme de novo em alguns "
