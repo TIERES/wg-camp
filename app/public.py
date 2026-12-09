@@ -99,12 +99,12 @@ def published_package():
     }
 
 
-# Novidades da versão (parâmetro NOVIDADES do job "release" da Jenkins): o servidor
-# grava {"versao": "0.20", "texto": "..."} em site_settings (programa root
-# wecamp-novidades, chamado pelo porteiro wecamp-deploy-gate, só para a versão que o
-# atualizador serve). Uma linha do texto = um parágrafo, texto puro (o Jinja escapa).
-# Só aparecem enquanto essa for a versão publicada: o release seguinte sem novidades
-# deixa o card só com a versão e o link.
+# Descrição do card "Emulador RetroArch FFW TIERES" (parâmetro NOVIDADES do job "release"
+# da Jenkins): o servidor grava {"versao": "0.20", "texto": "..."} em site_settings
+# (programa root wecamp-novidades, chamado pelo porteiro wecamp-deploy-gate, só para a
+# versão que o atualizador serve). O texto SUBSTITUI a descrição padrão do card (pedido
+# do Walter, 2026-12-09); uma linha = um parágrafo, texto puro (o Jinja escapa). Vale só
+# enquanto essa for a versão publicada: o release seguinte sem NOVIDADES volta à padrão.
 SETTING_PACKAGE_NEWS = "novidades_pacote"
 PACKAGE_NEWS_MAX_LINES = 20
 

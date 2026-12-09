@@ -127,23 +127,29 @@ class UpdatesTest(unittest.TestCase):
         with self.app.app_context():
             set_setting("novidades_pacote", valor)
 
-    def test_package_news_show_only_for_the_published_version(self):
+    def test_package_news_replace_the_card_description_for_the_published_version(self):
         self._write_pacote_manifest("RetroArch-1.16.0.FFW.TIERES.0.20", "v.TIERES.0.42")
         self._set_package_news(json.dumps({"versao": "0.20", "texto": "Primeira  linha <b>x</b>\n\n  Segunda linha\n"}))
         page = self.app.test_client().get("/").data.decode("utf-8")
-        self.assertIn("<p><strong>Novidades da 0.20:</strong> Primeira linha &lt;b&gt;x&lt;/b&gt;</p><p>Segunda linha</p>", page)
+        self.assertIn("Emulador RetroArch FFW TIERES 0.20</h2>", page)
+        self.assertIn("<p>Primeira linha &lt;b&gt;x&lt;/b&gt;</p><p>Segunda linha</p>", page)
         self.assertNotIn("<b>x</b>", page)
-        # the light card (hidden by default) gets them too
+        # the text replaces the default description (Walter, 2026-12-09)
+        self.assertNotIn("Baixe o RetroArch FFW TIERES 0.20 completo", page)
+        self.assertNotIn("Novidades da", page)
+        self.assertEqual(self._full_zip_links(page.encode("utf-8")), [b"RetroArch-1.16.0.FFW.TIERES.0.20.zip"])
+        # the light card (hidden by default) keeps its own text
         admin = self._admin_client()
         admin.post("/admin/pagina-inicial/atualizacao-manual", data={"csrf_token": "test-csrf-token", "mostrar": "1"})
         page = self.app.test_client().get("/").data.decode("utf-8")
-        self.assertEqual(page.count("<strong>Novidades da 0.20:</strong>"), 2)
+        self.assertEqual(page.count("Primeira linha"), 1)
+        self.assertIn("Atualização light: TIERES 0.20", page)
 
-        # the next release without news: the card keeps only the version and the link
+        # the next release without NOVIDADES: back to the default description
         self._write_pacote_manifest("RetroArch-1.16.0.FFW.TIERES.0.21", "v.TIERES.0.43")
         page = self.app.test_client().get("/").data.decode("utf-8")
         self.assertIn("Emulador RetroArch FFW TIERES 0.21", page)
-        self.assertNotIn("Novidades da", page)
+        self.assertIn("Baixe o RetroArch FFW TIERES 0.21 completo", page)
         self.assertNotIn("Primeira linha", page)
 
     def test_package_news_ignore_a_setting_out_of_format(self):
@@ -155,6 +161,7 @@ class UpdatesTest(unittest.TestCase):
                 response = self.app.test_client().get("/")
                 self.assertEqual(response.status_code, 200)
                 self.assertNotIn(b"Novidades da", response.data)
+                self.assertIn(b"Baixe o RetroArch FFW TIERES 0.20 completo", response.data)
 
     def test_retroarch_cards_ignore_a_manifest_out_of_format(self):
         for pacote, versao in (("../../etc/passwd", "v.TIERES.0.42"),
