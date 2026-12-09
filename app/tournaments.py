@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from flask import (abort, Blueprint, current_app, flash, g, jsonify, redirect, render_template, request,
                    send_from_directory, session, url_for)
 from markupsafe import Markup
+from werkzeug.datastructures import MultiDict
 
 from . import images
 from .accounts import absolute_url
@@ -31,8 +32,8 @@ from .public import SHARE_IMAGE
 from .security import deny, login_required, validate_csrf
 from .storage import attachment_header
 from .timeutil import format_local
-from .tournament import (changes, editors, engine, formats, free, friendly, friends, games as game_catalog, iso,
-                         iso_catalog, messages, notify, reports, result_card, stats, store, xp)
+from .tournament import (arena17, changes, editors, engine, formats, free, friendly, friends, games as game_catalog,
+                         iso, iso_catalog, messages, notify, reports, result_card, stats, store, xp)
 from .tournament.store import TournamentError
 from .tournament.teams import KINDS as TEAM_KINDS, TEAM_MODES, generated_badge
 from .wallet import (KINDS, MONEY_SETTINGS, SETTING_LABELS, SIGNED_SETTINGS, InsufficientFunds, ensure_wallet,
@@ -2082,6 +2083,12 @@ def new():
                       "aqui em Gerenciar; dá para trocar quando quiser.", "success")
             return redirect(url_for("tournaments.manage", slug=slug, _anchor="iso"))
     selected = {int(v) for v in form.getlist("team_ids") if v.isdigit()} if form else set()
+    return _new_page(db, games, max_fee, form, selected, set(_invite_ids()))
+
+
+def _new_page(db, games, max_fee, form, selected, invite_selected, arena17_import=None):
+    """A tela de Criar campeonato: vazia, com o formulário enviado (erro) ou preenchida
+    pela importação do Arena17 (arena17_import = o relatório de new_from_arena17)."""
     return render_template("tournaments/new.html", games=games, form=form, max_fee=max_fee,
                            format_labels=formats.FORMATS, defaults=formats.DEFAULTS, splits=PRIZE_SPLITS,
                            matchup_labels=formats.MATCHUPS, tiebreaks=formats.TIEBREAKS,
@@ -2089,10 +2096,51 @@ def new():
                            team_modes=TEAM_MODES, catalog=_team_catalog(db), selected=selected,
                            friends=friends.friends(db, session["player_id"]), max_helpers=editors.MAX_HELPERS,
                            helper_selected=set(editors.parse_ids(form.getlist("helper_ids"))) if form else set(),
-                           candidates=friends.candidates(db, session["player_id"]), invite_selected=set(_invite_ids()),
+                           candidates=friends.candidates(db, session["player_id"]), invite_selected=invite_selected,
                            iso_options=iso_catalog.tournament_options(db, session["player_id"], current_app,
                                                                       game_ids={g["id"] for g in games}),
-                           iso_value=form.get("iso", "") if form else "", **_iso_limits())
+                           iso_value=form.get("iso", "") if form else "", arena17=arena17_import, **_iso_limits())
+
+
+@bp.post("/novo/arena17")
+@player_required
+def new_from_arena17():
+    """Criar campeonato > "Importar do Arena17": lê o campeonato pelo link (tournament/arena17)
+    e mostra o cadastro preenchido para conferir. O campeonato só é criado em "Criar
+    campeonato"; os times que faltavam na base já entram no grupo "Outros"."""
+    validate_csrf()
+    db = get_db()
+    games = _games(db)
+    if not games:
+        return redirect(url_for("tournaments.new"))
+    url = request.form.get("arena17_url", "").strip()
+    try:
+        data = arena17.read(url)
+        candidate_ids = {p["id"] for p in friends.candidates(db, session["player_id"])["players"]}
+        values, team_ids, invite_ids, report = arena17.to_form(db, data, session["player_id"], candidate_ids,
+                                                               formats.DEFAULTS, _save_logo)
+    except arena17.Arena17Error as error:
+        flash(str(error), "error")
+        return redirect(url_for("tournaments.new"))
+    report.update(url=data["url"], name=data["name"], format=data["format"], status=data["status"],
+                  image=url_for("tournaments.arena17_image", championship_id=data["id"]) if data["image"] else "")
+    return _new_page(db, games, setting(db, "torneios_inscricao_max"), MultiDict(values), set(team_ids),
+                     set(invite_ids), report)
+
+
+@bp.get("/novo/arena17/imagem/<int:championship_id>")
+@player_required
+def arena17_image(championship_id):
+    """A imagem do campeonato do Arena17 pelo WE Camp (mesma origem: o recorte do navegador
+    - image-resize.js - lê a imagem; a do Arena17 direto não deixaria)."""
+    found = arena17.image(championship_id)
+    if found is None:
+        abort(404)
+    data, content_type = found
+    response = current_app.response_class(data, mimetype=content_type)
+    response.headers["Cache-Control"] = "private, max-age=600"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @bp.post("/<slug>/inscrever")

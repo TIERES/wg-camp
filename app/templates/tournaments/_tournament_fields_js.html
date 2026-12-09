@@ -258,6 +258,8 @@
     });
   });
   refreshTeams();
+  // Importado do Arena17: a lista começa só com os times marcados.
+  if (picker.hasAttribute('data-show-chosen')) showChosen(true);
 
   // Time avulso: cria na base (ou acha o que já tem esse nome) e marca na lista.
   function looseGroup() {

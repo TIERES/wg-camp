@@ -20,8 +20,38 @@
     <span class="field-title">Imagem do campeonato <small class="muted">(opcional)</small>{{ info_button('ajuda-imagem', 'Sobre a imagem do campeonato') }}</span>
     <div class="t-image-edit">
       <img id="t-image-preview" class="t-image-thumb" alt="" hidden>
-      <input type="file" name="image" accept="image/png,image/jpeg,image/webp" data-crop="480x600" data-preview="t-image-preview" aria-label="Escolher imagem do campeonato">
+      <input type="file" name="image" accept="image/png,image/jpeg,image/webp" data-crop="480x600" data-preview="t-image-preview" aria-label="Escolher imagem do campeonato" id="t-image">
     </div>
+    {% if arena17 and arena17.image %}
+    {# Importado do Arena17: a imagem de lá (pelo WE Camp - tournaments.arena17_image) entra no recorte. #}
+    <div class="arena17-image">
+      <img src="{{ arena17.image }}" alt="Imagem do campeonato no Arena17" class="t-image-thumb">
+      <button type="button" class="secondary" id="arena17-image-use" data-src="{{ arena17.image }}">Usar a imagem do Arena17</button>
+      <small class="muted" id="arena17-image-msg" aria-live="polite"></small>
+    </div>
+    <script>
+    (function () {
+      var button = document.getElementById('arena17-image-use'), input = document.getElementById('t-image');
+      var msg = document.getElementById('arena17-image-msg');
+      button.addEventListener('click', function () {
+        if (!window.DataTransfer) { msg.textContent = 'Este navegador não deixa usar a imagem daqui: baixe-a do Arena17 e escolha o arquivo.'; return; }
+        button.disabled = true;
+        fetch(button.dataset.src).then(function (r) {
+          if (!r.ok) throw new Error();
+          return r.blob();
+        }).then(function (blob) {
+          var transfer = new DataTransfer();
+          transfer.items.add(new File([blob], 'arena17.jpg', { type: blob.type || 'image/jpeg' }));
+          input.files = transfer.files;
+          input.dispatchEvent(new Event('change'));
+          msg.textContent = '';
+        }).catch(function () {
+          msg.textContent = 'Não deu para baixar a imagem do Arena17 agora.';
+        }).then(function () { button.disabled = false; });
+      });
+    })();
+    </script>
+    {% endif %}
   </div>
   {% call info_dialog('ajuda-imagem', 'Imagem do campeonato') %}
     <p>Logo ou arte do campeonato; aparece ao lado da capa do jogo, na página e nos cards.</p>
@@ -234,7 +264,7 @@
       </label>
     </div>
     <p class="muted" id="round-hint"{% if form.get('team_mode', 'free') != 'round' %} hidden{% endif %}>Ninguém fica com um time fixo: a cada partida, cada jogador escolhe o time no próprio jogo.</p>
-    <div id="team-picker">
+    <div id="team-picker"{% if arena17 and selected %} data-show-chosen{% endif %}>
       <p class="team-count-line">Times escolhidos: <strong id="team-count">0</strong> <small class="muted">(pelo menos um por vaga)</small></p>
       <div class="form-row team-tools">
         <label class="wide">Buscar time<input type="search" id="team-filter" maxlength="60" placeholder="Nome do time..." autocomplete="off"></label>

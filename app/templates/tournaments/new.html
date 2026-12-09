@@ -1,9 +1,50 @@
 {% extends 'base.html' %}{% from 'tournaments/_invite_picker.html' import invite_picker %}{% from '_helpers_picker.html' import helpers_picker %}{% from 'tournaments/_iso_picker.html' import iso_picker %}{% from '_dialog.html' import info_button, info_dialog %}{% import 'tournaments/_tournament_fields.html' as fields with context %}{% block title %}Criar campeonato · WE Camp{% endblock %}{% block content %}
-<h1>Criar campeonato</h1>
+<div class="page-title">
+  <h1>Criar campeonato</h1>
+  {% if games %}<div class="card-actions"><button type="button" class="secondary" data-dialog="importar-arena17" aria-haspopup="dialog">Importar campeonato do Arena17</button></div>{% endif %}
+</div>
 {% if not games %}<p class="notice error">Nenhum jogo cadastrado para campeonatos ainda. Peça à administração do WE Camp.</p>{% else %}
+{# Importar do Arena17 (tournaments.new_from_arena17): o link do campeonato; a tela volta com o cadastro preenchido. #}
+<dialog class="form-dialog" id="importar-arena17" aria-labelledby="importar-arena17-title">
+  <form method="post" action="{{ url_for('tournaments.new_from_arena17') }}" class="form-dialog-body" id="arena17-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2 id="importar-arena17-title">Importar campeonato do Arena17</h2>
+    <p>Cole o link do campeonato no Arena17. O WE Camp lê a página dele (a aba Info) e preenche este cadastro com o máximo que dá: nome, formato e fases, vagas, regulamento, imagem, times e os convites para quem tem conta aqui com o mesmo nick.</p>
+    <label>Link do campeonato<input type="url" name="arena17_url" required placeholder="https://www.arena17.com/campeonato/1093272" autocomplete="off"></label>
+    <p class="muted">Os times que não estão na base do WE Camp são procurados no football-logos.cc (com o escudo) e entram no grupo "Outros". O campeonato só é criado quando você conferir as etapas e clicar em "Criar campeonato".</p>
+    <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button id="arena17-submit">Importar</button></div>
+  </form>
+</dialog>
+<script>
+(function () {
+  // A leitura leva alguns segundos (o Arena17 e o football-logos.cc): trava o botão.
+  var form = document.getElementById('arena17-form'), button = document.getElementById('arena17-submit');
+  form.addEventListener('submit', function () { button.disabled = true; button.textContent = 'Importando...'; });
+  window.addEventListener('pageshow', function () { button.disabled = false; button.textContent = 'Importar'; });
+})();
+</script>
+{% if arena17 %}
+<section class="card arena17-report" aria-labelledby="arena17-report-title">
+  <h2 id="arena17-report-title">Importado do Arena17</h2>
+  <p><a href="{{ arena17.url }}" target="_blank" rel="noopener">{{ arena17.name }}</a> <small class="muted">({{ arena17.format or 'formato ?' }}{% if arena17.status %} · {{ arena17.status }}{% endif %})</small></p>
+  <p class="muted">Confira as etapas abaixo e clique em "Criar campeonato": nada foi criado ainda{% if arena17.teams and (arena17.teams['football-logos'] or arena17.teams.arena17) %}, só os times que faltavam na base (no grupo "Outros"){% endif %}.</p>
+  <div class="arena17-columns">
+    <div>
+      <h3>Preenchido</h3>
+      <ul>{% for item in arena17.filled %}<li>{{ item }}</li>{% endfor %}</ul>
+    </div>
+    {% if arena17.check %}
+    <div>
+      <h3>Confira</h3>
+      <ul>{% for item in arena17.check %}<li>{{ item }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 {# Em etapas (static/js/steps.js): Avançar confere os campos da etapa; o formulário é um só e vai inteiro em
    "Criar campeonato". Com o arquivo da ISO (etapa Patch), o envio mostra o progresso (static/js/upload-progress.js). #}
-<form method="post" class="form t-form" id="new-tournament" enctype="multipart/form-data" novalidate data-step-validate data-upload="{{ iso_max_bytes }}">
+<form method="post" action="{{ url_for('tournaments.new') }}" class="form t-form" id="new-tournament" enctype="multipart/form-data" novalidate data-step-validate data-upload="{{ iso_max_bytes }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="t-steps" data-steps="wizard"{% if form %} data-reached="all"{% endif %}>
     <ol class="t-steps-nav" role="tablist">
