@@ -42,6 +42,17 @@ def download_url(identifier, filename):
     return f"https://archive.org/download/{urllib.parse.quote(identifier)}/{urllib.parse.quote(filename)}"
 
 
+def meta_header_value(value):
+    """Valor de um cabeçalho x-archive-meta-*. Cabeçalho HTTP é latin-1: um
+    acento ("periódicos") chega ao archive.org como byte solto e ele responde
+    500 Internal Server Error (testado em 2026-12-10). Texto não ASCII vai no
+    formato uri(<UTF-8 em %XX>), que o archive.org decodifica."""
+    value = " ".join(str(value).split())  # quebra de linha não cabe num cabeçalho
+    if value.isascii():
+        return value
+    return f"uri({urllib.parse.quote(value, safe='')})"
+
+
 def upload_file(identifier, file_path, access_key, secret_key, remote_name=None,
                 content_type="application/octet-stream", item_metadata=None, progress=None):
     """PUTs file_path into item `identifier` as `remote_name` (defaults to
@@ -67,7 +78,7 @@ def upload_file(identifier, file_path, access_key, secret_key, remote_name=None,
         headers["x-archive-auto-make-bucket"] = "1"
         headers["x-archive-meta-mediatype"] = "data"
         for key, value in item_metadata.items():
-            headers[f"x-archive-meta-{key}"] = value
+            headers[f"x-archive-meta-{key}"] = meta_header_value(value)
     path = f"/{urllib.parse.quote(identifier)}/{urllib.parse.quote(filename)}"
 
     conn = http.client.HTTPSConnection("s3.us.archive.org", timeout=300)
@@ -86,18 +97,6 @@ def upload_file(identifier, file_path, access_key, secret_key, remote_name=None,
         raise ArchiveOrgError(f"archive.org retornou {response.status}: {body[:300].decode('utf-8', 'replace')}")
 
     return download_url(identifier, filename)
-
-
-def upload_zip(identifier, file_path, access_key, secret_key, collection, title, description=""):
-    """Uploads file_path to archive.org as a new item `identifier`
-    (created automatically on first upload). Returns the item's public
-    URL."""
-    upload_file(
-        identifier, file_path, access_key, secret_key,
-        content_type="application/zip",
-        item_metadata={"collection": collection, "title": title, "description": description},
-    )
-    return f"https://archive.org/details/{identifier}"
 
 
 def delete_file(identifier, filename, access_key, secret_key):

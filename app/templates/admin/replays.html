@@ -1,13 +1,23 @@
 {% extends 'base.html' %}{% from '_carousel.html' import carousel, list_note %}{% from '_icons.html' import icon %}{% block content %}
 <div class="page-title"><h1>Replays</h1></div>
-<section class="notice">
-{% if stale_count %}
-<p>{{ stale_count }} replay(s) com mais de {{ retention_days }} dias ({{ stale_size | filesize }}) prontos para limpeza.</p>
-<form method="post" action="{{ url_for('admin.replays_cleanup_generate') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Gerar backup e revisar limpeza</button></form>
-{% else %}
-<p>Nenhum replay com mais de {{ retention_days }} dias no momento.</p>
+<section class="notice replay-backup">
+<p><strong>Backup automático no archive.org</strong></p>
+<p>Todo dia {{ backup.day }} (a partir das {{ backup.hour }}h) os replays com mais de {{ backup.retention_days }} dias vão para um .zip, que é enviado ao item <a href="{{ backup.item_url }}" target="_blank" rel="noopener">wecamp-replays</a> do archive.org. Só depois que o archive.org confirma o arquivo (mesmo MD5) os replays e o .zip são removidos deste servidor; se algo falhar, nada é apagado e o site tenta de novo sozinho.</p>
+{% if not backup.configured %}<p class="notice error">As chaves do archive.org não estão configuradas (ARENA17_IA_ACCESS_KEY / ARENA17_IA_SECRET_KEY): o backup automático está parado.</p>{% endif %}
+<p>{% if backup.stale_count %}{{ backup.stale_count }} replay(s) com mais de {{ backup.retention_days }} dias ({{ backup.stale_size | filesize }}) esperando o backup.{% else %}Nenhum replay com mais de {{ backup.retention_days }} dias no momento.{% endif %}</p>
+{% set st = backup.status %}
+{% if st.state == 'running' %}<p><strong>Em andamento</strong> (desde {{ st.started_at | localtime('%d/%m/%Y %H:%M') }}): {{ st.step }}. Atualize a página para acompanhar.</p>
+{% elif st.state == 'interrupted' %}<p>A última execução foi interrompida no meio ({{ st.step }}), provavelmente por um reinício do site. Nada foi perdido: ela continua sozinha na próxima conferência.</p>
+{% elif st.state %}<p>Última execução ({{ 'manual' if st.trigger == 'manual' else 'automática' }}, {{ st.finished_at | localtime('%d/%m/%Y %H:%M') }}): {% if st.state == 'error' %}<strong>falhou</strong> - {% elif st.state == 'waiting' %}<strong>esperando o archive.org</strong> - {% endif %}{{ st.message }}</p>
 {% endif %}
-{% for label in pending_backups %}<p><a href="{{ url_for('admin.replays_cleanup_status', label=label) }}">Backup pendente: {{ label }}.zip</a></p>{% endfor %}
+{% if not backup.running %}<p>Próxima conferência: {{ backup.next_check }}.</p>{% endif %}
+{% for item in backup.pending %}<p>Esperando confirmação do archive.org: <a href="{{ url_for('admin.replays_cleanup_download', label=item.label) }}">{{ item.label }}.zip</a> ({{ item.replays }} replay(s), {{ item.bytes | filesize }}) - os replays continuam aqui até lá.</p>{% endfor %}
+<form method="post" action="{{ url_for('admin.replays_backup_run') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button{% if backup.running or not backup.configured %} disabled{% endif %}>Executar agora</button></form>
+{% if backup.history %}
+<details><summary>Backups enviados ({{ backup.history | length }})</summary>
+<ul>{% for item in backup.history %}<li><a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.name }}</a> - {{ item.replays }} replay(s), {{ item.bytes | filesize }}, confirmado em {{ item.at | localtime('%d/%m/%Y %H:%M') }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
 </section>
 <p class="muted">Aparecem os replays mais recentes (20, 50 ou 100, à direita, no alto da lista); para achar outro, use os filtros.</p>
 <form method="get" class="live-filters">

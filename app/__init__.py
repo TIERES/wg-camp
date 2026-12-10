@@ -166,6 +166,14 @@ def create_app(test_config=None):
     app.register_blueprint(announce_bp)
     app.jinja_env.filters["wcash"] = format_cents
 
+    from . import replay_backup
+
+    @app.before_request
+    def _replay_backup_check():
+        """Backup mensal dos replays antigos no archive.org (dia 10): não há
+        cron no servidor, então a conferência parte das requisições."""
+        replay_backup.maybe_start(app)
+
     @app.errorhandler(403)
     def forbidden(error):
         """Logado sem acesso (sem login, security.deny já pediu o login)."""
