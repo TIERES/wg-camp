@@ -12,12 +12,42 @@
   phase(document);
   // Nome do time e nick que não cabem na coluna do card (celular): a fonte diminui até a
   // palavra mais longa caber inteira, até 70% do tamanho, em vez de quebrar no meio
-  // ("MOROCC/O"). Abaixo disso, o overflow-wrap:anywhere do site.css quebra como antes.
+  // ("MOROCC/O"). Abaixo disso, o nome do time quebra (overflow-wrap:anywhere do site.css)
+  // e o nick, numa linha só, termina em "…" (site.css .live-player small).
   var MIN_SCALE = 0.7;
+  // Os nicks de um lado (2 x 2: dois), todos no mesmo tamanho: o que o mais longo precisa
+  // para caber ao lado da foto (time não identificado: .live-nick, sozinho na linha).
+  function fitNicks(team, room) {
+    var nicks = Array.prototype.slice.call(team.querySelectorAll('.live-player small, .live-player .live-nick'));
+    if (!nicks.length) return;
+    nicks.forEach(function (el) { el.style.fontSize = ''; });
+    var base = parseFloat(getComputedStyle(nicks[0]).fontSize), size = base;
+    // Quanto cabe para o nick: a coluna menos a foto e o espaço entre elas (foto em cima
+    // do nick, no popup de resultado: a coluna inteira). 1px de folga do arredondamento.
+    function avail(el) {
+      var row = el.parentNode, css = getComputedStyle(row), other = 0;
+      if (css.flexDirection.indexOf('column') === 0) return room - 1;
+      Array.prototype.forEach.call(row.children, function (c) {
+        if (c !== el) other += c.getBoundingClientRect().width + (parseFloat(css.columnGap) || 0);
+      });
+      return room - other - 1;
+    }
+    for (var i = 0; i < 12 && size > base * MIN_SCALE; i++) {
+      var need = size;
+      nicks.forEach(function (el) {
+        var w = el.scrollWidth, a = avail(el);  // scrollWidth: o nick inteiro, mesmo cortado
+        if (w > a) need = Math.min(need, size * Math.min(0.97, a / w));
+      });
+      if (need >= size) break;
+      size = Math.max(base * MIN_SCALE, need);
+      nicks.forEach(function (el) { el.style.fontSize = size + 'px'; });
+    }
+  }
   function fitTeam(team) {
     var room = team.getBoundingClientRect().width;
     if (!room) return;  // card escondido: o ResizeObserver chama de novo quando aparecer
-    team.querySelectorAll('strong, small').forEach(function (el) {
+    fitNicks(team, room);
+    team.querySelectorAll('strong:not(.live-nick)').forEach(function (el) {
       el.style.fontSize = '';
       el.style.overflowWrap = 'normal';
       el.style.width = 'min-content';  // a largura da palavra mais longa

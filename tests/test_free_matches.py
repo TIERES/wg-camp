@@ -217,7 +217,12 @@ class FreeMatchesTest(unittest.TestCase):
         self.assertIn('title="TIERES ganhou XP nesta partida">+%d XP</span>' % xp.points(0, 0), page)
         self.assertEqual(page.count("Não vale para o Ranking: sem XP."), 4)
         self.assertEqual(page.count("<dt>Arquivo</dt><dd>Euro.bin</dd>"), 2)
-        self.assertEqual(page.count("<strong>Não identificado</strong>"), 4)
+        self.assertNotIn("Não identificado", page)  # time não identificado: sem nome (o nick no lugar)
+        # ...e a foto com o rank no lugar do escudo, o nick grande embaixo (como no card do Ao vivo) -
+        # também nos amistosos com o placar informado, que não têm time: 5 popups, 2 lados.
+        self.assertEqual(page.count('class="live-crest-people"'), 10)
+        self.assertEqual(page.count('class="live-nick"'), 10)
+        self.assertEqual(page.count('class="avatar-wrap avatar-wrap-crest"'), 10)
         # Botões: o amistoso com o placar informado (sem partida no Ao vivo) só tem "Ver
         # amistoso"; a partida livre, "Ver partida" com o card dela no Ao vivo.
         self.assertEqual(page.count(">Ver amistoso</a>"), 3)
@@ -335,7 +340,7 @@ class FreeMatchesTest(unittest.TestCase):
         self.fresh()
         anonymous = self.app.test_client().get("/ao-vivo/cards", query_string={"partida": stopped}).get_data(as_text=True)
         self.assertIn('class="rank-badge rank-F"', anonymous)
-        self.assertIn("<small>TIERES</small>", anonymous)
+        self.assertIn('<strong class="live-nick">TIERES</strong>', anonymous)  # time não identificado: o nick no lugar
         self.assertNotIn("data-player-card", anonymous)
 
         url = "/torneios/partidas-livres/%d/" % stopped
