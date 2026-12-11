@@ -1332,7 +1332,7 @@ def card(db, match):
         view["people"] = _people(db, view["players"])
         if not view["players"]:
             view["players"] = ["Player %d" % number] if nobody else ["CPU"]
-            view["people"] = [{"id": None, "name": view["players"][0], "photo": False}]
+            view["people"] = [{"id": None, "name": view["players"][0]}]
         view["crest_people"] = [] if view["known"] else _crest_people(view["people"])
     from .broadcaster import card_view as broadcast_view
     return {"id": match["id"], "status": match["status"], "stale": stale, "is_test": match["is_test"],
@@ -1404,25 +1404,19 @@ def _shootout_winner(match, state):
 
 def _people(db, nicks):
     """Quem controla um lado do card: a conta de cada nick (id e o nome dela -
-    a foto com o rank, _avatar.html, e o link do perfil; photo = tem foto) ou
-    só o nick."""
+    a foto com o rank, _avatar.html, e o link do perfil) ou só o nick."""
     people = []
     for nick in nicks:
-        row = db.execute("SELECT id, username, avatar FROM players WHERE username = ? COLLATE NOCASE",
-                         (nick,)).fetchone()
-        people.append({"id": row["id"], "name": row["username"], "photo": bool(row["avatar"])} if row
-                      else {"id": None, "name": nick, "photo": False})
+        row = db.execute("SELECT id, username FROM players WHERE username = ? COLLATE NOCASE", (nick,)).fetchone()
+        people.append({"id": row["id"], "name": row["username"]} if row else {"id": None, "name": nick})
     return people
 
 
 def _crest_people(people):
     """Time não identificado: no lugar do escudo, as fotos de quem joga o lado
-    (2 x 2: lado a lado, uma sobre a outra) - primeiro (na frente) quem tem foto
-    e, entre iguais, o de rank melhor (mais XP). Sem conta (CPU, "Player N", nick
-    sem cadastro): nenhuma - fica o escudo."""
-    from .tournament import xp
-    known = [person for person in people if person["id"]]
-    return sorted(known, key=lambda person: (not person["photo"], -xp.player_xp(person["id"])))
+    (2 x 2: lado a lado, uma sobre a outra), na ordem dos jogadores no lado.
+    Sem conta (CPU, "Player N", nick sem cadastro): nenhuma - fica o escudo."""
+    return [person for person in people if person["id"]]
 
 
 def _free_final(db, match):
@@ -2766,6 +2760,13 @@ def friendly_games(db, friendly_row):
         teams = state.get("teams") or []
         players = [json.loads(match[key] or "[]") for key in ("local_players_json", "visita_players_json")]
         views = [_team_view(db, match, i, teams[i] if i < len(teams) else {}, players[i]) for i in (0, 1)]
+        # Time não identificado (como no card do Ao vivo): o nick no lugar do nome e
+        # a foto de quem joga, com o rank, no lugar do escudo.
+        for i, view in enumerate(views):
+            people = [] if view["known"] else _people(db, players[i])
+            view["crest_people"] = _crest_people(people)
+            if people:
+                view["name"] = " / ".join(person["name"] for person in people)
         goals = (match["local_goals"] or 0, match["visita_goals"] or 0)
         pens = state.get("pens") if (match["period"] or 0) >= 4 else None
         note = match["game_report"] or ""
@@ -2802,6 +2803,7 @@ def friendly_games(db, friendly_row):
             home, away = sides
             game.update(home_team=views[home]["name"], away_team=views[away]["name"],
                         home_image=views[home]["image"], away_image=views[away]["image"],
+                        home_people=views[home]["crest_people"], away_people=views[away]["crest_people"],
                         home_goals=goals[home], away_goals=goals[away],
                         pens=(pens[home], pens[away]) if pens and len(pens) == 2 else None)
             if summed:
@@ -2809,7 +2811,8 @@ def friendly_games(db, friendly_row):
                 total[1] += goals[away]
         else:
             game.update(home_team=views[0]["name"], away_team=views[1]["name"], home_image=views[0]["image"],
-                        away_image=views[1]["image"], home_goals=goals[0],
+                        away_image=views[1]["image"], home_people=views[0]["crest_people"],
+                        away_people=views[1]["crest_people"], home_goals=goals[0],
                         away_goals=goals[1], pens=None)
         games.append(game)
     return games, tuple(total)
@@ -2842,10 +2845,18 @@ def goal_events(db, match, ninety=False):
                 continue
             if ninety and (item[1] or 0) >= EXTRA_TIME_MINUTE:
                 continue
-            view = view or _team_view(db, match, side, team, nicks)
+            if view is None:
+                view = _team_view(db, match, side, team, nicks)
+                # Time não identificado (como no card do Ao vivo): o nick de quem jogou no lugar
+                # do nome e a foto dele, com o rank, no lugar do escudo.
+                people = [] if view["known"] else _people(db, nicks)
+                view["crest_people"] = _crest_people(people)
+                if people:
+                    view["name"] = " / ".join(person["name"] for person in people)
             events.append({"name": name, "assist": ((item[2] if len(item) > 2 else "") or "").strip(),
                            "pen": kind == "pen", "nick": " / ".join(nicks), "team": view["name"],
-                           "image": view["image"], "match_id": match["id"], "side": side})
+                           "image": view["image"], "people": view["crest_people"], "match_id": match["id"],
+                           "side": side})
     return events
 
 
@@ -2874,7 +2885,7 @@ def leaderboard(events, owners=None):
                 fresh = {"name": name, "nick": e["nick"]}
             row = table.setdefault(key, dict(fresh, goals=0, assists=0, pens=0, pending_goals=0,
                                              pending_assists=0, games=set(), parts={}))
-            row.update(team=e["team"], image=e["image"])
+            row.update(team=e["team"], image=e["image"], people=e.get("people") or [])
             if e.get("entry_id"):
                 row["entry_id"] = e["entry_id"]  # a inscrição de quem controlou (campeonato)
             row[field] += 1
@@ -2883,7 +2894,8 @@ def leaderboard(events, owners=None):
             if field == "goals" and e["pen"]:
                 row["pens"] += 1
             part = row["parts"].setdefault((name.casefold(), e["team"]), {
-                "name": name, "team": e["team"], "image": e["image"], "count": 0, "pending": 0})
+                "name": name, "team": e["team"], "image": e["image"], "people": e.get("people") or [],
+                "count": 0, "pending": 0})
             part["count"] += 1
             part["pending"] += int(bool(e.get("pending")))
 
@@ -2897,7 +2909,8 @@ def leaderboard(events, owners=None):
             parts = sorted(row["parts"].values(), key=lambda p: (-p["count"], p["name"].casefold()))
             teams = {}
             for part in parts:
-                team = teams.setdefault(part["team"], {"name": part["team"], "image": part["image"], "count": 0})
+                team = teams.setdefault(part["team"], {"name": part["team"], "image": part["image"],
+                                                       "people": part["people"], "count": 0})
                 team["count"] += part["count"]
             row.update(position=position, games=len(row["games"]), parts=parts,
                        teams=sorted(teams.values(), key=lambda t: (-t["count"], (t["name"] or "").casefold())))
@@ -2960,7 +2973,8 @@ def tournament_scorers(db, tournament_id, by_player=False):
 def _round_team(db, row, entry_id):
     """O time que a inscrição usou no jogo ("um time diferente a cada rodada":
     tournament_matches.home/away_team_*, o da base com a bandeira ou o que o
-    organizador escreveu): {"team", "image"}, ou None sem ele (fica o do card)."""
+    organizador escreveu): {"team", "image", "people": []} (sem as fotos do time
+    não identificado), ou None sem ele (fica o do card)."""
     from .tournaments import team_image
     if not entry_id:
         return None
@@ -2969,7 +2983,7 @@ def _round_team(db, row, entry_id):
     if not name:
         return None
     team = db.execute("SELECT * FROM teams WHERE id = ?", (team_id,)).fetchone() if team_id else None
-    return {"team": name, "image": team_image(team) if team else generated_badge(name)}
+    return {"team": name, "image": team_image(team) if team else generated_badge(name), "people": []}
 
 
 def _side_entry(row, side):

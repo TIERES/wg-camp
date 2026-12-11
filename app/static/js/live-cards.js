@@ -16,9 +16,9 @@
   // e o nick, numa linha só, termina em "…" (site.css .live-player small).
   var MIN_SCALE = 0.7;
   // Os nicks de um lado (2 x 2: dois), todos no mesmo tamanho: o que o mais longo precisa
-  // para caber ao lado da foto.
+  // para caber ao lado da foto (time não identificado: .live-nick, sozinho na linha).
   function fitNicks(team, room) {
-    var nicks = Array.prototype.slice.call(team.querySelectorAll('.live-player small'));
+    var nicks = Array.prototype.slice.call(team.querySelectorAll('.live-player small, .live-player .live-nick'));
     if (!nicks.length) return;
     nicks.forEach(function (el) { el.style.fontSize = ''; });
     var base = parseFloat(getComputedStyle(nicks[0]).fontSize), size = base;
@@ -47,7 +47,7 @@
     var room = team.getBoundingClientRect().width;
     if (!room) return;  // card escondido: o ResizeObserver chama de novo quando aparecer
     fitNicks(team, room);
-    team.querySelectorAll('strong').forEach(function (el) {
+    team.querySelectorAll('strong:not(.live-nick)').forEach(function (el) {
       el.style.fontSize = '';
       el.style.overflowWrap = 'normal';
       el.style.width = 'min-content';  // a largura da palavra mais longa

@@ -1,6 +1,6 @@
 {# Card de um amistoso (tournament/friendly.py) com as ações de quem está logado.
    Espera: labels (friendly.STATUS_LABELS) e needs_me (friendly.needs_me). #}
-{% from '_avatar.html' import avatar_button %}
+{% from '_avatar.html' import avatar, avatar_button %}
 {% from '_dialog.html' import form_dialog, info_button, info_dialog %}
 {% from '_carousel.html' import carousel_arrow, carousel_count %}
 {% from 'tournaments/_scorers.html' import scorer_boards %}
@@ -30,6 +30,12 @@
    gols - o link do nº cobre a linha, .fg-link) - o time de cada jogador do
    lado dele no card, com o escudo. Confirmado, cada jogo que vale tem o (i)
    com o XP que ele deu a cada jogador (cada jogo vale sozinho no XP). #}
+{# O escudo do time do jogo; time não identificado: a foto de quem jogou, com o rank
+   (2 x 2: uma sobre a outra), e o nick no lugar do nome (live.friendly_games). #}
+{% macro fg_crest(people, image) -%}
+{% if people %}<span class="fg-people">{% for pl in people %}{{ avatar(pl.id, pl.name, 'fg') }}{% endfor %}</span>
+{%- else %}<img class="fg-crest" src="{{ image }}" alt="" loading="lazy">{% endif %}
+{%- endmacro %}
 {% macro xp_delta(delta) -%}
 <span class="xp-delta {{ 'up' if delta > 0 else 'down' if delta < 0 }}">{{ '%+d'|format(delta) }} XP</span>
 {%- endmacro %}
@@ -51,9 +57,9 @@
     {% set can_confirm = per_game and mine and g.summed and not g.live and me not in g.confirmed_by %}
     <div class="fg-row{% if not g.summed %} not-summed{% endif %}{% if can_confirm %} fg-pending{% endif %}">
       <span class="fg-meta"><a class="fg-num fg-link" href="{{ g.url }}" title="Ver o card no Ao vivo (quem fez os gols)" aria-label="Jogo {{ g.number }}: ver o card no Ao vivo">{{ g.number }}</a><span class="fg-when"><span>{{ g.date }}</span><span>{{ g.time }}</span></span></span>
-      <span class="fg-team home"><span class="fg-name">{{ g.home_team }}</span><img class="fg-crest" src="{{ g.home_image }}" alt="" loading="lazy"></span>
+      <span class="fg-team home"><span class="fg-name">{{ g.home_team }}</span>{{ fg_crest(g.home_people, g.home_image) }}</span>
       <span class="fg-score"><strong>{{ g.home_goals }} x {{ g.away_goals }}</strong>{% if g.pens %}<small title="Pênaltis">({{ g.pens[0] }}x{{ g.pens[1] }})</small>{% endif %}{% if g.decider %}<small class="fg-decider" title="O jogo de desempate da soma empatada">{{ 'desempate (pênaltis)' if g.decider == 'pk' else 'desempate' }}</small>{% endif %}</span>
-      <span class="fg-team away"><img class="fg-crest" src="{{ g.away_image }}" alt="" loading="lazy"><span class="fg-name">{{ g.away_team }}</span></span>
+      <span class="fg-team away">{{ fg_crest(g.away_people, g.away_image) }}<span class="fg-name">{{ g.away_team }}</span></span>
       <span class="fg-status">{% if per_game and g.summed and not g.live %}{% if both %}<span class="fg-ok both" title="Confirmado pelos dois">✓✓</span>{% elif me in g.confirmed_by %}<span class="fg-ok" title="Você confirmou; falta {{ other }}">✓</span>{% endif %}{% endif %}{{ info_button('jogo-%d-%d' % (f.id, g.number), 'Jogo %d: situação%s' % (g.number, ' e XP' if confirmed and g.xp_key else '')) }}</span>
       {% if can_confirm %}
       {% set decide_penalty = g.quit and f.quitter_id and f.quitter_id != me %}

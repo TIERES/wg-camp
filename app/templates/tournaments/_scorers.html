@@ -5,6 +5,17 @@
    per_player (campeonato "um time diferente a cada rodada"): uma linha por
    jogador do WE Camp, com os times que usou; a bola abre a janela com os
    jogadores do jogo/times com que ele fez os gols (static/js/dialogs.js). #}
+{% from '_avatar.html' import avatar %}
+{# O escudo do time; time não identificado: a foto de quem jogou, com o rank (live.goal_events), e o nick no lugar do
+   nome - sem repetir embaixo do jogador; no celular, só a foto e o nick embaixo do jogador (site.css .scorer-nick). #}
+{% macro team_crest(image, people, title='') -%}
+{% if people %}<span class="scorer-people"{% if title %} title="{{ title }}"{% endif %}>{% for pl in people %}{{ avatar(pl.id, pl.name, 'fg') }}{% endfor %}</span>
+{%- else %}<img class="crest" src="{{ image }}" alt="{{ title }}"{% if title %} title="{{ title }}"{% endif %} loading="lazy">{% endif %}
+{%- endmacro %}
+{# O nick no lugar do nome do time: numa linha só, com "…" se for comprido (o inteiro no title). #}
+{% macro team_name(name, people) -%}
+{% if people %}<span class="scorer-nick" title="{{ name }}">{{ name }}</span>{% else %}<span>{{ name }}</span>{% endif %}
+{%- endmacro %}
 {% macro ball() %}<svg class="live-ball" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 4 3-1.5 4.5h-5L8 10z"/><path d="M12 3v4M21 10h-5M3 10h5M7 20l2.5-5.5M17 20l-2.5-5.5"/></svg>{% endmacro %}
 {% macro scorer_table(rows, field, title, empty, per_player=false) -%}
 {% set noun = ('gol a ser confirmado', 'gols a serem confirmados') if field == 'goals' else ('assistência a ser confirmada', 'assistências a serem confirmadas') %}
@@ -18,11 +29,11 @@
     <tbody>{% for r in rows %}{% set pend = r['pending_' ~ field] %}{% set label = r.name if per_player else r.name|player %}
       <tr class="{{ ['scorer-more' if loop.index > 10 else '', 'scorer-pending' if pend else '']|select|join(' ') }}"{% if loop.index > 10 %} hidden{% endif %}>
         <td class="num">{% if loop.first or r.position != loop.previtem.position %}{{ r.position }}º{% endif %}</td>
-        <td><span class="entry-name"><strong>{{ label }}</strong>{% if r.nick %}<small>{{ r.nick }}</small>{% endif %}</span></td>
+        <td><span class="entry-name"><strong>{{ label }}</strong>{% if r.nick %}<small{% if r.people %} class="scorer-nick-under"{% endif %}>{{ r.nick }}</small>{% endif %}</span></td>
         {% if per_player %}
-        <td><span class="scorer-teams">{% for team in r.teams[:4] %}<img class="crest" src="{{ team.image }}" alt="{{ team.name }}" title="{{ team.name }}" loading="lazy">{% endfor %}{% if r.teams|length > 4 %}<small>+{{ r.teams|length - 4 }}</small>{% endif %}{% if r.teams|length == 1 %}<span>{{ r.teams[0].name }}</span>{% endif %}</span></td>
+        <td><span class="scorer-teams">{% for team in r.teams[:4] %}{{ team_crest(team.image, team.people, team.name) }}{% endfor %}{% if r.teams|length > 4 %}<small>+{{ r.teams|length - 4 }}</small>{% endif %}{% if r.teams|length == 1 %}<span>{{ r.teams[0].name }}</span>{% endif %}</span></td>
         {% else %}
-        <td><span class="entry"><img class="crest" src="{{ r.image }}" alt="" loading="lazy"><span>{{ r.team }}</span></span></td>
+        <td><span class="entry">{{ team_crest(r.image, r.people) }}{{ team_name(r.team, r.people) }}</span></td>
         {% endif %}
         <td class="num">{% if pend %}{% set tip = '%s possui %d %s' % (label, pend, noun[0] if pend == 1 else noun[1]) %}<span class="tip-badge" tabindex="0" role="note" aria-label="{{ tip }}" data-tip="{{ tip }}">i</span> {% endif -%}
           {% if per_player %}{% set what = ('Gols de ' if field == 'goals' else 'Assistências de ') ~ label %}<button type="button" class="flip-ball scorer-ball" data-dialog="artilharia-{{ field }}-{{ loop.index }}" aria-haspopup="dialog" aria-label="{{ what }} por jogador/time" title="{{ what }} por jogador/time">{{ ball() }}</button>{% endif -%}
@@ -42,7 +53,7 @@
         <tbody>{% for p in r.parts %}
           <tr{% if p.pending %} class="scorer-pending"{% endif %}>
             <td><span class="entry-name"><strong>{{ p.name|player }}</strong>{% if p.pending %}<small>{{ p.pending }} a confirmar</small>{% endif %}</span></td>
-            <td><span class="entry"><img class="crest" src="{{ p.image }}" alt="" loading="lazy"><span>{{ p.team }}</span></span></td>
+            <td><span class="entry">{{ team_crest(p.image, p.people) }}{{ team_name(p.team, p.people) }}</span></td>
             <td class="num"><strong>{{ p.count }}</strong></td>
           </tr>
         {% endfor %}</tbody>

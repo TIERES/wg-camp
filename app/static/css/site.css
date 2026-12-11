@@ -633,6 +633,13 @@ div.evo-size-mid, div.evo-size-wide, span.evo-size-mid, span.evo-size-wide { dis
 .fg-when { display:grid; color:#9ca3af; font-size:.68rem; line-height:1.2; white-space:nowrap }
 .fg-team { display:flex; align-items:center; gap:.4rem; min-width:0 } .fg-team.home { justify-content:flex-end; text-align:right }
 .fg-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 } .fg-crest { width:22px; height:22px; object-fit:contain; flex:none }
+/* Time não identificado: a foto (com o rank) no lugar do escudo; 2 x 2, uma sobre a outra (_friendly.html fg_crest, _scorers.html team_crest). */
+.fg-people, .scorer-people { display:inline-flex; align-items:center; flex:none; line-height:0 } :is(.fg-people, .scorer-people) > :first-child { position:relative; z-index:1 } :is(.fg-people, .scorer-people) > * + * { margin-left:-8px }
+.avatar-fg { width:24px; height:24px; box-shadow:0 0 0 2px #111827 } .avatar-fg.avatar-initial { font-size:.7rem }
+.avatar-wrap-fg .rank-badge { min-width:13px; height:13px; padding:0 1px; border-width:1px; font-size:.5rem; right:-4px; bottom:-4px }
+.scorer-nick { display:inline-block; max-width:12rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle }
+.entry-name .scorer-nick-under { display:none }  /* o nick já está na coluna Time */
+@media (max-width:480px) { .scorer-nick { display:none } .entry-name .scorer-nick-under { display:block } }  /* celular: a coluna Time só com a foto */
 /* Coluna do placar com largura fixa: os escudos ficam alinhados em todas as linhas. */
 .fg-score { display:grid; justify-items:center; line-height:1.15; white-space:nowrap } .fg-score small { color:#9ca3af; font-size:.72rem } /* pênaltis embaixo */
 /* Só o (i) do jogo: a situação (Encerrado...) e o XP ficam na janela dele. */
@@ -1206,16 +1213,22 @@ a.record-card:focus-visible { outline:none }
    linha (2 x 2: as fotos alinhadas à esquerda), o bloco no meio da coluna. O nick numa
    linha só: live-cards.js (fitTeam) reduz a fonte até caber e, se nem assim, "…". */
 .live-players { display:grid; grid-template-columns:minmax(0, max-content); justify-content:center; justify-items:start; gap:.3rem; min-width:0; max-width:100% }
+.live-players:has(.live-nick) { justify-items:center; gap:.1rem }  /* o nick no lugar do nome do time: centralizado, como ele */
 .live-player { display:flex; align-items:center; gap:.35rem; min-width:0; max-width:100% }
 .live-player .avatar-btn { flex:none }
 .live-team .live-player small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; overflow-wrap:normal }
-/* Time não identificado: as fotos de quem joga no lugar do escudo, da altura dele (2 x 2:
-   lado a lado, a 2ª por baixo da 1ª, com o fundo do card entre as duas). */
+/* Time não identificado: as fotos (com o rank) de quem joga no lugar do escudo, da altura
+   dele (2 x 2: lado a lado, a 2ª por baixo da 1ª, com o fundo do card entre as duas) e o
+   nick no lugar do nome do time, do mesmo tamanho. */
 .live-crest-people { display:flex; justify-content:center; align-items:center; height:42px; line-height:0 }
 .live-crest-people .avatar-crest { width:42px; height:42px; box-shadow:0 0 0 2px var(--card) }
-.live-crest-people .avatar-crest:first-child { position:relative; z-index:1 }
-.live-crest-people .avatar-crest + .avatar-crest { margin-left:-12px }
+.live-crest-people > :first-child { position:relative; z-index:1 }
+.live-crest-people > * + * { margin-left:-12px }
 .avatar-crest.avatar-initial { font-size:1.1rem }
+.avatar-wrap-crest .rank-badge { min-width:18px; height:18px; font-size:.65rem; right:-3px; bottom:-3px }
+.live-team .live-player .live-nick { font-size:1.05rem; font-weight:700; font-style:normal; color:var(--text); line-height:1.3;
+  min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; overflow-wrap:normal }
+.live-nick a { color:inherit; text-decoration:none } .live-nick a:hover, .live-nick a:focus-visible { color:var(--accent); text-decoration:underline }
 .live-player small a { color:#cbd5e1; text-decoration:none } .live-player small a:hover, .live-player small a:focus-visible { color:var(--accent); text-decoration:underline }
 /* Card do Ao vivo com a ISO identificada: logos, nome e arquivo levam ao campeonato ou à ISO. */
 .live-logos > a { display:inline-flex; align-items:center; gap:inherit; border-radius:4px }

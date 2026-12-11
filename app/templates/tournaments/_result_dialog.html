@@ -24,9 +24,12 @@
   <div class="live-score result-score">
     {% for s in p.sides %}
     <div class="live-team{% if s.team and not s.team.known %} unknown{% endif %}">
-      {# Time não identificado: nem escudo "?" nem nome - a foto e o nick do jogador logo abaixo. #}
-      {% if s.team and s.team.known %}<img class="live-crest" src="{{ s.team.image }}" alt="" loading="lazy"><strong>{{ s.team.name }}</strong>{% endif %}
+      {# Time não identificado (ou sem time): a foto do jogador, com o rank, no lugar do
+         escudo e o nick grande no lugar do nome do time (como no card do Ao vivo). #}
+      {% if s.team and s.team.known %}<img class="live-crest" src="{{ s.team.image }}" alt="" loading="lazy"><strong>{{ s.team.name }}</strong>
       <span class="live-player">{{ avatar(s.id, s.name, 'md') }}<small><a href="{{ url_for('tournaments.player', nome=s.name) }}" title="Perfil de {{ s.name }}">{{ s.name }}</a></small></span>
+      {% else %}<span class="live-crest-people">{{ avatar(s.id, s.name, 'crest') }}</span>
+      <div class="live-players"><span class="live-player"><strong class="live-nick"><a href="{{ url_for('tournaments.player', nome=s.name) }}" title="Perfil de {{ s.name }}">{{ s.name }}</a></strong></span></div>{% endif %}
       {% if s.xp is not none %}<span class="xp-delta {{ 'up' if s.xp > 0 else 'down' if s.xp < 0 }}" title="{{ s.name }} {{ 'ganhou' if s.xp > 0 else 'perdeu' if s.xp < 0 else 'não ganhou nem perdeu' }} XP nesta partida">{{ '%+d'|format(s.xp) }} XP</span>{% endif %}
     </div>
     {% if loop.first %}<div class="live-mid"><div class="live-goals"><span>{{ r.goals_for }}</span><span class="live-x">×</span><span>{{ r.goals_against }}</span></div>

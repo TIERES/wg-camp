@@ -154,25 +154,26 @@ class LiveMatchesTest(unittest.TestCase):
 
     def test_unknown_team_shows_the_players_photos(self):
         """Time não identificado: no lugar do escudo "?", as fotos de quem joga o lado - no
-        2 x 2, as duas, primeiro quem tem foto e, entre iguais, o de mais XP (live._crest_people)."""
-        from unittest import mock
+        2 x 2, as duas, na ordem dos jogadores no lado (live._crest_people)."""
         with self.app.app_context():
             db = get_db()
-            gut = add_player(db, "GUT")
-            for nick in ("MTG", "JEFF"):
+            for nick in ("GUT", "MTG", "JEFF"):
                 add_player(db, nick)
             db.execute("UPDATE players SET avatar = 'abcdef0123456789abcdef01.webp' WHERE username = 'JEFF'")
             db.commit()
-        # 2 x 2: TIERES e GUT no LOCAL (nenhum com foto, GUT com mais XP); MTG e JEFF na VISITA.
+        # 2 x 2: TIERES e GUT no LOCAL; MTG e JEFF (com foto) na VISITA.
         self.post(state(pads=(0, 1, 0, 1)), players="TIERES,MTG,GUT,JEFF")
-        with mock.patch("app.tournament.xp.player_xp", lambda player_id: 50 if player_id == gut else 0):
-            html = self.cards()
+        html = self.cards()
         crests = [html[i:html.index("\n", i)] for i in [m.start() for m in re.finditer('class="live-crest-people"', html)]]
         self.assertEqual(len(crests), 2)
-        self.assertEqual(re.findall(r'avatar-initial" aria-hidden="true">(\w)<', crests[0]), ["G", "T"])
+        self.assertEqual(re.findall(r'avatar-initial" aria-hidden="true">(\w)<', crests[0]), ["T", "G"])
         self.assertIn('<img class="avatar avatar-crest" src="/imagens/avatar/abcdef0123456789abcdef01.webp"', crests[1])
-        self.assertLess(crests[1].index("<img"), crests[1].index(">M<"))
+        self.assertLess(crests[1].index(">M<"), crests[1].index("<img"))  # a foto do JEFF não passa na frente
         self.assertNotIn('class="live-crest"', html)  # sem o escudo "?"
+        # As fotos no lugar do escudo têm o rank; embaixo, só o nick (grande, como o nome do time), sem foto.
+        self.assertEqual(sum(crest.count('class="rank-badge') for crest in crests), 4)
+        self.assertEqual(html.count('class="live-nick"'), 4)
+        self.assertNotIn("avatar-sm", html)
         # Time identificado: o escudo dele, sem as fotos.
         self.post(state(kickoff=50000, names=("PAL99", "IND84"), slots=(20, 22), v=2))
         html = self.cards()
@@ -293,7 +294,7 @@ class LiveMatchesTest(unittest.TestCase):
                 db.commit()
 
         def players(text, **params):
-            return sorted(re.findall(r"<small>(P\d)</small>", self.cards(iso=text, **params)))
+            return sorted(re.findall(r'class="live-nick">(P\d)<', self.cards(iso=text, **params)))
         self.assertEqual(players("EUROCOPA 2004"), ["P0"])
         self.assertEqual(players("eurocopa 2004"), ["P0"])
         self.assertEqual(players("Copa Africana 2025"), ["P1"])
@@ -310,8 +311,8 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertIn('data-fixed="[&#34;Sem ISO&#34;]"', page)
         self.assertIn('data-options="[&#34;Copa Africana 2025&#34;, &#34;EUROCOPA 2004&#34;, &#34;Liga Master&#34;]"', page)
         self.assertIn("/ao-vivo/cards?iso=Sem+ISO", page)
-        self.assertIn("<small>P2</small>", page)
-        self.assertNotIn("<small>P0</small>", page)
+        self.assertIn('class="live-nick">P2<', page)
+        self.assertNotIn('class="live-nick">P0<', page)
 
     def test_final_agreement(self):
         self.post(state(period=1, clock=0, goals=(4, 4), final=True))
@@ -1828,7 +1829,15 @@ class LiveMatchesTest(unittest.TestCase):
         for score in ("2 x 1", "0 x 3", "1 x 3"):
             self.assertIn("<strong>%s</strong>" % score, page)
         self.assertEqual(page.count('title="Ver o card no Ao vivo (quem fez os gols)"'), 3)
-        self.assertEqual(page.count('class="fg-crest"'), 6)  # escudo dos dois times de cada partida
+        # Times não identificados: no lugar do escudo, a foto de cada um com o rank e, no lugar do nome, o nick.
+        self.assertEqual(page.count('class="fg-crest"'), 0)
+        self.assertEqual(page.count('class="fg-people"'), 6)
+        # ...e no verso, na coluna Time da artilharia e das assistências (2 artilheiros, 1 assistente).
+        self.assertEqual(page.count('class="scorer-people"'), 3)
+        self.assertEqual(page.count('class="avatar-wrap avatar-wrap-fg"'), 9)
+        self.assertEqual(page.count('<span class="fg-name">TIERES</span>'), 3)
+        self.assertEqual(page.count('<span class="fg-name">ANDERSHOW</span>'), 3)
+        self.assertNotIn("Não identificado", page)
         self.assertRegex(page, r'class="fg-when"><span>\d{2}/\d{2}/\d{4}</span><span>\d{2}:\d{2}</span>')
         # Na lista de amistosos: as partidas no card e, no topo, "Esperando você".
         listing = client.get("/torneios/amistosos").get_data(as_text=True)
@@ -2313,8 +2322,11 @@ class LiveMatchesTest(unittest.TestCase):
         page = client.get("/torneios/amistosos/%d" % fid).get_data(as_text=True)
         self.assertIn("Soma de 2 a confirmar deste amistoso", page)  # amistoso reportado, ainda sem confirmação
         scorers, assists = page.split("<h2>Assistências</h2>")
-        self.assertRegex(scorers, r"(?s)S\.Vryzas</strong><small>TIERES</small>.*?<strong>3</strong>")
-        self.assertRegex(scorers, r"(?s)J\.Leko</strong><small>ANDERSHOW</small>.*?<strong>2</strong>")
+        # Time não identificado: na coluna Time, a foto de quem jogou (com o rank) e o nick; o nick embaixo
+        # do jogador do jogo só aparece no celular (no lugar do da coluna Time - site.css .scorer-nick).
+        self.assertRegex(scorers, r"(?s)S\.Vryzas</strong><small class=\"scorer-nick-under\">TIERES</small></span></td>\s*<td><span class=\"entry\"><span class=\"scorer-people\">.*?rank-badge.*?<span class=\"scorer-nick\" title=\"TIERES\">TIERES</span>.*?<strong>3</strong>")
+        self.assertRegex(scorers, r"(?s)J\.Leko</strong><small class=\"scorer-nick-under\">ANDERSHOW</small></span></td>\s*<td><span class=\"entry\"><span class=\"scorer-people\">.*?<span class=\"scorer-nick\" title=\"ANDERSHOW\">ANDERSHOW</span>.*?<strong>2</strong>")
+        self.assertNotIn("Não identificado", page)
         self.assertRegex(assists, r"(?s)Karagounis.*?<strong>3</strong>")
 
     # --- Partida interrompida sem prazo e o Reconectar ---------------------------
