@@ -134,8 +134,10 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertEqual(len(match), 1)
         self.assertEqual((match[0]["reporters"], match[0]["local_goals"], match[0]["status"]), (2, 1, "live"))
         html = self.cards()
-        # Sem campeonato nem cadastro, o nome da tabela da ISO não vale sozinho.
-        for text in ("Não identificado", "TIERES", "ANDERSHOW", "1º tempo · 22&#39;", "S.Vryzas 17'",
+        # Sem campeonato nem cadastro, o nome da tabela da ISO não vale sozinho - e o card
+        # não mostra nome nenhum (o nick fica no lugar dele).
+        self.assertNotIn("Não identificado", html)
+        for text in ("TIERES", "ANDERSHOW", "1º tempo · 22&#39;", "S.Vryzas 17'",
                      "17' <small>(Karagounis)</small>", "Partida livre", "Ao vivo", "Euro vs Copa America 2004.bin"):
             self.assertIn(text, html)
         self.assertNotIn("Grecia", html)
@@ -606,7 +608,7 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertEqual(html.count("data-live-confirm="), 1)
         self.assertIn('href="/torneios/amistosos/%d" title="Contestar o placar"' % fid, html)  # sessão aberta: sem a janela
         reply = me.post("/ao-vivo/%d/confirmar" % live[0], data={"csrf_token": CSRF})
-        self.assertEqual(reply.json["message"], "Obrigado por confirmar a partida Não identificado x Não identificado")
+        self.assertEqual(reply.json["message"], "Obrigado por confirmar a partida TIERES x ANDERSHOW")
         self.assertEqual(tuple(self.rows("SELECT live_match_id, player_id FROM friendly_game_confirms")[0]),
                          (live[0], self.tieres))
         self.assertIn('>TIERES confirmou</span>', self.cards(me))

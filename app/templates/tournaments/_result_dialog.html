@@ -24,7 +24,7 @@
   <div class="live-score result-score">
     {% for s in p.sides %}
     <div class="live-team{% if s.team and not s.team.known %} unknown{% endif %}">
-      {% if s.team %}<img class="live-crest" src="{{ s.team.image }}" alt="" loading="lazy"><strong>{{ s.team.name }}</strong>{% endif %}
+      {% if s.team %}<img class="live-crest" src="{{ s.team.image }}" alt="" loading="lazy">{% if s.team.known %}<strong>{{ s.team.name }}</strong>{% endif %}{% endif %}
       <span class="live-player">{{ avatar(s.id, s.name, 'md') }}<small><a href="{{ url_for('tournaments.player', nome=s.name) }}" title="Perfil de {{ s.name }}">{{ s.name }}</a></small></span>
       {% if s.xp is not none %}<span class="xp-delta {{ 'up' if s.xp > 0 else 'down' if s.xp < 0 }}" title="{{ s.name }} {{ 'ganhou' if s.xp > 0 else 'perdeu' if s.xp < 0 else 'não ganhou nem perdeu' }} XP nesta partida">{{ '%+d'|format(s.xp) }} XP</span>{% endif %}
     </div>

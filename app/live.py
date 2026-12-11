@@ -1189,7 +1189,9 @@ def _confirmation(db, match, views):
     if match["is_test"] or match["status"] == "live":
         return None
     me = session.get("player_id")
-    label = "%s x %s" % (views[0]["name"], views[1]["name"])
+    # Time não identificado: os nicks daquele lado (o card também não mostra o nome).
+    label = "%s x %s" % tuple(v["name"] if v["known"] or not v["players"] else " / ".join(v["players"])
+                              for v in views[:2])
     info = {"label": label, "confirm_url": url_for("live.confirm", live_id=match["id"])}
     if match["tournament_match_id"]:
         row = db.execute(

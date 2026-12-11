@@ -217,7 +217,7 @@ class FreeMatchesTest(unittest.TestCase):
         self.assertIn('title="TIERES ganhou XP nesta partida">+%d XP</span>' % xp.points(0, 0), page)
         self.assertEqual(page.count("Não vale para o Ranking: sem XP."), 4)
         self.assertEqual(page.count("<dt>Arquivo</dt><dd>Euro.bin</dd>"), 2)
-        self.assertEqual(page.count("<strong>Não identificado</strong>"), 4)
+        self.assertNotIn("Não identificado", page)  # time não identificado: sem nome (o nick no lugar)
         # Botões: o amistoso com o placar informado (sem partida no Ao vivo) só tem "Ver
         # amistoso"; a partida livre, "Ver partida" com o card dela no Ao vivo.
         self.assertEqual(page.count(">Ver amistoso</a>"), 3)

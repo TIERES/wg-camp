@@ -1202,10 +1202,13 @@ a.record-card:focus-visible { outline:none }
 .back-button[hidden] { display:none }
 .back-button svg { width:1.2rem; height:1.2rem; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round }
 .back-button:hover, .back-button:focus-visible { border-color:var(--accent); color:var(--accent) }
-/* Card do Ao vivo: quem controla cada lado, com a foto e o rank (live._people). */
-.live-players { display:flex; flex-wrap:wrap; justify-content:center; gap:.3rem .7rem; min-width:0 }
-.live-player { display:inline-flex; align-items:center; gap:.35rem; min-width:0 }
+/* Card do Ao vivo: quem controla cada lado, com a foto e o rank (live._people) - um por
+   linha (2 x 2: as fotos alinhadas à esquerda), o bloco no meio da coluna. O nick numa
+   linha só: live-cards.js (fitTeam) reduz a fonte até caber e, se nem assim, "…". */
+.live-players { display:grid; grid-template-columns:minmax(0, max-content); justify-content:center; justify-items:start; gap:.3rem; min-width:0; max-width:100% }
+.live-player { display:flex; align-items:center; gap:.35rem; min-width:0; max-width:100% }
 .live-player .avatar-btn { flex:none }
+.live-team .live-player small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; overflow-wrap:normal }
 .live-player small a { color:#cbd5e1; text-decoration:none } .live-player small a:hover, .live-player small a:focus-visible { color:var(--accent); text-decoration:underline }
 /* Card do Ao vivo com a ISO identificada: logos, nome e arquivo levam ao campeonato ou à ISO. */
 .live-logos > a { display:inline-flex; align-items:center; gap:inherit; border-radius:4px }
