@@ -1332,7 +1332,8 @@ def card(db, match):
         view["people"] = _people(db, view["players"])
         if not view["players"]:
             view["players"] = ["Player %d" % number] if nobody else ["CPU"]
-            view["people"] = [{"id": None, "name": view["players"][0]}]
+            view["people"] = [{"id": None, "name": view["players"][0], "photo": False}]
+        view["crest_people"] = [] if view["known"] else _crest_people(view["people"])
     from .broadcaster import card_view as broadcast_view
     return {"id": match["id"], "status": match["status"], "stale": stale, "is_test": match["is_test"],
             "reconnecting": reconnecting,
@@ -1403,12 +1404,25 @@ def _shootout_winner(match, state):
 
 def _people(db, nicks):
     """Quem controla um lado do card: a conta de cada nick (id e o nome dela -
-    a foto com o rank, _avatar.html, e o link do perfil) ou só o nick."""
+    a foto com o rank, _avatar.html, e o link do perfil; photo = tem foto) ou
+    só o nick."""
     people = []
     for nick in nicks:
-        row = db.execute("SELECT id, username FROM players WHERE username = ? COLLATE NOCASE", (nick,)).fetchone()
-        people.append({"id": row["id"], "name": row["username"]} if row else {"id": None, "name": nick})
+        row = db.execute("SELECT id, username, avatar FROM players WHERE username = ? COLLATE NOCASE",
+                         (nick,)).fetchone()
+        people.append({"id": row["id"], "name": row["username"], "photo": bool(row["avatar"])} if row
+                      else {"id": None, "name": nick, "photo": False})
     return people
+
+
+def _crest_people(people):
+    """Time não identificado: no lugar do escudo, as fotos de quem joga o lado
+    (2 x 2: lado a lado, uma sobre a outra) - primeiro (na frente) quem tem foto
+    e, entre iguais, o de rank melhor (mais XP). Sem conta (CPU, "Player N", nick
+    sem cadastro): nenhuma - fica o escudo."""
+    from .tournament import xp
+    known = [person for person in people if person["id"]]
+    return sorted(known, key=lambda person: (not person["photo"], -xp.player_xp(person["id"])))
 
 
 def _free_final(db, match):

@@ -1209,6 +1209,13 @@ a.record-card:focus-visible { outline:none }
 .live-player { display:flex; align-items:center; gap:.35rem; min-width:0; max-width:100% }
 .live-player .avatar-btn { flex:none }
 .live-team .live-player small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; overflow-wrap:normal }
+/* Time não identificado: as fotos de quem joga no lugar do escudo, da altura dele (2 x 2:
+   lado a lado, a 2ª por baixo da 1ª, com o fundo do card entre as duas). */
+.live-crest-people { display:flex; justify-content:center; align-items:center; height:42px; line-height:0 }
+.live-crest-people .avatar-crest { width:42px; height:42px; box-shadow:0 0 0 2px var(--card) }
+.live-crest-people .avatar-crest:first-child { position:relative; z-index:1 }
+.live-crest-people .avatar-crest + .avatar-crest { margin-left:-12px }
+.avatar-crest.avatar-initial { font-size:1.1rem }
 .live-player small a { color:#cbd5e1; text-decoration:none } .live-player small a:hover, .live-player small a:focus-visible { color:var(--accent); text-decoration:underline }
 /* Card do Ao vivo com a ISO identificada: logos, nome e arquivo levam ao campeonato ou à ISO. */
 .live-logos > a { display:inline-flex; align-items:center; gap:inherit; border-radius:4px }

@@ -44,7 +44,10 @@
   <div class="live-score">
     {% for t in (a, b) %}
     <div class="live-team{% if not t.known %} unknown{% endif %}">
-      <img class="live-crest" src="{{ t.image }}" alt="" loading="lazy">
+      {# Time não identificado: no lugar do escudo, as fotos de quem joga o lado (2 x 2: lado
+         a lado, sobrepostas - na frente quem tem foto, depois o rank melhor; live._crest_people). #}
+      {% if t.crest_people %}<span class="live-crest-people">{% for pl in t.crest_people %}{{ avatar(pl.id, pl.name, 'crest', rank=false) }}{% endfor %}</span>
+      {% else %}<img class="live-crest" src="{{ t.image }}" alt="" loading="lazy">{% endif %}
       {# Time não identificado: sem nome - o nick fica no lugar dele. #}
       {% if t.known %}<strong>{{ t.name }}</strong>{% endif %}
       {# Quem controla o lado, um por linha (2 x 2: os dois, fotos alinhadas à esquerda):

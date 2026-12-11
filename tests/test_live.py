@@ -152,6 +152,33 @@ class LiveMatchesTest(unittest.TestCase):
         self.assertNotIn("FINLAND", self.cards())
         self.assertEqual(self.rows("SELECT ram_name FROM iso_team_slots WHERE slot = 16")[0]["ram_name"], "")
 
+    def test_unknown_team_shows_the_players_photos(self):
+        """Time não identificado: no lugar do escudo "?", as fotos de quem joga o lado - no
+        2 x 2, as duas, primeiro quem tem foto e, entre iguais, o de mais XP (live._crest_people)."""
+        from unittest import mock
+        with self.app.app_context():
+            db = get_db()
+            gut = add_player(db, "GUT")
+            for nick in ("MTG", "JEFF"):
+                add_player(db, nick)
+            db.execute("UPDATE players SET avatar = 'abcdef0123456789abcdef01.webp' WHERE username = 'JEFF'")
+            db.commit()
+        # 2 x 2: TIERES e GUT no LOCAL (nenhum com foto, GUT com mais XP); MTG e JEFF na VISITA.
+        self.post(state(pads=(0, 1, 0, 1)), players="TIERES,MTG,GUT,JEFF")
+        with mock.patch("app.tournament.xp.player_xp", lambda player_id: 50 if player_id == gut else 0):
+            html = self.cards()
+        crests = [html[i:html.index("\n", i)] for i in [m.start() for m in re.finditer('class="live-crest-people"', html)]]
+        self.assertEqual(len(crests), 2)
+        self.assertEqual(re.findall(r'avatar-initial" aria-hidden="true">(\w)<', crests[0]), ["G", "T"])
+        self.assertIn('<img class="avatar avatar-crest" src="/imagens/avatar/abcdef0123456789abcdef01.webp"', crests[1])
+        self.assertLess(crests[1].index("<img"), crests[1].index(">M<"))
+        self.assertNotIn('class="live-crest"', html)  # sem o escudo "?"
+        # Time identificado: o escudo dele, sem as fotos.
+        self.post(state(kickoff=50000, names=("PAL99", "IND84"), slots=(20, 22), v=2))
+        html = self.cards()
+        self.assertEqual(html.count('class="live-crest"'), 2)
+        self.assertEqual(html.count('class="live-crest-people"'), 2)  # só os do card do 2 x 2
+
     def test_select_screen_names(self):
         # v2: o nome da tela de seleção de times ("PAL99", "IND84"), como o jogo mostra.
         self.post(state(names=("PAL99", "IND84"), v=2))
