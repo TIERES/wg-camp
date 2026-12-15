@@ -15,6 +15,8 @@ bp = Blueprint("spectate", __name__, url_prefix="/spectate")
 
 # Matches the session id the kaillera-client DLL generates ("<pid>-<unix-ts>").
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# O state do começo de um card (checkpoint_name), cru ou compactado (state_pack).
+CHECKPOINT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\.c\d+\.state(\.n02z)?$")
 
 # A single GET /stream response never returns more than this many bytes, so a
 # spectator far behind live still gets bounded, steadily-progressing chunks
@@ -381,8 +383,11 @@ def _live_states_dir():
 # (<sessão>.c<quadro>.state) - só servem enquanto a partida/sessão está no ar
 # (uns 4,5 MB cada): os de mais de STATE_KEEP são apagados (prune_live_states),
 # no máximo a cada PRUNE_EVERY, pela ingestão do Stream ao vivo (sempre que há
-# partida) e quando chega um state novo.
+# partida) e quando chega um state novo. Os dos cards ficam CHECKPOINT_KEEP: a
+# reprise de um card começa por ele, sem avançar o replay desde o quadro 0
+# (broadcaster.replay_frames); depois disso ela avança rápido até o card.
 STATE_KEEP = timedelta(days=1)
+CHECKPOINT_KEEP = timedelta(days=7)
 PRUNE_EVERY = 3600  # segundos
 _last_prune = 0.0
 
@@ -396,10 +401,13 @@ def prune_live_states(force=False):
         return 0
     _last_prune = stamp
     limit = stamp - STATE_KEEP.total_seconds()
+    card_limit = stamp - CHECKPOINT_KEEP.total_seconds()
     removed = 0
     for old in _live_states_dir().glob("*.state*"):
+        # <sessão>.c<quadro>.state e o compactado (.n02z); o .part de um envio parado não.
+        card = CHECKPOINT_RE.match(old.name) is not None
         try:
-            if old.stat().st_mtime < limit:
+            if old.stat().st_mtime < (card_limit if card else limit):
                 old.unlink()
                 removed += 1
         except OSError:
@@ -508,7 +516,8 @@ def _send_state(state_name):
 # o "Repeat" ou o pontapé - live_matches.setup_frame): o broadcaster começa a
 # transmissão dele carregando-o, sem avançar a sessão desde o quadro 0. Cada
 # card tem o seu (o "Ir ao vivo!" não o substitui); só servem enquanto a
-# partida passa - apagados depois de STATE_KEEP (prune_live_states).
+# partida passa e na reprise dele - apagados depois de CHECKPOINT_KEEP
+# (prune_live_states).
 
 
 def checkpoint_name(session_id, card):

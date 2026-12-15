@@ -326,8 +326,10 @@ class BroadcasterTest(unittest.TestCase):
         self.assertEqual((row["reason"], row["replay"], row["status"]), ("admin", 1, "queued"))
         job = self.poll()[1]["jobs"][0]  # não é cancelada por a partida já ter terminado
         self.assertEqual((job["action"], job["session_id"], job["replay"]), ("start", "replay1", True))
-        # O .krec inteiro: do quadro 0, sem avanço rápido, até o fim do replay (sem quadro de parada).
-        self.assertEqual((job["start_frame"], job["stop_frame"]), (0, None))
+        # Só o card: do começo dele (sem o state do começo - fork antigo: LEAD_FRAMES antes do
+        # pontapé, em avanço rápido) até TAIL_FRAMES depois do último quadro informado.
+        self.assertEqual((job["start_frame"], job["checkpoint"], job["stop_frame"]),
+                         (5000 - LEAD_FRAMES, 0, 120000 + TAIL_FRAMES))
         self.assertEqual(job["ending"], "fim")  # terminou no apito: o vídeo de fim no fim do replay
         self.assertTrue(job["title"].startswith("Reprise: TIERES x ANDERSHOW | Partida livre"))
         self.assertIn("Reprise da partida de ", job["description"])
@@ -341,6 +343,62 @@ class BroadcasterTest(unittest.TestCase):
         self.assertIn("Ver no YouTube", html)
         self.assertNotIn(">Transmitir<", html)  # já foi ao ar
         self.assertIn("(reprise)", admin.get("/admin/transmissoes").get_data(as_text=True))
+
+    def test_replay_of_one_card_among_several_in_the_same_session(self):
+        """A sala jogou duas partidas no mesmo Stream ao vivo: a reprise de cada card é
+        só ele - do state do começo dele (ou avanço rápido até lá) ao fim dele."""
+        self.post(self.played_state(setup=900, whistle=1900, kickoff=1800, frame=8000))
+        self.post(self.played_state(setup=900, whistle=1900, kickoff=1800, frame=60000, period=1, clock=0,
+                                    final=True))
+        self.post(self.wait_state(setup=70000, frame=70100))
+        self.post(self.played_state(setup=70000, whistle=71000, kickoff=70800, frame=80000))
+        self.post(self.played_state(setup=70000, whistle=71000, kickoff=70800, frame=130000, period=1, clock=0,
+                                    final=True))
+        cards = self.rows("SELECT id, status, setup_frame FROM live_matches ORDER BY id")
+        self.assertEqual([(c["status"], c["setup_frame"]) for c in cards], [("finished", 900), ("finished", 70000)])
+        self.finished_session()
+        self.assertEqual(self.upload_checkpoint(70000, sid="replay1").status_code, 204)
+        admin = self.admin()
+        admin.post("/ao-vivo/%d/transmitir" % cards[1]["id"], data={"csrf_token": CSRF, "transmitir": "1"})
+        job = self.poll()[1]["jobs"][0]
+        self.assertEqual((job["session_id"], job["replay"], job["start_frame"], job["checkpoint"], job["stop_frame"]),
+                         ("replay1", True, 70000, 70000, 130000 + TAIL_FRAMES))
+        self.assertEqual(job["ending"], "fim")
+        self.poll([{"id": job["id"], "state": "ended"}])
+        # O 1º card, sem o state do começo no servidor: avança rápido até ele.
+        admin.post("/ao-vivo/%d/transmitir" % cards[0]["id"], data={"csrf_token": CSRF, "transmitir": "1"})
+        job = self.poll()[1]["jobs"][0]
+        self.assertEqual((job["start_frame"], job["checkpoint"], job["stop_frame"]), (900, 0, 60000 + TAIL_FRAMES))
+
+    def test_replay_of_a_reconnected_match_goes_to_the_end_of_the_first_replay(self):
+        """A partida que caiu e foi retomada: o replay da sessão em que começou acaba na
+        queda (o resto está na sessão do Reconectar) - do começo do card até o fim dele."""
+        from app.broadcaster import replay_frames
+        self.post(state(kickoff=5000, frame=8000))
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE live_matches SET status = 'finished', frame_base = 30000")
+            match = db.execute("SELECT * FROM live_matches").fetchone()
+            self.assertEqual(replay_frames(db, match), (5000 - LEAD_FRAMES, None))
+
+    def test_card_savestates_stay_longer_than_the_go_live_one(self):
+        """O state do começo de um card fica CHECKPOINT_KEEP (a reprise começa por ele);
+        o do "Ir ao vivo!" e o .part de um envio parado, STATE_KEEP."""
+        import os
+        import time
+        from app.spectate import _live_states_dir, prune_live_states
+        with self.app.app_context():
+            folder = _live_states_dir()
+            ages = {"s1.c900.state": 3, "s1.c900.state.n02z": 3, "s1.c5000.state": 8, "s1.state": 3,
+                    "s1.state.n02z": 3, "s1.c7000.state.part": 3, "s2.state": 0}
+            for name, days in ages.items():
+                path = folder / name
+                path.write_bytes(b"x")
+                stamp = time.time() - days * 86400 - 60
+                os.utime(path, (stamp, stamp))
+            prune_live_states(force=True)
+            self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                             ["s1.c900.state", "s1.c900.state.n02z", "s2.state"])
 
     def test_live_match_takes_the_only_slot_from_a_replay(self):
         replay_id = self.finished_free_match()

@@ -39,6 +39,12 @@ RECONNECT_CARD da sessão nova); sem ele em RECONNECT_WAIT, não é transmitida.
 A transmissão que acabou com a queda volta para a fila quando a partida
 retomada aparece (requeue_reconnected): uma live nova no YouTube.
 
+A reprise (card encerrado, "Transmitir" do administrador) é só o trecho do card
+no replay da sessão (replay_frames) - a sala pode ter jogado várias partidas na
+mesma sessão: começa pelo state do começo do card, se ainda estiver no servidor
+(spectate.CHECKPOINT_KEEP), ou avança rápido até lá, e para TAIL_FRAMES depois do
+último quadro informado.
+
 Antes do jogo o agente põe no ar um vídeo de espera e, no fim, um de
 encerramento: "fim" quando a partida terminou no apito, "interrompida" quando
 alguém saiu antes, a transmissão foi cancelada ou o Stream ao vivo acabou antes
@@ -161,7 +167,8 @@ def get_for_match(db, live_id):
 def request_broadcast(db, live_id):
     """Administrador: "Transmitir" no card. Ao vivo, a partida vai ao vivo; encerrada
     (campeonato que não foi ao ar, amistoso, partida livre), vai como reprise: o
-    replay inteiro do Stream ao vivo, se ele ainda estiver no servidor. (ok, mensagem)."""
+    trecho do card no replay do Stream ao vivo (replay_frames), se ele ainda
+    estiver no servidor. (ok, mensagem)."""
     match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
     if match is None:
         return False, "Partida não encontrada."
@@ -264,13 +271,30 @@ def start_frame(match):
     return max(0, (match["kickoff_frame"] or 0) - LEAD_FRAMES)
 
 
+def replay_frames(db, match):
+    """A reprise só do card (o replay pode ter várias partidas da mesma sala -
+    Walter, 2026-12-15): (começo, parada) no replay da sessão em que ele começou.
+    O começo é o do card (setup_frame, ou LEAD_FRAMES antes do pontapé); a parada,
+    TAIL_FRAMES depois do último quadro informado. Partida que caiu e foi retomada
+    pelo Reconectar (frame_base/reconnect_session): os quadros depois da queda são
+    de outra sessão - vai até o fim do replay (a queda), sem parada."""
+    start = match["setup_frame"] or max(0, (match["kickoff_frame"] or 0) - LEAD_FRAMES)
+    if match["frame_base"] or match["reconnect_session"]:
+        return start, None
+    stop = stop_frame(db, match)
+    return start, (stop if stop - TAIL_FRAMES > start else None)
+
+
 def _checkpoint(db, broadcast, match):
     """O state save do começo do card que o broadcaster carrega (o quadro dele,
     a chave em /spectate/<sessão>/checkpoint) - 0: avança rápido até start_frame.
-    A partida retomada pelo Reconectar: o do 1º quadro ao vivo (RECONNECT_CARD)."""
+    A partida retomada pelo Reconectar: o do 1º quadro ao vivo (RECONNECT_CARD).
+    A reprise: o do começo do card, se ainda estiver no servidor (CHECKPOINT_KEEP)."""
     from .spectate import has_checkpoint
     if broadcast["replay"]:
-        return 0
+        card = match["setup_frame"]
+        return card if card and broadcast["start_frame"] == card and has_checkpoint(
+            broadcast["session_id"], card) else 0
     if reconnected(db, match, broadcast["session_id"]):
         return RECONNECT_CARD if has_checkpoint(broadcast["session_id"], RECONNECT_CARD) else 0
     if not match["setup_frame"] or broadcast["start_frame"] != match["setup_frame"]:
@@ -404,8 +428,8 @@ def _start_job(db, broadcast, match):
             "game_file": _file_name(match), "start_frame": broadcast["start_frame"],
             # O state save do começo do card (0 = sem ele: avançar até start_frame).
             "checkpoint": _checkpoint(db, broadcast, match),
-            # Partida que terminou antes de o agente confirmar: o quadro do fim já vem aqui
-            # (a reprise não tem: vai até o fim do replay).
+            # Partida que terminou antes de o agente confirmar, ou a reprise: o quadro do fim
+            # já vem aqui (reprise sem ele - Reconectar: vai até o fim do replay).
             "stop_frame": broadcast["stop_frame"], "replay": bool(broadcast["replay"]), "title": title,
             # Os nicks na ordem da sala (P1, P2...: os números em cima dos jogadores no jogo),
             # para o agente escrever no overlay do vídeo.
@@ -510,7 +534,8 @@ def _actions(db, agent, reported):
             # Dada há pouco e o agente ainda não confirmou: manda de novo (a resposta pode ter se perdido).
             actions.append(_start_job(db, row, match))
         if (match is None or match["status"] != "live") and not row["replay"]:
-            # (A reprise vai até o fim do replay: o RetroArch sai sozinho quando ele acaba.)
+            # (A reprise já recebeu a parada no start - replay_frames; sem ela, o RetroArch
+            # sai sozinho quando o replay acaba.)
             actions.append({"id": row["id"], "action": "stop", "stop_frame": _stop_at(db, row, match),
                             "ending": _ending(match)})
     slots = agent["slots"] if agent["slots"] is not None else 1
@@ -553,10 +578,11 @@ def _actions(db, agent, reported):
         elif not row["replay"] and _waits_checkpoint(match, session_id):
             continue  # o state save do começo do card ainda subindo do PC do host
         stamp = now()
-        # Reprise: o .krec inteiro, do quadro 0 ao fim (sem avanço rápido nem corte - Walter, 2026-11-18).
+        # Reprise: só o card, do começo dele (state save ou avanço rápido) até o fim (replay_frames).
+        first, stop = replay_frames(db, match) if row["replay"] else (start_frame(match), row["stop_frame"])
         db.execute("UPDATE broadcasts SET status = 'assigned', agent_id = ?, session_id = ?, start_frame = ?, "
-                   "assigned_at = ?, updated_at = ? WHERE id = ?",
-                   (agent["id"], session_id, 0 if row["replay"] else start_frame(match), stamp, stamp, row["id"]))
+                   "stop_frame = ?, assigned_at = ?, updated_at = ? WHERE id = ?",
+                   (agent["id"], session_id, first, stop, stamp, stamp, row["id"]))
         actions.append(_start_job(db, db.execute("SELECT * FROM broadcasts WHERE id = ?", (row["id"],)).fetchone(), match))
         free -= 1
     return actions
