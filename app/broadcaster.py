@@ -30,6 +30,15 @@ rápido até lá, sem transmitir - LEAD_FRAMES antes do pontapé, no card sem
 começo. Quando o card termina, ela para TAIL_FRAMES depois do último quadro
 informado - a sala pode seguir com outra partida.
 
+A partida retomada pelo Reconectar fica numa sessão nova (live_sessions.resume_of
+= o replay retomado), que começa no boot do jogo, passa por quadros do replay e
+só então carrega o ponto salvo - sem marca de onde. Do quadro 0 o broadcaster
+mostrava a abertura e os menus do jogo com os comandos da partida. Por isso ela
+começa pelo state que o PC do host manda no 1º quadro ao vivo (o card
+RECONNECT_CARD da sessão nova); sem ele em RECONNECT_WAIT, não é transmitida.
+A transmissão que acabou com a queda volta para a fila quando a partida
+retomada aparece (requeue_reconnected): uma live nova no YouTube.
+
 Antes do jogo o agente põe no ar um vídeo de espera e, no fim, um de
 encerramento: "fim" quando a partida terminou no apito, "interrompida" quando
 alguém saiu antes, a transmissão foi cancelada ou o Stream ao vivo acabou antes
@@ -58,6 +67,14 @@ LOST = timedelta(minutes=2)   # dada a um agente que não falou dela por esse te
 # O state do começo do card ainda não chegou (alguns MB subindo do PC do host):
 # a transmissão espera por ele esse tempo, contado do card; depois avança rápido.
 CHECKPOINT_WAIT = timedelta(seconds=90)
+# O card do state do 1º quadro ao vivo de um Reconectar (o fork: KAILLERA_RECONNECT_CARD);
+# o começo de um card de verdade nunca é o quadro 1 (a sessão começa no boot do jogo).
+RECONNECT_CARD = 1
+# Esse state chega com a partida retomada já rolando; sem ele, a transmissão falha.
+RECONNECT_WAIT = timedelta(seconds=180)
+# A transmissão da queda só volta para a fila depois que o agente a esqueceu
+# (ele guarda o trabalho até contar o fim duas vezes - agent.ps1).
+REQUEUE_AFTER = timedelta(seconds=60)
 ONLINE = timedelta(seconds=60)
 POLL_SECONDS = 5
 TITLE_MAX = 100
@@ -190,6 +207,14 @@ def find_session(db, match):
     if not players:
         return None
     replay = match["status"] != "live"
+    if not replay and match["reconnect_session"]:
+        # Reaberta pelo Reconectar: a sessão nova começou depois do card - a que
+        # continua o replay escolhido (live_sessions.resume_of).
+        for row in db.execute("SELECT session_id, game_name, player_names FROM live_sessions "
+                              "WHERE resume_of = ? AND status = 'live' ORDER BY started_at DESC LIMIT 5",
+                              (match["reconnect_session"],)).fetchall():
+            if _session_fits(row, match, players):
+                return row["session_id"]
     for row in db.execute("SELECT session_id, game_name, player_names, status, stored_name, ended_at FROM live_sessions "
                           "WHERE started_at <= ? %s ORDER BY started_at DESC LIMIT 20"
                           % ("" if replay else "AND status = 'live'"),
@@ -201,18 +226,37 @@ def find_session(db, match):
                 continue  # terminou antes da partida
             if not (Path(current_app.config["LIVE_DIR"]) / row["stored_name"]).is_file():
                 continue  # replay apagado (limpeza dos replays antigos)
-        if match["room"] and row["game_name"].casefold() != match["room"].casefold():
-            continue
-        if players <= _nicks((row["player_names"] or "").split(",")):
+        if _session_fits(row, match, players):
             return row["session_id"]
     return None
+
+
+def _session_fits(row, match, players):
+    """A sessão é do mesmo jogo da sala e tem todos os jogadores do card?"""
+    if not row["game_name"]:
+        return False
+    if match["room"] and row["game_name"].casefold() != match["room"].casefold():
+        return False
+    return players <= _nicks((row["player_names"] or "").split(","))
+
+
+def reconnected(db, match, session_id):
+    """A transmissão desta partida é a de uma partida retomada pelo Reconectar na
+    sessão session_id (ela continua um replay) - não um card novo jogado nela
+    depois, que tem o próprio começo (setup_frame)?"""
+    if not session_id:
+        return False
+    row = db.execute("SELECT resume_of FROM live_sessions WHERE session_id = ?", (session_id,)).fetchone()
+    if row is None or not row["resume_of"]:
+        return False
+    return bool(match["reconnect_session"] or match["frame_base"] or not match["setup_frame"])
 
 
 def start_frame(match):
     """O começo do card (fork novo: a tela de configuração, o "Repeat" ou o
     pontapé - o state save do host é dali) ou LEAD_FRAMES antes do pontapé; a
-    partida retomada pelo Reconectar (os quadros recomeçam na sessão nova)
-    desde o começo."""
+    partida retomada pelo Reconectar, 0: ela só vai ao ar pelo state do 1º quadro
+    ao vivo (_checkpoint), que o broadcaster carrega no lugar do avanço."""
     if match["frame_base"] or match["reconnect_session"]:
         return 0
     if match["setup_frame"]:
@@ -220,11 +264,16 @@ def start_frame(match):
     return max(0, (match["kickoff_frame"] or 0) - LEAD_FRAMES)
 
 
-def _checkpoint(broadcast, match):
+def _checkpoint(db, broadcast, match):
     """O state save do começo do card que o broadcaster carrega (o quadro dele,
-    a chave em /spectate/<sessão>/checkpoint) - 0: avança rápido até start_frame."""
+    a chave em /spectate/<sessão>/checkpoint) - 0: avança rápido até start_frame.
+    A partida retomada pelo Reconectar: o do 1º quadro ao vivo (RECONNECT_CARD)."""
     from .spectate import has_checkpoint
-    if broadcast["replay"] or not match["setup_frame"] or broadcast["start_frame"] != match["setup_frame"]:
+    if broadcast["replay"]:
+        return 0
+    if reconnected(db, match, broadcast["session_id"]):
+        return RECONNECT_CARD if has_checkpoint(broadcast["session_id"], RECONNECT_CARD) else 0
+    if not match["setup_frame"] or broadcast["start_frame"] != match["setup_frame"]:
         return 0
     return match["setup_frame"] if has_checkpoint(broadcast["session_id"], match["setup_frame"]) else 0
 
@@ -354,7 +403,7 @@ def _start_job(db, broadcast, match):
     return {"id": broadcast["id"], "action": "start", "session_id": broadcast["session_id"], "room": match["room"],
             "game_file": _file_name(match), "start_frame": broadcast["start_frame"],
             # O state save do começo do card (0 = sem ele: avançar até start_frame).
-            "checkpoint": _checkpoint(broadcast, match),
+            "checkpoint": _checkpoint(db, broadcast, match),
             # Partida que terminou antes de o agente confirmar: o quadro do fim já vem aqui
             # (a reprise não tem: vai até o fim do replay).
             "stop_frame": broadcast["stop_frame"], "replay": bool(broadcast["replay"]), "title": title,
@@ -490,7 +539,18 @@ def _actions(db, agent, reported):
                 db.execute("UPDATE broadcasts SET status = 'failed', error = 'O replay da partida não está mais no "
                            "servidor.', ended_at = ?, updated_at = ? WHERE id = ?", (now(), now(), row["id"]))
             continue  # ao vivo: o Stream ao vivo da partida ainda não chegou - fica na fila
-        if not row["replay"] and _waits_checkpoint(match, session_id):
+        if not row["replay"] and reconnected(db, match, session_id):
+            from .spectate import has_checkpoint
+            if not has_checkpoint(session_id, RECONNECT_CARD):
+                if (row["updated_at"] or "") >= _ago(RECONNECT_WAIT):
+                    continue  # o state do 1º quadro ao vivo ainda subindo do PC do host
+                # Sem ele, do quadro 0 sairia o boot e os menus do jogo com os comandos da partida.
+                db.execute("UPDATE broadcasts SET status = 'failed', session_id = ?, error = 'O PC do host não "
+                           "mandou o state da partida retomada pelo Reconectar (RetroArch TIERES antigo?): sem ele "
+                           "o vídeo sairia errado.', ended_at = ?, updated_at = ? WHERE id = ?",
+                           (session_id, now(), now(), row["id"]))
+                continue
+        elif not row["replay"] and _waits_checkpoint(match, session_id):
             continue  # o state save do começo do card ainda subindo do PC do host
         stamp = now()
         # Reprise: o .krec inteiro, do quadro 0 ao fim (sem avanço rápido nem corte - Walter, 2026-11-18).
@@ -508,6 +568,25 @@ def _waits_checkpoint(match, session_id):
     if not match["setup_frame"] or match["frame_base"] or match["reconnect_session"]:
         return False
     return not has_checkpoint(session_id, match["setup_frame"]) and match["started_at"] >= _ago(CHECKPOINT_WAIT)
+
+
+def requeue_reconnected(db):
+    """A transmissão que acabou com a queda (o Stream ao vivo do host terminou)
+    volta para a fila quando a partida retomada pelo Reconectar aparece na
+    sessão nova: o agente cria outra live e o broadcaster começa pelo state do
+    1º quadro ao vivo. A cancelada pelo administrador fica cancelada."""
+    for row in db.execute(
+            "SELECT b.id AS broadcast_id, b.session_id AS broadcast_session, m.* FROM broadcasts b "
+            "JOIN live_matches m ON m.id = b.live_match_id WHERE b.status IN ('done', 'failed') AND b.replay = 0 "
+            "AND b.ended_at IS NOT NULL AND b.ended_at < ? AND m.status = 'live' AND m.reconnect_session IS NOT NULL "
+            "AND m.reconnecting_at IS NULL AND m.is_test = 0 AND m.hidden = 0",
+            (_ago(REQUEUE_AFTER),)).fetchall():
+        session_id = find_session(db, row)
+        if session_id is None or session_id == row["broadcast_session"] or not reconnected(db, row, session_id):
+            continue
+        db.execute("UPDATE broadcasts SET status = 'queued', agent_id = NULL, session_id = NULL, start_frame = NULL, "
+                   "stop_frame = NULL, youtube_id = NULL, youtube_url = NULL, error = '', assigned_at = NULL, "
+                   "started_at = NULL, ended_at = NULL, updated_at = ? WHERE id = ?", (now(), row["broadcast_id"]))
 
 
 @api_bp.post("/poll")
@@ -528,6 +607,7 @@ def api_poll():
     jobs = data.get("jobs") if isinstance(data.get("jobs"), list) else []
     reported = _apply_reports(db, agent, [job for job in jobs if isinstance(job, dict)])
     queue_matches(db)
+    requeue_reconnected(db)
     actions = _actions(db, agent, reported)
     db.commit()
     return jsonify(ok=1, jobs=actions, poll_seconds=POLL_SECONDS)

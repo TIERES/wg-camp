@@ -39,13 +39,14 @@ class BroadcasterTest(unittest.TestCase):
 
     # --- ajudantes ---------------------------------------------------------------
 
-    def session(self, sid="sess1", players="TIERES, ANDERSHOW", game=ROOM, minutes=5, status="live"):
-        """O Stream ao vivo da sala (começou nos menus, antes do card)."""
+    def session(self, sid="sess1", players="TIERES, ANDERSHOW", game=ROOM, minutes=5, status="live", resume_of=None):
+        """O Stream ao vivo da sala (começou nos menus, antes do card). resume_of: a
+        sessão de um Reconectar (o replay que ela continua)."""
         with self.app.app_context():
             db = get_db()
             db.execute("INSERT INTO live_sessions (session_id, game_name, player_names, status, stored_name, started_at, "
-                       "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (sid, game, players, status, sid + ".krec",
-                                                                    _ago(minutes), now()))
+                       "updated_at, resume_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (sid, game, players, status, sid + ".krec", _ago(minutes), now(), resume_of))
             db.commit()
 
     def poll(self, jobs=(), token=TOKEN, slots=1, **status):
@@ -494,6 +495,88 @@ class BroadcasterTest(unittest.TestCase):
             data = reply.data
             reply.close()
             self.assertEqual(data, older)
+
+    # --- A partida retomada pelo Reconectar ------------------------------------------
+
+    reconnect = base.LiveMatchesTest.reconnect
+
+    def dropped_broadcast(self):
+        """Liga: TIERES x ANDERSHOW ao vivo no YouTube (sessão sess1) até o TIERES
+        cair aos 30000 quadros; a live acabou com "interrompida" há 2 minutos."""
+        self.make_tournament()
+        self.post(state(kickoff=5000, frame=8000))
+        self.session()
+        bid = self.poll()[1]["jobs"][0]["id"]
+        self.poll([{"id": bid, "state": "live", "youtube_url": "https://youtu.be/antes"}])
+        self.left(state(kickoff=5000, frame=30000))
+        self.assertEqual(self.poll([{"id": bid, "state": "live"}])[1]["jobs"][0]["ending"], "interrompida")
+        self.poll([{"id": bid, "state": "ended"}])
+        with self.app.app_context():
+            get_db().execute("UPDATE broadcasts SET ended_at = ?", (_ago(2),))
+            get_db().execute("UPDATE live_sessions SET status = 'finished', ended_at = ?", (now(),))
+            get_db().commit()
+        return bid
+
+    def resume(self, frame=30, **changes):
+        """O host escolheu o replay sess1 no Reconectar e liberou os controles: a sessão
+        nova (sess2) e o placar retomado (os quadros do 1)."""
+        if not self.rows("SELECT 1 FROM live_sessions WHERE session_id = 'sess2'"):
+            self.reconnect("sess1")
+            self.session("sess2", resume_of="sess1", minutes=1)
+        self.post(state(kickoff=0, frame=frame, clock=6000, goals=(0, 1), **changes), resume="sess1")
+
+    def test_reconnected_match_starts_from_the_hosts_go_live_savestate(self):
+        from app.broadcaster import RECONNECT_CARD
+        bid = self.dropped_broadcast()
+        self.resume()
+        # A transmissão volta para a fila, mas o state do 1º quadro ao vivo ainda está subindo.
+        self.assertEqual(self.poll()[1]["jobs"], [])
+        row = self.broadcast()[0]
+        self.assertEqual((row["id"], row["status"], row["youtube_url"]), (bid, "queued", None))
+        # Chegou: a sessão nova, do state (nunca do quadro 0, que mostraria o boot e os menus do jogo).
+        self.assertEqual(self.upload_checkpoint(RECONNECT_CARD, sid="sess2").status_code, 204)
+        job = self.poll()[1]["jobs"][0]
+        self.assertEqual((job["id"], job["session_id"], job["start_frame"], job["checkpoint"]),
+                         (bid, "sess2", 0, RECONNECT_CARD))
+        self.assertEqual(job["players"], ["TIERES", "ANDERSHOW"])
+        self.poll([{"id": bid, "state": "live", "youtube_url": "https://youtu.be/depois"}])
+        # O fim: o quadro de parada na contagem da partida retomada (a do state).
+        self.resume(frame=90000, period=1, final=True)
+        stop = self.poll([{"id": bid, "state": "live"}])[1]["jobs"]
+        self.assertEqual(stop, [{"id": bid, "action": "stop", "stop_frame": 90000 + TAIL_FRAMES, "ending": "fim"}])
+
+    def test_reconnected_match_without_the_savestate_is_not_broadcast(self):
+        bid = self.dropped_broadcast()
+        self.resume()
+        self.assertEqual(self.poll()[1]["jobs"], [])
+        with self.app.app_context():
+            get_db().execute("UPDATE broadcasts SET updated_at = ?", (_ago(4),))
+            get_db().commit()
+        # Host com um RetroArch TIERES antigo: do quadro 0 o vídeo sairia errado - não vai ao ar.
+        self.assertEqual(self.poll()[1]["jobs"], [])
+        row = self.broadcast()[0]
+        self.assertEqual((row["id"], row["status"], row["session_id"]), (bid, "failed", "sess2"))
+        self.assertIn("Reconectar", row["error"])
+        # E não volta para a fila a cada poll (a mesma sessão).
+        with self.app.app_context():
+            get_db().execute("UPDATE broadcasts SET ended_at = ?", (_ago(2),))
+            get_db().commit()
+        self.assertEqual(self.poll()[1]["jobs"], [])
+        self.assertEqual(self.broadcast()[0]["status"], "failed")
+
+    def test_new_card_played_in_a_reconnect_session_uses_its_own_start(self):
+        """Depois da partida retomada, a revanche na mesma sala (sessão do Reconectar)
+        começa pelo state do começo do card dela, como sempre."""
+        from app.broadcaster import reconnected
+        self.session("sess2", resume_of="sess1")
+        self.make_tournament()
+        self.post(self.wait_state(setup=40000, frame=40300))
+        with self.app.app_context():
+            match = get_db().execute("SELECT * FROM live_matches").fetchone()
+            self.assertFalse(reconnected(get_db(), match, "sess2"))
+        self.assertEqual(self.upload_checkpoint(40000, sid="sess2").status_code, 204)
+        job = self.poll()[1]["jobs"][0]
+        self.assertEqual((job["session_id"], job["start_frame"], job["checkpoint"]), ("sess2", 40000, 40000))
 
     def test_checkpoint_upload_and_download(self):
         self.session()
