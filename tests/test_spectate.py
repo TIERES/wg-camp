@@ -84,19 +84,26 @@ class SpectateIngestTest(unittest.TestCase):
         states = self.live_dir / "live_states"
         states.mkdir(parents=True)
         day_ago = time.time() - 25 * 3600
-        names = {"old-golive": "1-1.state", "old-card": "1-1.c3450.state", "old-part": "1-1.c900.state.part",
-                 "old-packed": "1-1.c3450.state.n02z",  # a cópia compactada (app/state_pack.py)
-                 "new-golive": "2-2.state", "new-card": "2-2.c41070.state"}
+        week_ago = time.time() - 8 * 24 * 3600
+        # O do começo de um card fica 7 dias (spectate.CHECKPOINT_KEEP: a reprise do card começa por
+        # ele); o do "Ir ao vivo!" e o .part de um envio parado, 1 dia.
+        names = {"old-golive": "1-1.state", "old-part": "1-1.c900.state.part",
+                 "week-card": "1-1.c3450.state",
+                 "week-packed": "1-1.c3450.state.n02z",  # a cópia compactada (app/state_pack.py)
+                 "new-golive": "2-2.state", "new-card": "2-2.c41070.state",
+                 "day-card": "3-3.c900.state", "day-packed": "3-3.c900.state.n02z"}
         for key, name in names.items():
             (states / name).write_bytes(b"x")
-            if key.startswith("old"):
-                os.utime(states / name, (day_ago, day_ago))
+            stamp = {"old": day_ago, "week": week_ago, "day": day_ago}.get(key.split("-")[0])
+            if stamp:
+                os.utime(states / name, (stamp, stamp))
         spectate._last_prune = 0.0
         reply = self.client.post("/spectate/ingest", data=build_header() + frame_record(),
                                  headers={"X-Session-Id": "111-222", "X-Sequence": "0"},
                                  content_type="application/octet-stream")
         self.assertEqual(reply.status_code, 204)
-        self.assertEqual(sorted(p.name for p in states.iterdir()), sorted([names["new-golive"], names["new-card"]]))
+        self.assertEqual(sorted(p.name for p in states.iterdir()),
+                         sorted([names["new-golive"], names["new-card"], names["day-card"], names["day-packed"]]))
         # De novo dentro da hora: não varre a pasta outra vez.
         (states / "3-3.state").write_bytes(b"x")
         os.utime(states / "3-3.state", (day_ago, day_ago))
