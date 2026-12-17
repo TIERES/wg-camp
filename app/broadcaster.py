@@ -635,7 +635,7 @@ IDLE_MINUTES = (10, 24 * 60)
 
 
 def parse_mac(text):
-    """"f0:4d:a2:e7:b7:18" (ou com "-", ou sem nada) -> em minúsculas com ":"; None se não é um MAC."""
+    """"f0:00:00:00:00:01" (ou com "-", ou sem nada) -> em minúsculas com ":"; None se não é um MAC."""
     digits = re.sub(r"[\s:.-]", "", text or "").lower()
     if not re.fullmatch(r"[0-9a-f]{12}", digits):
         return None
