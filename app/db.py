@@ -1186,7 +1186,18 @@ CREATE TABLE IF NOT EXISTS broadcast_agents (
     version TEXT NOT NULL DEFAULT '',
     status_json TEXT NOT NULL DEFAULT '{}',
     last_seen_at TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    -- Ligar e desligar sozinho (broadcaster.wake_for_queue / _shutdown_due): 1 = o site
+    -- manda desligar depois de idle_minutes sem nada para transmitir e liga de novo
+    -- com o pacote mágico (Wake on LAN: o MAC do PC, o endereço e a porta UDP do roteador).
+    power_auto INTEGER NOT NULL DEFAULT 0,
+    idle_minutes INTEGER NOT NULL DEFAULT 60,
+    wol_mac TEXT NOT NULL DEFAULT '',
+    wol_host TEXT NOT NULL DEFAULT '',
+    wol_port INTEGER NOT NULL DEFAULT 9,
+    idle_since TEXT,   -- ligado e sem nada para fazer desde
+    shutdown_at TEXT,  -- o site mandou desligar (NULL depois que ele volta a consultar)
+    wake_sent_at TEXT  -- o último pacote mágico
 );
 
 CREATE TABLE IF NOT EXISTS broadcasts (
@@ -1397,6 +1408,13 @@ def migrate_db():
     if "replay" not in {column["name"] for column in database.execute("PRAGMA table_info(broadcasts)")}:
         database.execute("ALTER TABLE broadcasts ADD COLUMN replay INTEGER NOT NULL DEFAULT 0")
     allow_broadcast_reasons(database)
+    agent_columns = {column["name"] for column in database.execute("PRAGMA table_info(broadcast_agents)")}
+    for name, ddl in (("power_auto", "INTEGER NOT NULL DEFAULT 0"), ("idle_minutes", "INTEGER NOT NULL DEFAULT 60"),
+                      ("wol_mac", "TEXT NOT NULL DEFAULT ''"), ("wol_host", "TEXT NOT NULL DEFAULT ''"),
+                      ("wol_port", "INTEGER NOT NULL DEFAULT 9"), ("idle_since", "TEXT"), ("shutdown_at", "TEXT"),
+                      ("wake_sent_at", "TEXT")):
+        if name not in agent_columns:
+            database.execute(f"ALTER TABLE broadcast_agents ADD COLUMN {name} {ddl}")
     database.executescript(BROADCAST_DDL)  # o índice da tabela refeita
     # Jogos dos amistosos com placar lido do jogo de antes da tabela friendly_games.
     from .live import backfill_friendly_games

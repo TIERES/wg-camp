@@ -267,6 +267,10 @@ def api_match():
             db.execute("UPDATE live_matches SET status = 'abandoned', waiting = 0, finished_at = COALESCE(finished_at, ?), "
                        "updated_at = ? WHERE id = ? AND status = 'live'", (now(), now(), live_id))
     db.commit()
+    if not is_test:
+        # O broadcaster desligado não consulta o site: a partida que vai ao YouTube é que o liga.
+        from .broadcaster import wake_for_queue
+        wake_for_queue(db)
     # Avisos na tela do jogo (o DLL 0.38+ mostra notice1, notice2... 15 s, como "WE Camp"):
     # o que a partida vale, quando ela fica ligada a um campeonato/amistoso, e o fim
     # que deixa o confronto empatado (o que jogar agora).

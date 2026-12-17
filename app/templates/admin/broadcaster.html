@@ -1,4 +1,13 @@
 {% extends 'base.html' %}{% block title %}Transmissões no YouTube · Administração{% endblock %}{% block content %}
+{% macro power_fields(a) %}
+  <label class="check"><input type="checkbox" name="power_auto" value="1"{% if a and a.power_auto %} checked{% endif %}> Desligar sem partidas e ligar sozinho quando houver</label>
+  <div class="bc-row">
+    <label>Desligar depois de (minutos)<input type="number" name="idle_minutes" min="10" max="1440" value="{{ a.idle_minutes if a else 60 }}"></label>
+    <label>Endereço MAC do PC<input name="wol_mac" maxlength="17" placeholder="f0:00:00:00:00:01" value="{{ a.wol_mac if a else '' }}"></label>
+    <label>Endereço do roteador<input name="wol_host" maxlength="253" placeholder="casa.exemplo.com.br" value="{{ a.wol_host if a else '' }}"></label>
+    <label>Porta do roteador (UDP)<input type="number" name="wol_port" min="1" max="65535" value="{{ a.wol_port if a else 9 }}"></label>
+  </div>
+{% endmacro %}
 <div class="page-title"><h1>Transmissões no YouTube</h1><a href="{{ url_for('live.index') }}">Ver partidas ao vivo</a></div>
 <p class="muted">O broadcaster é um PC com o RetroArch TIERES em modo broadcaster: ele assiste a partida pelo Watch Live e manda o jogo para o YouTube. Os jogos de campeonato entram na fila sozinhos (se a opção abaixo estiver ligada); qualquer outra partida ao vivo entra pelo botão "Transmitir" do card no Ao vivo. A live começa 10 s antes do pontapé inicial e termina 10 s depois do fim da partida. Antes do jogo vai ao ar um vídeo de espera e, no fim, um de encerramento ("partida encerrada" ou, quando alguém sai antes do apito final, "problema técnico"). Num card encerrado, o "Transmitir" manda a reprise: o replay inteiro da sala, do começo ao fim, enquanto ele estiver no servidor. Com todas as vagas ocupadas, um jogo ao vivo de campeonato interrompe uma reprise.</p>
 
@@ -10,15 +19,28 @@
   {% for a in agents %}
     <tr>
       <td>{{ a.row.name }}</td>
-      <td>{% if a.online %}<span class="badge">Conectado</span>{% else %}<span class="badge live-hidden-badge">Desconectado</span>{% endif %}</td>
+      <td>{% if a.online %}<span class="badge">Conectado</span>{% elif a.waking %}<span class="badge live-hidden-badge">Ligando...</span>{% elif a.off %}<span class="badge live-hidden-badge">Desligado (sem partidas)</span>{% else %}<span class="badge live-hidden-badge">Desconectado</span>{% endif %}</td>
       <td>{{ format_local(a.row.last_seen_at, '%d/%m/%Y %H:%M:%S') if a.row.last_seen_at else 'nunca' }}</td>
       <td>{{ a.row.slots }}</td>
       <td>{{ a.row.version or '—' }}</td>
-      <td><small>{% if a.status.cpu is not none and a.status.cpu is defined %}CPU {{ a.status.cpu }}% · {% endif %}{% if a.status.youtube %}YouTube: {{ a.status.youtube }} · {% endif %}{% if a.status.isos is defined %}{{ a.status.isos }} ISO(s){% endif %}{% if a.status.downloading %} · baixando {{ a.status.downloading }}{% endif %}{% if a.status.disk_free_gb is defined %} · {{ a.status.disk_free_gb }} GB livres{% endif %}{% if a.status.pacote %} · pacote {{ a.status.pacote }}{% endif %}{% if a.status.atualizacao %} · atualização: {{ a.status.atualizacao }}{% endif %}</small></td>
+      <td><small>{% if a.status.cpu is not none and a.status.cpu is defined %}CPU {{ a.status.cpu }}% · {% endif %}{% if a.status.youtube %}YouTube: {{ a.status.youtube }} · {% endif %}{% if a.status.isos is defined %}{{ a.status.isos }} ISO(s){% endif %}{% if a.status.downloading %} · baixando {{ a.status.downloading }}{% endif %}{% if a.status.disk_free_gb is defined %} · {{ a.status.disk_free_gb }} GB livres{% endif %}{% if a.status.pacote %} · pacote {{ a.status.pacote }}{% endif %}{% if a.status.atualizacao %} · atualização: {{ a.status.atualizacao }}{% endif %}{% if a.online and a.status.ocupado %} · ocupado: {{ a.status.ocupado }}{% endif %}</small></td>
     </tr>
   {% endfor %}
   </tbody>
 </table></div>
+{% for a in agents %}
+<h3>Energia: {{ a.row.name }}</h3>
+<form method="post" class="bc-settings">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ a.row.id }}">
+  {{ power_fields(a.row) }}
+  <div class="bc-row">
+    <button class="secondary" name="acao" value="energia">Salvar energia</button>
+    {% if a.can_wake and not a.online %}<button class="secondary" name="acao" value="ligar">Ligar agora</button>{% endif %}
+  </div>
+  {% if a.row.power_auto and a.online and not a.status.desliga %}<p class="bc-hint"><small>O agente deste PC ainda não sabe desligar: atualize o pacote do broadcaster.</small></p>{% endif %}
+</form>
+{% endfor %}
+<p class="bc-hint"><small>O site liga o PC com o pacote mágico (Wake on LAN), enviado à porta UDP do roteador, que precisa encaminhá-lo ao PC. Ele não desliga durante uma transmissão, um job da Jenkins ou um download, e no PC aparece um aviso 1 minuto antes (<code>shutdown /a</code> cancela). Desligado, a Jenkins desse PC também fica fora do ar: use "Ligar agora".</small></p>
 {% else %}<p>Nenhum broadcaster cadastrado.</p>{% endif %}
 <form method="post" class="bc-row">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="agente">
@@ -27,6 +49,7 @@
     <option value=""{% if not agents %} selected{% endif %}>Novo broadcaster...</option>
   </select></label>
   <label data-bc-new{% if agents %} hidden{% endif %}>Nome do novo broadcaster<input name="novo" maxlength="40" placeholder="Ex.: notebook"></label>
+  <div data-bc-new-power{% if agents %} hidden{% endif %}>{{ power_fields(none) }}</div>
   <button class="secondary">Gerar token</button>
 </form>
 <p class="bc-hint"><small>Para um broadcaster da lista, gera um token novo (o antigo deixa de valer). Em "Novo broadcaster...", cadastra outro PC.</small></p>
@@ -86,7 +109,8 @@
   (function () {
     var select = document.querySelector('[data-bc-name]'), box = document.querySelector('[data-bc-new]');
     if (!select || !box) return;
-    function sync() { box.hidden = select.value !== ''; box.querySelector('input').required = !box.hidden; }
+    var power = document.querySelector('[data-bc-new-power]');
+    function sync() { box.hidden = power.hidden = select.value !== ''; box.querySelector('input').required = !box.hidden; }
     select.addEventListener('change', sync);
     sync();
   })();

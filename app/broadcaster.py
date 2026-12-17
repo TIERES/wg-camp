@@ -54,6 +54,9 @@ import hashlib
 import json
 import re
 import secrets
+import socket
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -615,10 +618,148 @@ def requeue_reconnected(db):
                    "started_at = NULL, ended_at = NULL, updated_at = ? WHERE id = ?", (now(), row["broadcast_id"]))
 
 
+# --- Ligar e desligar o broadcaster sozinho -------------------------------------------
+#
+# Cada broadcaster tem o próprio cadastro (Walter, 2026-12-17): com "power_auto", o site
+# manda o PC desligar depois de idle_minutes sem nada para transmitir (a resposta do
+# poll, "power": "shutdown") e o liga de novo com o pacote mágico (Wake on LAN pela
+# porta do roteador) quando entra uma partida na fila. Desligado, ele não consulta o
+# site: quem monta a fila e acorda o PC é o placar que chega (live.api_match).
+# O agente diz em "ocupado" o que não pode ser interrompido (Jenkins, downloads...).
+
+WAKE_EVERY = 30       # segundos entre os pacotes, até o agente consultar o site...
+WAKE_TRIES = 10       # ... no máximo 5 minutos (o PC pode ainda estar desligando)
+WAKE_RUNNING = timedelta(seconds=2 * WAKE_EVERY)  # já há um envio em andamento
+WAKE_BURST = 10       # pacotes por vez (UDP: um pode se perder)
+IDLE_MINUTES = (10, 24 * 60)
+
+
+def parse_mac(text):
+    """"f0:4d:a2:e7:b7:18" (ou com "-", ou sem nada) -> em minúsculas com ":"; None se não é um MAC."""
+    digits = re.sub(r"[\s:.-]", "", text or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{12}", digits):
+        return None
+    return ":".join(digits[i:i + 2] for i in range(0, 12, 2))
+
+
+def magic_packet(mac):
+    return b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+
+
+def send_wake(mac, host, port):
+    """Manda a rajada do pacote mágico ao roteador. OSError se o endereço não resolve."""
+    address = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)[0][4]
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        for _ in range(WAKE_BURST):
+            sock.sendto(magic_packet(mac), address)
+
+
+def _awake(agent):
+    return bool(agent["last_seen_at"]) and agent["last_seen_at"] >= _ago(ONLINE) and not agent["shutdown_at"]
+
+
+def _can_wake(agent):
+    return bool(agent["wol_mac"] and agent["wol_host"] and agent["wol_port"])
+
+
+def _wake_loop(app, agent_id):
+    """Pacotes a cada WAKE_EVERY até o broadcaster consultar o site."""
+    for attempt in range(WAKE_TRIES):
+        if attempt:
+            time.sleep(WAKE_EVERY)
+        with app.app_context():
+            db = get_db()
+            agent = db.execute("SELECT * FROM broadcast_agents WHERE id = ?", (agent_id,)).fetchone()
+            if agent is None or _awake(agent) or not _can_wake(agent):
+                return
+            db.execute("UPDATE broadcast_agents SET wake_sent_at = ? WHERE id = ?", (now(), agent_id))
+            db.commit()
+            try:
+                send_wake(agent["wol_mac"], agent["wol_host"], agent["wol_port"])
+            except OSError as error:
+                app.logger.warning("Wake on LAN do broadcaster %s: %s", agent["name"], error)
+
+
+def start_wake(db, agent):
+    """Começa a acordar o broadcaster (em segundo plano). False: já está nisso."""
+    if agent["wake_sent_at"] and agent["wake_sent_at"] >= _ago(WAKE_RUNNING):
+        return False
+    db.execute("UPDATE broadcast_agents SET wake_sent_at = ? WHERE id = ?", (now(), agent["id"]))
+    db.commit()
+    threading.Thread(target=_wake_loop, args=(current_app._get_current_object(), agent["id"]), daemon=True,
+                     name="broadcaster-wake").start()
+    return True
+
+
+def wake_for_queue(db):
+    """Há partida na fila sem broadcaster ligado com vaga: acorda um dos desligados."""
+    agents = db.execute("SELECT * FROM broadcast_agents").fetchall()
+    asleep = [agent for agent in agents if agent["power_auto"] and _can_wake(agent) and not _awake(agent)]
+    if not asleep:
+        return False
+    queue_matches(db)
+    requeue_reconnected(db)
+    db.commit()
+    if not db.execute("SELECT 1 FROM broadcasts b JOIN live_matches m ON m.id = b.live_match_id "
+                      "WHERE b.status = 'queued' AND (b.replay = 1 OR m.status = 'live') LIMIT 1").fetchone():
+        return False
+    awake = [agent for agent in agents if _awake(agent)]
+    running = sum(db.execute("SELECT COUNT(*) FROM broadcasts WHERE agent_id = ? AND status IN ('assigned', 'live')",
+                             (agent["id"],)).fetchone()[0] for agent in awake)
+    if sum(agent["slots"] for agent in awake) > running:
+        return False
+    # (Mais de um: o que foi chamado há mais tempo - se um não responde, o próximo tenta.)
+    return start_wake(db, min(asleep, key=lambda agent: agent["wake_sent_at"] or ""))
+
+
+def _shutdown_due(db, agent, status, jobs, actions):
+    """Atualiza desde quando o broadcaster está à toa; True: passou do tempo dele, pode desligar."""
+    busy = bool(jobs or actions or status.get("ocupado")) or db.execute(
+        "SELECT 1 FROM broadcasts WHERE status IN ('queued', 'assigned', 'live') LIMIT 1").fetchone() is not None
+    if busy or not agent["idle_since"]:
+        db.execute("UPDATE broadcast_agents SET idle_since = ? WHERE id = ?", (now(), agent["id"]))
+        return False
+    # Sem o Wake on LAN cadastrado ele não voltaria; o agente antigo não sabe desligar.
+    if not agent["power_auto"] or not _can_wake(agent) or status.get("desliga") is not True:
+        return False
+    if agent["idle_since"] > _ago(timedelta(minutes=agent["idle_minutes"])):
+        return False
+    db.execute("UPDATE broadcast_agents SET shutdown_at = ?, idle_since = NULL WHERE id = ?", (now(), agent["id"]))
+    return True
+
+
+def _power_form(form):
+    """Os campos de energia do cadastro -> (valores, erro)."""
+    auto = int(form.get("power_auto") == "1")
+    raw_mac, host = (form.get("wol_mac") or "").strip(), (form.get("wol_host") or "").strip()
+    mac = parse_mac(raw_mac) if raw_mac else ""
+    if mac is None:
+        return None, "O endereço MAC precisa ter 12 dígitos hexadecimais, como f0:00:00:00:00:01."
+    if host and not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", host):
+        return None, "Endereço do roteador inválido: informe só o domínio ou o IP, sem http:// nem porta."
+    try:
+        port, minutes = int(form.get("wol_port") or 9), int(form.get("idle_minutes") or 60)
+    except ValueError:
+        return None, "A porta e os minutos precisam ser números."
+    if not 1 <= port <= 65535:
+        return None, "A porta precisa estar entre 1 e 65535."
+    if not IDLE_MINUTES[0] <= minutes <= IDLE_MINUTES[1]:
+        return None, "O tempo sem partidas precisa ficar entre %d minutos e 24 horas." % IDLE_MINUTES[0]
+    if auto and not (mac and host):
+        return None, "Para desligar sozinho, informe o MAC e o endereço do roteador: sem eles o site não consegue ligar o PC de novo."
+    return (auto, minutes, mac, host, port), None
+
+
+def _save_power(db, agent_id, values):
+    db.execute("UPDATE broadcast_agents SET power_auto = ?, idle_minutes = ?, wol_mac = ?, wol_host = ?, wol_port = ?, "
+               "idle_since = ? WHERE id = ?", (*values, now(), agent_id))
+
+
 @api_bp.post("/poll")
 def api_poll():
     """O agente, a cada POLL_SECONDS: JSON {version, slots, status, jobs: [{id,
-    state, youtube_id, youtube_url, error}]} -> {jobs: [start/stop]}."""
+    state, youtube_id, youtube_url, error}]} -> {jobs: [start/stop], power: "shutdown"
+    quando é para desligar o PC (_shutdown_due)}."""
     agent = _agent()
     if agent is None:
         return jsonify(ok=0, error="invalid_token"), 401
@@ -627,6 +768,8 @@ def api_poll():
     slots = data.get("slots")
     slots = slots if isinstance(slots, int) and 0 <= slots <= 8 else agent["slots"]
     status = data.get("status") if isinstance(data.get("status"), dict) else {}
+    if not _awake(agent):  # ligou agora (ou voltou): o tempo à toa conta daqui
+        db.execute("UPDATE broadcast_agents SET idle_since = ?, shutdown_at = NULL WHERE id = ?", (now(), agent["id"]))
     db.execute("UPDATE broadcast_agents SET last_seen_at = ?, version = ?, slots = ?, status_json = ? WHERE id = ?",
                (now(), str(data.get("version") or "")[:40], slots, json.dumps(status)[:4000], agent["id"]))
     agent = db.execute("SELECT * FROM broadcast_agents WHERE id = ?", (agent["id"],)).fetchone()
@@ -635,8 +778,9 @@ def api_poll():
     queue_matches(db)
     requeue_reconnected(db)
     actions = _actions(db, agent, reported)
+    shutdown = _shutdown_due(db, agent, status, jobs, actions)
     db.commit()
-    return jsonify(ok=1, jobs=actions, poll_seconds=POLL_SECONDS)
+    return jsonify(ok=1, jobs=actions, poll_seconds=POLL_SECONDS, **({"power": "shutdown"} if shutdown else {}))
 
 
 @api_bp.get("/isos")
@@ -668,6 +812,8 @@ def toggle(live_id):
     db = get_db()
     if request.form.get("transmitir") == "1":
         ok, message = request_broadcast(db, live_id)
+        if ok and wake_for_queue(db):
+            message += " O broadcaster está desligado: ligando agora (leva cerca de 1 minuto)."
     else:
         row = get_for_match(db, live_id)
         ok = bool(row) and cancel_broadcast(db, row["id"])
@@ -682,7 +828,9 @@ def _agent_views(db):
     for row in db.execute("SELECT * FROM broadcast_agents ORDER BY name COLLATE NOCASE").fetchall():
         status = json.loads(row["status_json"] or "{}")
         views.append({"row": row, "status": status,
-                      "online": bool(row["last_seen_at"]) and row["last_seen_at"] >= _ago(ONLINE)})
+                      "online": _awake(row), "can_wake": _can_wake(row),
+                      "waking": not _awake(row) and bool(row["wake_sent_at"]) and row["wake_sent_at"] >= _ago(WAKE_RUNNING),
+                      "off": not _awake(row) and bool(row["shutdown_at"])})
     return views
 
 
@@ -703,19 +851,46 @@ def admin_page():
         elif action == "agente":
             # Da lista dos cadastrados ou, em "Novo broadcaster...", o campo do nome.
             name = ((request.form.get("nome") or "").strip() or (request.form.get("novo") or "").strip())[:40]
+            # (A energia vem só no cadastro de um novo; os da lista mudam no formulário de cada um.)
+            power, error = _power_form(request.form) if not (request.form.get("nome") or "").strip() else (None, None)
             if not name:
                 flash("Dê um nome ao broadcaster.", "error")
+            elif error:
+                flash(error, "error")
             else:
                 token = secrets.token_urlsafe(32)
                 existing = db.execute("SELECT id FROM broadcast_agents WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
                 if existing:
                     db.execute("UPDATE broadcast_agents SET token_hash = ? WHERE id = ?", (_hash(token), existing["id"]))
                 else:
-                    db.execute("INSERT INTO broadcast_agents (name, token_hash, created_at) VALUES (?, ?, ?)",
-                               (name, _hash(token), now()))
+                    agent_id = db.execute("INSERT INTO broadcast_agents (name, token_hash, created_at) VALUES (?, ?, ?)",
+                                          (name, _hash(token), now())).lastrowid
+                    if power:
+                        _save_power(db, agent_id, power)
                 db.commit()
                 flash("Token do broadcaster %s (aparece só agora - coloque no config.json do agente): %s"
                       % (name, token), "success")
+        elif action in ("energia", "ligar"):
+            agent_id = request.form.get("id", "")
+            agent = db.execute("SELECT * FROM broadcast_agents WHERE id = ?",
+                               (int(agent_id) if agent_id.isdigit() else 0,)).fetchone()
+            if agent is None:
+                flash("Broadcaster não encontrado.", "error")
+            elif action == "energia":
+                values, error = _power_form(request.form)
+                if error:
+                    flash(error, "error")
+                else:
+                    _save_power(db, agent["id"], values)
+                    db.commit()
+                    flash("Energia do broadcaster %s salva." % agent["name"], "success")
+            elif not _can_wake(agent):
+                flash("Cadastre o MAC e o endereço do roteador antes de ligar o broadcaster.", "error")
+            elif _awake(agent):
+                flash("O broadcaster %s já está ligado." % agent["name"], "success")
+            else:
+                start_wake(db, agent)
+                flash("Ligando o broadcaster %s: leva cerca de 1 minuto." % agent["name"], "success")
         elif action == "cancelar":
             if request.form.get("id", "").isdigit() and cancel_broadcast(db, int(request.form["id"])):
                 db.commit()

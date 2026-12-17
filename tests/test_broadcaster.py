@@ -2,10 +2,12 @@
 campeonato sozinhos, os outros pelo "Transmitir" do administrador), o que o
 agente do broadcaster recebe e conta (POST /api/broadcaster/poll) e o link no card."""
 import json
+import socket
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
-from app.broadcaster import LEAD_FRAMES, TAIL_FRAMES, _hash
+from app.broadcaster import LEAD_FRAMES, TAIL_FRAMES, _hash, _wake_loop, send_wake
 from app.db import get_db, now, set_setting
 from tests import test_live as base
 from tests.test_live import CSRF, state
@@ -650,3 +652,125 @@ class BroadcasterTest(unittest.TestCase):
         self.assertEqual(client.get("/spectate/sess1/checkpoint?card=x", headers={"X-Api-Key": base.KEY}).status_code, 400)
         self.assertEqual(client.post("/spectate/sess1/checkpoint?card=900", data=b"1234").status_code, 401)
         self.assertEqual(self.upload_checkpoint(900, sid="nao-existe").status_code, 404)
+
+    # --- ligar e desligar sozinho ---------------------------------------------------
+
+    def power(self, **values):
+        values = {"power_auto": 1, "idle_minutes": 60, "wol_mac": "f0:00:00:00:00:01", "wol_host": "casa.example",
+                  "wol_port": 1279, **values}
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE broadcast_agents SET " + ", ".join(key + " = ?" for key in values), tuple(values.values()))
+            db.commit()
+
+    def agent(self):
+        return self.rows("SELECT * FROM broadcast_agents")[0]
+
+    def test_idle_broadcaster_is_told_to_shut_down(self):
+        self.power()
+        self.assertNotIn("power", self.poll(desliga=True)[1])  # ligou agora
+        self.power(idle_since=_ago(59))
+        self.assertNotIn("power", self.poll(desliga=True)[1])
+        self.power(idle_since=_ago(61))
+        self.assertNotIn("power", self.poll()[1])  # agente antigo: não sabe desligar
+        self.assertEqual(self.poll(desliga=True)[1]["power"], "shutdown")
+        self.assertIsNotNone(self.agent()["shutdown_at"])
+        # Voltou: a hora conta de novo.
+        self.assertNotIn("power", self.poll(desliga=True)[1])
+        self.assertIsNone(self.agent()["shutdown_at"])
+        self.assertGreater(self.agent()["idle_since"], _ago(1))
+
+    def test_no_shutdown_when_off_incomplete_or_busy(self):
+        self.poll(desliga=True)
+        for values in ({"power_auto": 0}, {"wol_mac": ""}, {"wol_host": ""}):
+            self.power(idle_since=_ago(300), **values)
+            self.assertNotIn("power", self.poll(desliga=True)[1])
+        # Jenkins compilando: não desliga, e a hora recomeça quando acabar.
+        self.power(idle_since=_ago(300))
+        self.assertNotIn("power", self.poll(desliga=True, ocupado="Jenkins")[1])
+        self.assertNotIn("power", self.poll(desliga=True)[1])
+
+    def test_no_shutdown_with_a_match_to_broadcast(self):
+        self.make_tournament()
+        self.power()
+        self.poll(desliga=True)
+        self.post(state(kickoff=5000, frame=8000))  # sem o Stream ao vivo ainda: na fila
+        self.power(idle_since=_ago(300))
+        self.assertNotIn("power", self.poll(desliga=True)[1])
+        self.assertEqual(self.broadcast()[0]["status"], "queued")
+
+    def test_match_wakes_the_sleeping_broadcaster(self):
+        self.make_tournament()
+        self.power(last_seen_at=_ago(90), shutdown_at=_ago(90))
+        with mock.patch("app.broadcaster.threading.Thread") as thread:
+            self.post(state(kickoff=5000, frame=8000))
+            self.post(state(kickoff=5000, frame=8900))
+        self.assertEqual(thread.call_count, 1)  # um envio por vez
+        self.assertEqual(self.broadcast()[0]["status"], "queued")
+        # Mandou desligar há instantes (ainda "visto" há pouco): também acorda.
+        self.power(last_seen_at=now(), shutdown_at=now(), wake_sent_at=None)
+        with mock.patch("app.broadcaster.threading.Thread") as thread:
+            self.post(state(kickoff=5000, frame=9800))
+        self.assertEqual(thread.call_count, 1)
+
+    def test_no_wake_without_need(self):
+        self.make_tournament()
+        with mock.patch("app.broadcaster.threading.Thread") as thread:
+            self.power(power_auto=0)
+            self.post(state(kickoff=5000, frame=8000))
+            self.power()
+            self.poll(desliga=True)  # ligado
+            self.post(state(kickoff=5000, frame=8900))
+        self.assertEqual(thread.call_count, 0)
+
+    def test_free_match_does_not_wake(self):
+        self.power(last_seen_at=_ago(90))
+        with mock.patch("app.broadcaster.threading.Thread") as thread:
+            self.post(state(kickoff=5000, frame=8000))
+        self.assertEqual(thread.call_count, 0)
+
+    def test_wake_repeats_until_the_agent_answers(self):
+        self.power(last_seen_at=_ago(90), shutdown_at=_ago(90))
+        sent = []
+
+        def send(*args):
+            sent.append(args)
+            if len(sent) == 3:
+                self.poll(desliga=True)
+        with mock.patch("app.broadcaster.send_wake", send), mock.patch("app.broadcaster.time.sleep"):
+            _wake_loop(self.app, self.agent()["id"])
+        self.assertEqual(sent, [("f0:00:00:00:00:01", "casa.example", 1279)] * 3)
+
+    def test_magic_packet_is_sent_by_udp(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+            server.bind(("127.0.0.1", 0))
+            server.settimeout(5)
+            send_wake("f0:00:00:00:00:01", "127.0.0.1", server.getsockname()[1])
+            data = server.recv(2048)
+        self.assertEqual(data, b"\xff" * 6 + bytes.fromhex("f00000000001") * 16)
+
+    def test_power_form(self):
+        admin = self.admin()
+
+        def send(**data):
+            return admin.post("/admin/transmissoes", data={"csrf_token": CSRF, **data},
+                              follow_redirects=True).get_data(as_text=True)
+        ident = str(self.agent()["id"])
+        self.assertIn("informe o MAC", send(acao="energia", id=ident, power_auto="1"))
+        self.assertIn("12 dígitos", send(acao="energia", id=ident, wol_mac="xyz"))
+        self.assertIn("sem http", send(acao="energia", id=ident, wol_host="http://casa"))
+        page = send(acao="energia", id=ident, power_auto="1", idle_minutes="45", wol_mac="F0-00-00-00-00-01",
+                    wol_host="casa.example", wol_port="1279")
+        self.assertIn("Energia do broadcaster notebook salva", page)
+        row = self.agent()
+        self.assertEqual((row["power_auto"], row["idle_minutes"], row["wol_mac"], row["wol_host"], row["wol_port"]),
+                         (1, 45, "f0:00:00:00:00:01", "casa.example", 1279))
+        with mock.patch("app.broadcaster.threading.Thread") as thread:
+            self.assertIn("Ligando o broadcaster", send(acao="ligar", id=ident))
+        self.assertEqual(thread.call_count, 1)
+        # Novo, já com a energia; gerar outro token de um da lista não mexe nela.
+        send(acao="agente", novo="sala", power_auto="1", wol_mac="f00000000002", wol_host="10.0.0.1", wol_port="9")
+        send(acao="agente", nome="notebook")
+        rows = {r["name"]: r for r in self.rows("SELECT * FROM broadcast_agents")}
+        self.assertEqual((rows["sala"]["power_auto"], rows["sala"]["wol_mac"]), (1, "f0:00:00:00:00:02"))
+        self.assertEqual(rows["notebook"]["wol_port"], 1279)
