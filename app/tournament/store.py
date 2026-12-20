@@ -460,8 +460,8 @@ def enroll(db, tournament, player_id, team_name="", team_id=None, group_slot=Non
 # enquanto a primeira fase está em andamento, o organizador convida um jogador
 # novo (Gerenciar > Convidar) e, quando ele aceita (se inscreve), entra na tabela
 # - nos grupos, no grupo com menos jogadores - e ganha os jogos contra os
-# adversários da fase (os que ainda não desistiram), em rodadas novas depois da
-# última. Os jogos aparecem nos jogos pendentes de todos. Depois que o mata-mata
+# adversários da fase (os que ainda não desistiram), encaixados nas rodadas que
+# já existem (_late_join_rounds). Os jogos aparecem nos jogos pendentes de todos. Depois que o mata-mata
 # é gerado (advance), não entra mais ninguém. Campeonato de duplas fica de fora.
 
 LATE_JOIN_FORMATS = ("league", "league_knockout", "world_cup", "dynamic_groups")
@@ -536,8 +536,9 @@ def late_join(db, tournament, player_id, team_name="", team_id=None):
 def _late_join_matches(db, stage, group, entry_id):
     """Os jogos do jogador novo contra os adversários da fase, conforme os
     confrontos dela (formats.MATCHUPS: o próprio grupo, os outros grupos ou
-    todos), um por rodada, em rodadas depois da última; com ida e volta, o
-    returno vem depois, com o mando invertido."""
+    todos), encaixados nas rodadas que já existem (_late_join_rounds); com ida
+    e volta, a volta vai na rodada do returno que espelha a da ida, com o mando
+    invertido. Sem rodada nenhuma ainda, rodadas novas, uma por jogo."""
     config = settings_of(stage)
     legs, mode = config.get("legs", 1), config.get("matchups", "within")
     if stage["kind"] == "league":
@@ -547,17 +548,59 @@ def _late_join_matches(db, stage, group, entry_id):
         "SELECT gm.entry_id FROM tournament_group_members gm JOIN tournament_groups g ON g.id = gm.group_id "
         f"JOIN tournament_entries e ON e.id = gm.entry_id WHERE g.stage_id = ? AND {where} AND gm.entry_id != ? "
         "AND e.withdrawn_at IS NULL ORDER BY g.seq, gm.draw_order", (stage["id"], group["id"], entry_id))]
-    base = db.execute("SELECT COALESCE(MAX(round), 0) FROM tournament_matches WHERE stage_id = ?",
-                      (stage["id"],)).fetchone()[0]
     group_id = group["id"] if mode == "within" else None
-    first_leg = [(base + i + 1, entry_id, opp) if i % 2 == 0 else (base + i + 1, opp, entry_id)
-                 for i, opp in enumerate(opponents)]
-    fixtures = list(first_leg)
-    if legs == 2:
-        fixtures += [(rnd + len(opponents), away, home) for rnd, home, away in first_leg]
+    fixtures = []
+    for i, (opp, ida, volta) in enumerate(_late_join_rounds(db, stage["id"], group_id, entry_id, opponents, legs)):
+        home, away = (entry_id, opp) if i % 2 == 0 else (opp, entry_id)
+        fixtures.append((ida, home, away))
+        if legs == 2:
+            fixtures.append((volta, away, home))
     for round_no, home, away in fixtures:
         _new_match(db, stage["id"], round_no, home, away, group_id=group_id)
     return len(fixtures)
+
+
+def _late_join_rounds(db, stage_id, group_id, entry_id, opponents, legs):
+    """[(adversário, rodada da ida, rodada da volta)] do jogador novo, nas rodadas
+    que já existem no grupo (group_id None: os jogos entre grupos/entre todos).
+
+    As rodadas do turno são as dos primeiros jogos de cada par; a volta de cada
+    uma é a rodada onde está o returno dos pares dela. Um jogo do jogador novo
+    por rodada do turno (com mais adversários que rodadas, o que sobra vai nas
+    primeiras de novo) e, entre as rodadas possíveis, a em que o adversário folga
+    (número ímpar de jogadores). A rodada não tem prazo: o adversário que já joga
+    nela só fica com dois jogos ali."""
+    scope = "group_id = ?" if group_id is not None else "group_id IS NULL AND ? IS NULL"
+    matches = db.execute(
+        f"SELECT * FROM tournament_matches WHERE stage_id = ? AND {scope} AND ? NOT IN (home_entry_id, away_entry_id) "
+        "ORDER BY round, id", (stage_id, group_id, entry_id)).fetchall()
+    first, turn, mirror, busy = {}, [], {}, {}
+    for match in matches:
+        pair = frozenset((match["home_entry_id"], match["away_entry_id"]))
+        if legs == 2 and pair in first:
+            mirror.setdefault(first.pop(pair), match["round"])
+            continue
+        first[pair] = match["round"]
+        if match["round"] not in turn:
+            turn.append(match["round"])
+        for entry in pair:
+            busy.setdefault(match["round"], set()).add(entry)
+    if not turn:
+        base = db.execute("SELECT COALESCE(MAX(round), 0) FROM tournament_matches WHERE stage_id = ?",
+                          (stage_id,)).fetchone()[0]
+        n = len(opponents)
+        return [(opp, base + i + 1, base + n + i + 1) for i, opp in enumerate(opponents)]
+    last = max(match["round"] for match in matches)
+    load = {r: 0 for r in turn}
+    # Quem tem menos rodadas de folga escolhe primeiro (senão a folga dele pode já estar ocupada).
+    order = sorted(opponents, key=lambda opp: sum(opp not in busy.get(r, ()) for r in turn))
+    chosen = {}
+    for opp in order:
+        rnd = min(turn, key=lambda r: (load[r], opp in busy.get(r, ()), turn.index(r)))
+        load[rnd] += 1
+        chosen[opp] = rnd
+    placed = sorted(opponents, key=lambda opp: (turn.index(chosen[opp]), opponents.index(opp)))
+    return [(opp, chosen[opp], mirror.get(chosen[opp], last + turn.index(chosen[opp]) + 1)) for opp in placed]
 
 
 # --- Grupos dinâmicos ---------------------------------------------------------

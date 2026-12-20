@@ -73,7 +73,7 @@ class LateJoinTest(unittest.TestCase):
         entry = store.entry_of(self.db, tid, new)
         matches = self.matches_of(entry["id"])
         self.assertEqual(len(matches), 12)  # 6 adversários, ida e volta
-        self.assertTrue(all(m["round"] > last_round for m in matches))
+        self.assertTrue(all(m["round"] <= last_round for m in matches))  # nas rodadas que já existem
         pairs = {(m["home_entry_id"], m["away_entry_id"]) for m in matches}
         self.assertEqual(pairs, {(b, a) for a, b in pairs})  # returno com o mando invertido
         group = self.db.execute("SELECT group_id FROM tournament_group_members WHERE entry_id = ?",
@@ -94,6 +94,40 @@ class LateJoinTest(unittest.TestCase):
             store.enroll(self.db, self.t(tid), self.players[7], "Time 7")
         with self.assertRaises(TournamentError):
             friends.invite(self.db, self.t(tid), self.players[0], [self.players[8]])
+
+    def test_games_tab_fits_the_invitee_into_the_existing_rounds(self):
+        # Ida e volta, 4 jogadores (3 rodadas no turno): o convidado tem 4 adversários,
+        # um jogo por rodada do turno (o 4º volta na 1ª), e a volta na rodada espelhada.
+        from app.tournaments import _stage_views
+        tid = self.start("league", 4, legs=2)
+        last_round = self.db.execute("SELECT MAX(round) FROM tournament_matches").fetchone()[0]
+        self.invite(tid, self.players[4])
+        store.enroll(self.db, self.t(tid), self.players[4], "Time novo")
+        entry = store.entry_of(self.db, tid, self.players[4])["id"]
+        mine = self.matches_of(entry)
+        self.assertEqual(len(mine), 8)
+        self.assertTrue(all(m["round"] <= last_round for m in mine))
+        cards = _stage_views(self.db, self.t(tid))[0]["round_cards"]
+        self.assertEqual([c["name"] for c in cards], ["Rodada 1", "Rodada 2", "Rodada 3"])
+        self.assertEqual([len(c["legs"][0]) for c in cards], [4, 3, 3])
+        for card in cards:
+            ida, volta = card["legs"]
+            self.assertEqual({(m["away_entry_id"], m["home_entry_id"]) for m in volta},
+                             {(m["home_entry_id"], m["away_entry_id"]) for m in ida})
+            self.assertTrue(any(entry in (m["home_entry_id"], m["away_entry_id"]) for m in ida))
+
+    def test_odd_league_invitee_plays_whoever_has_the_bye(self):
+        # 5 jogadores: cada um folga numa rodada; o convidado joga com quem folga, e ninguém
+        # fica com dois jogos na mesma rodada.
+        tid = self.start("league", 5, legs=1)
+        self.invite(tid, self.players[5])
+        store.enroll(self.db, self.t(tid), self.players[5], "Time novo")
+        rounds = self.db.execute("SELECT round, home_entry_id, away_entry_id FROM tournament_matches").fetchall()
+        self.assertEqual(max(r[0] for r in rounds), 5)
+        for rnd in range(1, 6):
+            playing = [e for r in rounds if r[0] == rnd for e in r[1:]]
+            self.assertEqual(len(playing), len(set(playing)), rnd)
+            self.assertEqual(len(playing), 6)
 
     def test_pure_league_single_leg_and_withdrawn_opponents_are_skipped(self):
         tid = self.start("league", 5, legs=1)

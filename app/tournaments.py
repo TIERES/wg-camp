@@ -562,22 +562,31 @@ def _stage_views(db, tournament, provisional=None):
             # Aba Jogos: um card por rodada (ninguém joga duas vezes na mesma - engine.round_robin/
             # schedule); em ida e volta, cada card com a rodada do turno e a mesma do returno
             # (mando invertido) nos botões Ida/Volta. O Gerenciar continua com view["rounds"].
-            half = {}
-            for match in matches:
-                half[match["group_id"]] = max(half.get(match["group_id"], 0), match["round"])
+            # A volta é o 2º jogo do mesmo par (mando invertido), e vai no card da rodada da
+            # ida: não dá para supor "returno = 2ª metade das rodadas", porque os jogos de
+            # quem entrou com o campeonato em andamento antes de store._late_join_rounds
+            # ficaram em rodadas novas (ida e depois volta) depois da última.
+            back_of, card_of, first = {}, {}, {}
+            for match in sorted(matches, key=lambda m: (m["round"], m["id"])):
+                pair = (match["group_id"], frozenset((match["home_entry_id"], match["away_entry_id"])))
+                if two_legs and pair in first:
+                    back_of[match["id"]], card_of[match["id"]] = True, first.pop(pair)
+                else:
+                    back_of[match["id"]], card_of[match["id"]] = False, match["round"]
+                    first[pair] = match["round"]
             cards = {}
             for match in matches:
-                turn = half[match["group_id"]] // 2
-                back = two_legs and match["round"] > turn
-                cards.setdefault(match["round"] - turn if back else match["round"], [[], []])[back].append(match)
-            view["round_cards"] = [{"name": f"Rodada {r}", "matches": cards[r][0] + cards[r][1],
-                                    "legs": cards[r] if two_legs else None} for r in sorted(cards)]
+                cards.setdefault(card_of[match["id"]], [[], []])[back_of[match["id"]]].append(match)
+            # Em ida e volta os cards são numerados em sequência (essas rodadas novas vêm
+            # logo após as do turno, e não depois das do returno).
+            view["round_cards"] = [{"name": f"Rodada {i if two_legs else r}", "matches": cards[r][0] + cards[r][1],
+                                    "legs": cards[r] if two_legs else None}
+                                   for i, r in enumerate(sorted(cards), 1)]
             if two_legs:
-                # Ida e volta: um bloco por turno em vez de um por rodada. O
-                # returno ocupa a segunda metade das rodadas de cada grupo.
+                # Ida e volta: um bloco por turno em vez de um por rodada.
                 rounds = {1: [], 2: []}
                 for match in matches:
-                    rounds[1 if match["round"] <= half[match["group_id"]] // 2 else 2].append(match)
+                    rounds[2 if back_of[match["id"]] else 1].append(match)
                 names = {1: "Ida", 2: "Volta"}
             config = store.settings_of(tournament)
             if stage["kind"] == "groups":
