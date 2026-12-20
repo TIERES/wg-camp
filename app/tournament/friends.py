@@ -11,6 +11,7 @@ O convite não inscreve ninguém - o convidado entra pela página do torneio,
 como qualquer jogador, ou recusa o convite.
 """
 from ..db import now
+from . import store
 from .store import TournamentError
 
 INVITE_LABELS = {"pending": "convidado", "declined": "recusou", "enrolled": "inscrito"}
@@ -136,7 +137,12 @@ def invite(db, tournament, invited_by, player_ids):
     nem chamar quem já está inscrito; quem recusou pode ser convidado de novo,
     quantas vezes o organizador quiser). Devolve as linhas (id, username, email) dos
     convidados agora, para o e-mail."""
-    if tournament["status"] != "registration":
+    if tournament["status"] == "running":
+        # Campeonato em andamento: o convidado entra com os jogos (store.late_join), antes do mata-mata.
+        reason = store.late_join_block(db, tournament)
+        if reason:
+            raise TournamentError("Não dá mais para convidar: " + reason)
+    elif tournament["status"] != "registration":
         raise TournamentError("Só dá para convidar enquanto as inscrições estão abertas.")
     allowed = {p["id"] for p in candidates(db, tournament["organizer_id"], tournament["id"],
                                            tournament["friends_only"])["players"]}
@@ -155,18 +161,22 @@ def invite(db, tournament, invited_by, player_ids):
 
 
 def my_invites(db, me):
-    """Convites ainda valendo: torneio com inscrições abertas e sem a minha inscrição."""
-    return db.execute(
-        "SELECT i.*, t.slug, t.name, t.max_players, t.doubles, t.entry_fee_cents, t.starts_on, g.name AS game_name, "
+    """Convites ainda valendo, sem a minha inscrição: torneio com inscrições abertas
+    ou em andamento que ainda recebe jogador novo (store.late_join_block)."""
+    rows = db.execute(
+        "SELECT i.*, t.slug, t.name, t.max_players, t.doubles, t.entry_fee_cents, t.starts_on, t.status AS t_status, "
+        "t.format, t.id AS t_id, g.name AS game_name, "
         "g.code AS game_code, o.username AS organizer_name, "
         "(SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id) AS entries, "
         "(SELECT COUNT(*) + COUNT(e.partner_id) FROM tournament_entries e WHERE e.tournament_id = t.id) AS players "
         "FROM tournament_invites i JOIN tournaments t ON t.id = i.tournament_id "
         "JOIN game_titles g ON g.id = t.game_title_id JOIN players o ON o.id = t.organizer_id "
-        "WHERE i.player_id = ? AND i.status = 'pending' AND t.status = 'registration' "
+        "WHERE i.player_id = ? AND i.status = 'pending' AND t.status IN ('registration', 'running') "
         "AND NOT EXISTS (SELECT 1 FROM tournament_entries e WHERE e.tournament_id = t.id "
         "AND ? IN (e.player_id, e.partner_id)) "
         "ORDER BY i.id DESC", (me, me)).fetchall()
+    return [row for row in rows if row["t_status"] == "registration" or store.late_join_block(
+        db, {"id": row["t_id"], "status": row["t_status"], "format": row["format"], "doubles": row["doubles"]}) is None]
 
 
 def my_invite(db, tournament_id, me):

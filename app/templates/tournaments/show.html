@@ -21,7 +21,7 @@
             </div>
             <p class="muted" id="pick-empty" hidden>Nenhum time com esse nome.</p>
           {% else %}
-            <p class="muted">Seu time será sorteado quando o organizador fechar as inscrições.</p>
+            <p class="muted">{% if t.status == 'running' %}Seu time será sorteado entre os que sobraram na lista.{% else %}Seu time será sorteado quando o organizador fechar as inscrições.{% endif %}</p>
           {% endif %}
 {% endmacro %}
 {# Os avatares do inscrito: na equipe de dupla completa, os dois. #}
@@ -58,7 +58,7 @@
   {% endif %}
   {% endif %}
   {% if invite %}
-  <div class="invite-notice"><span><strong>{{ t.organizer_name }}</strong> convidou você para este campeonato. Faça a sua inscrição abaixo.</span>
+  <div class="invite-notice"><span><strong>{{ t.organizer_name }}</strong> convidou você para este campeonato.{% if t.status == 'running' %} Ele já começou: ao se inscrever, você entra na tabela e ganha os jogos contra os adversários da fase.{% else %} Faça a sua inscrição abaixo.{% endif %}</span>
     <form method="post" action="{{ url_for('tournaments.invite_decline', slug=t.slug) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ url_for('tournaments.show', slug=t.slug, aba='geral') }}"><button class="secondary">Recusar convite</button></form></div>
   {% endif %}
   <div class="t-actions">
@@ -143,6 +143,13 @@
       {% else %}
         <a class="button" href="{{ url_for('players.login', next=request.path) }}">Entre para se inscrever</a>
       {% endif %}
+    {% elif t.status == 'running' and invite and not my_entry %}
+        {# Convidado com o campeonato em andamento (store.late_join): entra com os jogos. #}
+        <form method="post" action="{{ url_for('tournaments.enroll', slug=t.slug) }}" class="enroll-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {{ team_fields() }}
+          <button>Aceitar e entrar no campeonato{% if t.entry_fee_cents %} por {{ t.entry_fee_cents|wcash }}{% else %} (grátis){% endif %}</button>
+        </form>
     {% endif %}
     {% if iso %}
       {% if session.player_id or session.user_id %}
@@ -425,7 +432,7 @@
 <script src="{{ url_for('static', filename='js/leg-flip.js', v='20261201') }}" defer></script>
 {% if my_threads or talks %}<script src="{{ url_for('static', filename='js/talk.js', v='20261201b') }}" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/tab-nav.js', v='20261201b') }}" defer></script>
-{% if t.status == 'registration' and t.team_mode == 'choose' %}
+{% if (t.status == 'registration' or invite) and t.team_mode == 'choose' %}
 <script>
 (function () {
   var input = document.getElementById('pick-filter');

@@ -531,6 +531,7 @@
     {% if candidates is not none %}
     <section id="convidar" class="t-sub">
       <h3>Convidar jogadores {{ info_button('ajuda-convidar', 'Sobre os convites') }}</h3>
+      {% if late_join %}<p class="notice">O campeonato já começou: quem aceitar o convite entra na tabela{% if t.format in ('world_cup', 'dynamic_groups') %} (no grupo com menos jogadores){% endif %} e ganha os jogos contra os adversários da fase, que aparecem nos jogos pendentes de todos. Depois que o mata-mata for gerado, não entra mais ninguém.</p>{% endif %}
       <form method="post" action="{{ url_for('tournaments.invite', slug=t.slug) }}" class="form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {{ invite_picker(candidates, invited, invite_labels, submit_label='Enviar convites') }}
