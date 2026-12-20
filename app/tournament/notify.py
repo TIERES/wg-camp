@@ -408,6 +408,9 @@ def tournament_invites(db, tournament, inviter_name, players):
     page = external_url("tournaments.show", slug=tournament["slug"], aba="geral")
     day = "/".join(reversed((tournament["starts_on"] or "").split("-")))
     starts = f"\nInício provável: {day}" if day else ""
+    if tournament["status"] == "running":
+        starts = ("\nO campeonato já começou: ao se inscrever, você entra na tabela e ganha os jogos contra "
+                  "os adversários da fase.")
     _deliver([(p["email"], f"Convite para o campeonato {tournament['name']}", (
         f"Olá, {p['username']}!\n\n{inviter_name} convidou você para o campeonato \"{tournament['name']}\"."
         f"{starts}\n\nVeja o campeonato e faça a sua inscrição em:\n{page}\n")) for p in players])

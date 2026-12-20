@@ -422,7 +422,12 @@ def _join_team(db, tournament, player_id, entry_id):
 def enroll(db, tournament, player_id, team_name="", team_id=None, group_slot=None, join_entry_id=None):
     """Inscreve o jogador. No campeonato de duplas, com join_entry_id ele entra
     como o 2º jogador dessa equipe; sem ele, cria uma equipe nova (com o time,
-    como no individual) e espera o parceiro. As vagas contam as equipes."""
+    como no individual) e espera o parceiro. As vagas contam as equipes.
+    Campeonato em andamento (antes do mata-mata): só o convidado entra, e já com
+    os jogos contra os outros (late_join)."""
+    if tournament["status"] == "running" and pending_invite(db, tournament["id"], player_id):
+        late_join(db, tournament, player_id, team_name, team_id)
+        return
     if tournament["status"] != "registration":
         raise TournamentError("As inscrições deste campeonato não estão abertas.")
     error = _access_error(db, tournament, player_id)
@@ -447,6 +452,112 @@ def enroll(db, tournament, player_id, team_name="", team_id=None, group_slot=Non
     db.execute("INSERT INTO tournament_entries (tournament_id, player_id, team_name, team_id, fee_ref, group_slot, "
                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                (tournament["id"], player_id, team_name, team_id, fee_ref, group_slot, now()))
+
+
+# --- Jogador novo no campeonato em andamento ----------------------------------
+#
+# Pontos corridos (com ou sem mata-mata) e grupos (Copa e Grupos dinâmicos):
+# enquanto a primeira fase está em andamento, o organizador convida um jogador
+# novo (Gerenciar > Convidar) e, quando ele aceita (se inscreve), entra na tabela
+# - nos grupos, no grupo com menos jogadores - e ganha os jogos contra os
+# adversários da fase (os que ainda não desistiram), em rodadas novas depois da
+# última. Os jogos aparecem nos jogos pendentes de todos. Depois que o mata-mata
+# é gerado (advance), não entra mais ninguém. Campeonato de duplas fica de fora.
+
+LATE_JOIN_FORMATS = ("league", "league_knockout", "world_cup", "dynamic_groups")
+
+
+def late_join_block(db, tournament):
+    """Por que o campeonato em andamento não recebe jogador novo, ou None."""
+    if tournament["status"] != "running":
+        return "O campeonato não está em andamento."
+    if tournament["format"] not in LATE_JOIN_FORMATS:
+        return "Só os campeonatos de pontos corridos ou de grupos recebem jogador novo depois do início."
+    if is_doubles(tournament):
+        return "Campeonato de duplas não recebe equipe nova depois do início."
+    stages = stages_of(db, tournament["id"])
+    if len(stages) != 1 or stages[0]["kind"] not in ("league", "groups") or stages[0]["status"] != "running":
+        return "O mata-mata já foi gerado: não entra mais ninguém."
+    return None
+
+
+def pending_invite(db, tournament_id, player_id):
+    """O convite do jogador para o campeonato está esperando a resposta dele?"""
+    return db.execute("SELECT 1 FROM tournament_invites WHERE tournament_id = ? AND player_id = ? "
+                      "AND status = 'pending'", (tournament_id, player_id)).fetchone() is not None
+
+
+def late_join(db, tournament, player_id, team_name="", team_id=None):
+    """O convidado entra no campeonato em andamento: inscrição (paga, com o time),
+    vaga no grupo e os jogos dele. Devolve o id da inscrição."""
+    reason = late_join_block(db, tournament)
+    if reason:
+        raise TournamentError("Não dá mais para entrar neste campeonato: " + reason)
+    if not pending_invite(db, tournament["id"], player_id):
+        raise TournamentError("O campeonato já começou: só entra quem o organizador convidou.")
+    if entry_of(db, tournament["id"], player_id):
+        raise TournamentError("Você já está inscrito neste campeonato.")
+    if tournament["team_mode"] == "draw":
+        # O time é sorteado entre os que sobraram na lista (os outros já foram sorteados no início).
+        teams = list(available_teams(db, tournament["id"]))
+        if not teams:
+            raise TournamentError("Não sobrou time livre na lista deste campeonato. Peça ao organizador.")
+        team = random.choice(teams)
+        team_id, team_name = team["id"], team["name"]
+    else:
+        team_id, team_name = _entry_team(db, tournament, team_name, team_id)
+    stage = stages_of(db, tournament["id"])[0]
+    group = db.execute(
+        "SELECT g.*, (SELECT COUNT(*) FROM tournament_group_members gm JOIN tournament_entries e ON e.id = gm.entry_id "
+        "WHERE gm.group_id = g.id AND e.withdrawn_at IS NULL) AS active FROM tournament_groups g WHERE g.stage_id = ? "
+        "ORDER BY active, g.seq LIMIT 1", (stage["id"],)).fetchone()
+    if group is None:
+        raise TournamentError("A tabela deste campeonato não foi encontrada.")
+    fee_ref = _pay_fee(db, tournament, player_id)
+    entry_id = db.execute(
+        "INSERT INTO tournament_entries (tournament_id, player_id, team_name, team_id, fee_ref, group_slot, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (tournament["id"], player_id, team_name, team_id, fee_ref,
+         group["seq"] if is_dynamic(tournament) else None, now())).lastrowid
+    order = db.execute("SELECT COALESCE(MAX(draw_order), -1) + 1 FROM tournament_group_members WHERE group_id = ?",
+                       (group["id"],)).fetchone()[0]
+    db.execute("INSERT INTO tournament_group_members (group_id, entry_id, draw_order) VALUES (?, ?, ?)",
+               (group["id"], entry_id, order))
+    _late_join_matches(db, stage, group, entry_id)
+    # A vaga a mais (o organizador convidou com a lista cheia) e a fase volta a ter jogo por fazer.
+    count = db.execute("SELECT COUNT(*) FROM tournament_entries WHERE tournament_id = ?",
+                       (tournament["id"],)).fetchone()[0]
+    db.execute("UPDATE tournaments SET max_players = MAX(max_players, ?), all_played_at = NULL, updated_at = ? "
+               "WHERE id = ?", (count, now(), tournament["id"]))
+    db.execute("UPDATE tournament_stages SET all_played_at = NULL WHERE id = ?", (stage["id"],))
+    return entry_id
+
+
+def _late_join_matches(db, stage, group, entry_id):
+    """Os jogos do jogador novo contra os adversários da fase, conforme os
+    confrontos dela (formats.MATCHUPS: o próprio grupo, os outros grupos ou
+    todos), um por rodada, em rodadas depois da última; com ida e volta, o
+    returno vem depois, com o mando invertido."""
+    config = settings_of(stage)
+    legs, mode = config.get("legs", 1), config.get("matchups", "within")
+    if stage["kind"] == "league":
+        mode = "within"
+    where = {"within": "gm.group_id = ?", "others": "gm.group_id != ?", "all": "? IS NOT NULL"}[mode]
+    opponents = [row[0] for row in db.execute(
+        "SELECT gm.entry_id FROM tournament_group_members gm JOIN tournament_groups g ON g.id = gm.group_id "
+        f"JOIN tournament_entries e ON e.id = gm.entry_id WHERE g.stage_id = ? AND {where} AND gm.entry_id != ? "
+        "AND e.withdrawn_at IS NULL ORDER BY g.seq, gm.draw_order", (stage["id"], group["id"], entry_id))]
+    base = db.execute("SELECT COALESCE(MAX(round), 0) FROM tournament_matches WHERE stage_id = ?",
+                      (stage["id"],)).fetchone()[0]
+    group_id = group["id"] if mode == "within" else None
+    first_leg = [(base + i + 1, entry_id, opp) if i % 2 == 0 else (base + i + 1, opp, entry_id)
+                 for i, opp in enumerate(opponents)]
+    fixtures = list(first_leg)
+    if legs == 2:
+        fixtures += [(rnd + len(opponents), away, home) for rnd, home, away in first_leg]
+    for round_no, home, away in fixtures:
+        _new_match(db, stage["id"], round_no, home, away, group_id=group_id)
+    return len(fixtures)
 
 
 # --- Grupos dinâmicos ---------------------------------------------------------

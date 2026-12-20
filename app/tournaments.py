@@ -1660,7 +1660,8 @@ def show(slug):
     # bate com um time da base usa esse time (store._entry_team).
     free_teams = []
     # (Também para o inscrito sem time: store.choose_team.)
-    if (tournament["team_mode"] == "free" and tournament["status"] == "registration" and player_id and not outsider
+    if (tournament["team_mode"] == "free" and tournament["status"] in ("registration", "running") and player_id
+            and not outsider
             and (not my_entry or not my_entry["team_name"])):
         free_teams = [{"name": row["name"], "image": team_image(row)} for row in db.execute(
             "SELECT * FROM teams WHERE is_active = 1 ORDER BY name COLLATE NOCASE")]
@@ -2113,6 +2114,33 @@ def new():
                            iso_value=form.get("iso", "") if form else "", **_iso_limits())
 
 
+def _late_enroll(tournament, team_id):
+    """O convidado aceita o convite do campeonato em andamento (store.late_join):
+    os outros inscritos e o organizador recebem um e-mail com os jogos novos."""
+    db = get_db()
+    me = session["player_id"]
+    try:
+        entry_id = store.late_join(db, store.get_tournament(db, tournament["id"]), me,
+                                   request.form.get("team_name", ""), team_id)
+        db.commit()
+    except (TournamentError, InsufficientFunds, ValueError) as error:
+        db.rollback()
+        flash(str(error), "error")
+        return
+    games = db.execute("SELECT COUNT(*) FROM tournament_matches WHERE ? IN (home_entry_id, away_entry_id)",
+                       (entry_id,)).fetchone()[0]
+    flash(f"Você entrou no campeonato! Seus {games} jogos já estão em Meus jogos.", "success")
+    nick = db.execute("SELECT username FROM players WHERE id = ?", (me,)).fetchone()[0]
+    others = {row[0] for row in db.execute("SELECT player_id FROM tournament_entries WHERE tournament_id = ? "
+                                           "AND withdrawn_at IS NULL AND player_id != ?", (tournament["id"], me))}
+    others.add(tournament["organizer_id"])
+    others.discard(me)
+    subject = f"{nick} entrou no campeonato {tournament['name']}"
+    text = (f"{nick} aceitou o convite e entrou no campeonato {tournament['name']}, que já está em andamento. "
+            "Os jogos contra ele foram incluídos na tabela e já aparecem nos seus jogos pendentes.")
+    notify.entry_notices(db, tournament, [(pid, subject, text) for pid in sorted(others)])
+
+
 @bp.post("/<slug>/inscrever")
 @player_required
 def enroll(slug):
@@ -2122,6 +2150,9 @@ def enroll(slug):
     group_slot = request.form.get("group_slot", type=int)
     # Campeonato de duplas: a equipe (que espera o 2º jogador) escolhida para entrar; sem ela, uma equipe nova.
     join = request.form.get("equipe", type=int) if store.is_doubles(tournament) else None
+    if tournament["status"] == "running":
+        _late_enroll(tournament, team_id)
+        return redirect(url_for("tournaments.show", slug=slug, aba="geral"))
     _run(lambda db, t: store.enroll(db, t, session["player_id"], request.form.get("team_name", ""), team_id,
                                     group_slot, join),
          tournament, "Inscrição feita! Você entrou na equipe." if join else
@@ -2325,6 +2356,8 @@ def manage(slug):
     undo_advance_from = None
     if tournament["status"] == "running" and not store.undo_advance_block(db, tournament):
         undo_advance_from = PREVIOUS_STAGE.get(stages[-2]["stage"]["kind"], "fase anterior")
+    # Convidar jogador novo com o campeonato em andamento (store.late_join): antes do mata-mata.
+    late_join = tournament["status"] == "running" and store.late_join_block(db, tournament) is None
     open_reports = db.execute(
         "SELECT m.* FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
         "WHERE s.tournament_id = ? AND m.status IN ('disputed', 'reported') ORDER BY m.status = 'reported', m.id",
@@ -2448,7 +2481,8 @@ def manage(slug):
                            archive_configured=iso.archive_configured(current_app), **_iso_limits(),
                            candidates=friends.candidates(db, tournament["organizer_id"], tournament["id"],
                                                          tournament["friends_only"])
-                           if tournament["status"] == "registration" and full else None,
+                           if full and (tournament["status"] == "registration" or late_join) else None,
+                           late_join=late_join,
                            invited=friends.invite_status(db, tournament["id"]), invite_labels=friends.INVITE_LABELS)
 
 
