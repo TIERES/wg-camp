@@ -140,6 +140,24 @@ def index():
     )
 
 
+@bp.get("/termos")
+def terms():
+    """Termos de Uso (também o link pedido pelo app do TikTok - app/tiktok.py)."""
+    return render_template("public/terms.html", site=_site())
+
+
+@bp.get("/privacidade")
+def privacy():
+    """Política de Privacidade (também o link pedido pelo app do TikTok)."""
+    return render_template("public/privacy.html", site=_site())
+
+
+def _site():
+    from urllib.parse import urlparse
+    from .accounts import absolute_url
+    return urlparse(absolute_url("/")).netloc
+
+
 @bp.get("/download/<int:file_id>")
 def download(file_id):
     """Autoriza o arquivo; em produção o Nginx faz a transmissão via X-Accel."""

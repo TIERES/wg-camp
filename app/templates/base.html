@@ -49,6 +49,7 @@
   </main>
   <footer class="site-footer">
     <div><strong>Campeonatos de Winning Eleven</strong>{% if not session.user_id %} - <a href="{{ url_for('admin.dashboard') }}">Administração</a>{% endif %}</div>
+    <div><a href="{{ url_for('public.terms') }}">Termos de Uso</a> · <a href="{{ url_for('public.privacy') }}">Privacidade</a></div>
     <div>Desenvolvido por <a href="https://www.wgs.dev.br" rel="noopener noreferrer" target="_blank">WGS Sistemas</a></div>
     <a class="wgs-logo" href="https://www.wgs.dev.br" rel="noopener noreferrer" target="_blank"><img src="https://www.wgs.dev.br/assets/images/logo/logo-text.svg" alt="WGS Sistemas"></a>
   </footer>

@@ -1223,6 +1223,30 @@ CREATE TABLE IF NOT EXISTS broadcasts (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS broadcasts_status_idx ON broadcasts(status, agent_id);
+
+-- Melhores momentos (app/broadcaster.py, 2026-12-21): os gols da partida num vídeo vertical
+-- que o agente do broadcaster monta da transmissão e envia; fica HIGHLIGHT_KEEP (48 h) em
+-- HIGHLIGHTS_DIR, para o administrador baixar ou enviar ao TikTok / Instagram pelo card.
+-- Um por partida: o envio seguinte (a reprise, a parte depois de um Reconectar) substitui.
+-- stored_name vazio = não veio vídeo (error diz por quê).
+CREATE TABLE IF NOT EXISTS broadcast_highlights (
+    id INTEGER PRIMARY KEY,
+    live_match_id INTEGER NOT NULL UNIQUE REFERENCES live_matches(id) ON DELETE CASCADE,
+    broadcast_id INTEGER,
+    stored_name TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    duration REAL NOT NULL DEFAULT 0,
+    goals INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    -- o envio ao TikTok (app/tiktok.py): '' nao enviado, sending, sent, failed
+    tiktok_caption TEXT NOT NULL DEFAULT '',
+    tiktok_status TEXT NOT NULL DEFAULT '',
+    tiktok_error TEXT NOT NULL DEFAULT '',
+    tiktok_publish_id TEXT NOT NULL DEFAULT '',
+    tiktok_at TEXT NOT NULL DEFAULT ''
+);
 """
 
 

@@ -818,6 +818,8 @@ button.small,.button.small { padding:.4rem .7rem; font-size:.78rem }
 .live-act { display:inline-flex; align-items:center; justify-content:center; gap:.4rem; flex:1 1 0; min-width:0; max-width:10.5rem; width:auto; margin:0; padding:.45rem .7rem; font-size:.8rem; line-height:1.2; white-space:nowrap }
 .live-act-text { overflow:hidden; text-overflow:ellipsis }
 .live-act.danger { background:#f87171; color:#2a0b0b } .live-act.danger:hover { background:#fca5a5 }
+/* "Melhores momentos: falhou" (o erro da montagem no title) no lugar dos botões do vídeo. */
+.live-act-note { align-self:center; font-size:.8rem; color:#fca5a5; cursor:help }
 @media (max-width:560px) { .live-actions { flex-direction:column; align-items:stretch } .live-act { flex:none; max-width:none; padding:.6rem .8rem; font-size:.875rem } }
 /* Selos embaixo do status: oculto/excluído (cinza, só o administrador vê), quem já confirmou o
    placar (verde), quem já excluiu o card e quem saiu pelo menu do jogo (vermelho). */
@@ -1436,3 +1438,9 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 #group-points-box[hidden] { display:none }
 /* Campo travado pelas regras do formato (ex.: Classificados por grupo = 2 com a Fase em duplas no mata-mata). */
 .phase-row input:disabled, .phase-row select:disabled { opacity:.55; cursor:not-allowed }
+
+/* Termos de Uso e Política de Privacidade (public/terms.html, privacy.html). */
+.intro.legal { max-width: 52rem; }
+.intro.legal h2 { margin: 1.4rem 0 .4rem; font-size: 1.15rem; }
+.intro.legal ul { padding-left: 1.2rem; }
+.intro.legal li { margin: .3rem 0; }

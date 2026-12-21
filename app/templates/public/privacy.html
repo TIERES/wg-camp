@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}Política de Privacidade · WE Camp{% endblock %}
+{% block content %}
+  <section class="intro legal">
+    <h1>Política de Privacidade</h1>
+    <p><small>Última atualização: 21/12/2026</small></p>
+
+    <h2>O que guardamos</h2>
+    <ul>
+      <li><strong>Conta WE Camp:</strong> nick, e-mail e a senha (cifrada, nunca em texto). Se você ligar a conta ao Discord, também o seu identificador e nome no Discord.</li>
+      <li><strong>Partidas:</strong> os nicks dos jogadores, placares, horários, o jogo usado e a gravação da partida (replay).</li>
+      <li><strong>Vídeos:</strong> as transmissões no YouTube e os melhores momentos (os gols) das partidas, com os nicks e o placar.</li>
+      <li><strong>Registros técnicos:</strong> os registros normais do servidor (como endereço IP e horário de acesso), usados só para segurança e para resolver problemas.</li>
+    </ul>
+
+    <h2>Como usamos</h2>
+    <p>Para organizar os campeonatos, mostrar placares e replays, transmitir as partidas e divulgar os melhores momentos nas contas do próprio WE Camp. Não vendemos dados e não usamos publicidade.</p>
+
+    <h2>O que é público</h2>
+    <p>Nicks, placares, tabelas dos campeonatos, replays e vídeos das partidas são públicos no portal e nas contas do WE Camp (YouTube, TikTok). O seu e-mail nunca é mostrado.</p>
+
+    <h2>TikTok</h2>
+    <p>A administração conecta a conta do WE Camp no TikTok para publicar os melhores momentos. O portal guarda só a autorização dessa conta (os tokens de acesso e de renovação, e o nome de exibição da conta) e a usa apenas para publicar os vídeos das partidas. Não acessamos contas do TikTok de jogadores nem lemos dados delas. A conta pode ser desconectada a qualquer momento na administração, o que apaga os tokens do portal; o acesso também pode ser revogado nas configurações do TikTok.</p>
+
+    <h2>Por quanto tempo</h2>
+    <p>Os dados da conta ficam enquanto ela existir. O vídeo dos melhores momentos fica no portal por até 48 horas (depois, só na plataforma onde foi publicado). Replays e placares ficam como histórico dos campeonatos.</p>
+
+    <h2>Seus direitos</h2>
+    <p>Você pode pedir uma cópia, a correção ou a exclusão dos seus dados, e a retirada de um vídeo seu, falando com a administração do WE Camp pelo nosso Discord ou pelo site da <a href="https://www.wgs.dev.br" rel="noopener noreferrer" target="_blank">WGS Sistemas</a>. Veja também os <a href="{{ url_for('public.terms') }}">Termos de Uso</a>.</p>
+  </section>
+{% endblock %}

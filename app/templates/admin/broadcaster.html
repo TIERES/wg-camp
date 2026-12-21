@@ -85,6 +85,30 @@
   <p class="bc-hint"><small>Versão do RetroArch TIERES na descrição das lives: <strong>{{ settings.version }}</strong> - a última publicada no atualizador, a mesma da página inicial.</small></p>
 </form>
 
+<h2>TikTok</h2>
+{# Os melhores momentos no TikTok (app/tiktok.py). #}
+{% if not tiktok.configured %}
+<p class="bc-hint"><small>Falta o app do TikTok no servidor: crie em developers.tiktok.com (Login Kit e Content Posting API, escopos user.info.basic e video.publish, Redirect URI <code>{{ tiktok.redirect_uri }}</code>) e coloque ARENA17_TIKTOK_CLIENT_KEY e ARENA17_TIKTOK_CLIENT_SECRET no ambiente do site.</small></p>
+{% elif not tiktok.connected %}
+<form method="post" action="{{ url_for('tiktok.connect') }}" class="bc-row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button>Conectar a conta do TikTok</button>
+</form>
+<p class="bc-hint"><small>Entre com a conta onde os melhores momentos serão publicados. O site guarda a autorização e a renova sozinho.</small></p>
+{% else %}
+<form method="post" action="{{ url_for('tiktok.settings_form') }}" class="bc-settings">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p>Conta conectada{% if tiktok.name %}: <strong>{{ tiktok.name }}</strong>{% endif %}.</p>
+  <label class="check"><input type="checkbox" name="auto" value="1"{% if tiktok.auto %} checked{% endif %}> Publicar os melhores momentos sozinho, assim que o vídeo ficar pronto</label>
+  <div class="bc-row">
+    <label>Quem vê<select name="privacidade">{% for key in tiktok.privacy_options %}<option value="{{ key }}"{% if tiktok.privacy == key %} selected{% endif %}>{{ tiktok.labels[key] }}</option>{% endfor %}</select></label>
+    <button class="secondary">Salvar</button>
+    <button class="secondary" name="acao" value="desconectar">Desconectar</button>
+  </div>
+  <p class="bc-hint"><small>Enquanto o app não passar na auditoria do TikTok, os vídeos só podem sair como "Somente eu". As opções aparecem depois do primeiro envio.</small></p>
+</form>
+{% endif %}
+
 <h2>Transmissões</h2>
 {% if broadcasts %}
 <div class="table-scroll"><table>

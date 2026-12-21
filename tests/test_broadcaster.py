@@ -1,10 +1,12 @@
 """Transmissão das partidas no YouTube (app/broadcaster.py): a fila (jogos de
 campeonato sozinhos, os outros pelo "Transmitir" do administrador), o que o
 agente do broadcaster recebe e conta (POST /api/broadcaster/poll) e o link no card."""
+import io
 import json
 import socket
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 from app.broadcaster import LEAD_FRAMES, TAIL_FRAMES, _hash, _wake_loop, send_wake
@@ -774,3 +776,279 @@ class BroadcasterTest(unittest.TestCase):
         rows = {r["name"]: r for r in self.rows("SELECT * FROM broadcast_agents")}
         self.assertEqual((rows["sala"]["power_auto"], rows["sala"]["wol_mac"]), (1, "f0:00:00:00:00:02"))
         self.assertEqual(rows["notebook"]["wol_port"], 1279)
+
+    # --- melhores momentos ------------------------------------------------------------
+
+    def send_highlights(self, bid, video=None, token=TOKEN, **meta):
+        data = {"meta": json.dumps(meta)}
+        if video is not None:
+            data["video"] = (io.BytesIO(video), "melhores-momentos.mp4", "video/mp4")
+        reply = self.app.test_client().post("/api/broadcaster/destaques/%d" % bid, data=data,
+                                            headers={"Authorization": "Bearer " + token},
+                                            content_type="multipart/form-data")
+        return reply.status_code, reply.get_json()
+
+    def highlights(self):
+        return self.rows("SELECT * FROM broadcast_highlights ORDER BY id")
+
+    def stored(self):
+        folder = Path(self.app.config["HIGHLIGHTS_DIR"])
+        return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+    def test_highlights_from_the_agent_to_the_admins_card(self):
+        self.make_tournament()
+        self.post(state(kickoff=5000, frame=8000))
+        self.session()
+        job = self.poll()[1]["jobs"][0]
+        # O que vai escrito no vídeo: os jogadores, o contexto, os times (LOCAL, VISITA) e o site.
+        hl = job["highlight"]
+        self.assertEqual((hl["title"], hl["context"], hl["site"]),
+                         ("TIERES x ANDERSHOW", "Euro WE Camp - Final: Ida", "we2002.example"))
+        self.assertEqual(len(hl["teams"]), 2)
+        self.assertEqual(hl["players"], ["TIERES", "ANDERSHOW"])
+        bid = job["id"]
+        live_id = self.rows("SELECT id FROM live_matches")[0]["id"]
+        mp4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000
+
+        self.assertEqual(self.send_highlights(bid, mp4, token="errado")[0], 401)
+        self.assertEqual(self.send_highlights(999, mp4)[0], 404)
+        self.assertEqual(self.send_highlights(bid, mp4, goals=3, duration=95.4, cuts=2), (200, {"ok": 1}))
+        row = self.highlights()[0]
+        self.assertEqual((row["live_match_id"], row["goals"], row["duration"], row["size"], row["error"]),
+                         (live_id, 3, 95.4, len(mp4), ""))
+        self.assertEqual(self.stored(), [row["stored_name"]])
+        expires = datetime.fromisoformat(row["expires_at"]) - datetime.fromisoformat(row["created_at"])
+        self.assertEqual(expires, timedelta(hours=48))
+
+        # Só o administrador vê (e baixa) os melhores momentos.
+        self.assertNotIn("Melhores momentos", self.cards())
+        admin = self.admin()
+        html = self.cards(admin)
+        self.assertIn("Melhores momentos: 3 gols, 1:35", html)
+        self.assertIn("Baixar vídeo", html)
+        url = "/ao-vivo/%d/melhores-momentos" % live_id
+        self.assertEqual(self.app.test_client().get(url).status_code, 302)  # o login
+        reply = admin.get(url)
+        self.assertEqual((reply.status_code, reply.mimetype, reply.data), (200, "video/mp4", mp4))
+        reply.close()
+        reply = admin.get(url + "?baixar=1")
+        self.assertIn("attachment; filename=melhores-momentos-%d.mp4" % live_id, reply.headers["Content-Disposition"])
+        reply.close()
+
+        # Um arquivo que não é MP4, ou um erro da montagem, não apaga o vídeo que já veio.
+        self.assertEqual(self.send_highlights(bid, b"nada disso" * 10, goals=1), (200, {"ok": 1, "kept": 1}))
+        self.assertEqual(self.send_highlights(bid, error="o ffmpeg falhou"), (200, {"ok": 1, "kept": 1}))
+        self.assertEqual(self.highlights()[0]["goals"], 3)
+        # Um vídeo novo (a reprise, a parte depois do Reconectar) substitui o anterior.
+        old = self.highlights()[0]["stored_name"]
+        self.assertEqual(self.send_highlights(bid, mp4 + b"y", goals=4, duration=120)[1], {"ok": 1})
+        row = self.highlights()[0]
+        self.assertEqual((row["goals"], len(self.highlights())), (4, 1))
+        self.assertNotEqual(row["stored_name"], old)
+        self.assertEqual(self.stored(), [row["stored_name"]])
+
+        # 48 h depois: o vídeo e a linha somem (na consulta do agente).
+        with self.app.app_context():
+            db = get_db()
+            db.execute("UPDATE broadcast_highlights SET expires_at = ?", (_ago(1),))
+            db.commit()
+        self.assertNotIn("Melhores momentos", self.cards(admin))
+        self.assertEqual(admin.get(url).status_code, 404)
+        self.poll()
+        self.assertEqual((self.highlights(), self.stored()), ([], []))
+
+    def test_highlights_that_failed_show_the_error(self):
+        self.make_tournament()
+        self.post(state(kickoff=5000, frame=8000))
+        self.session()
+        bid = self.poll()[1]["jobs"][0]["id"]
+        self.assertEqual(self.send_highlights(bid, error="o ffmpeg falhou (1): sem memória")[1], {"ok": 1})
+        row = self.highlights()[0]
+        self.assertEqual((row["stored_name"], row["error"]), ("", "o ffmpeg falhou (1): sem memória"))
+        html = self.cards(self.admin())
+        self.assertIn("Melhores momentos: falhou", html)
+        self.assertIn("o ffmpeg falhou (1): sem memória", html)
+        self.assertNotIn("Baixar vídeo", html)
+        # Sem vídeo nem erro: o agente não mandou o vídeo.
+        self.assertEqual(self.send_highlights(bid, goals=2)[1], {"ok": 1})
+        self.assertEqual(self.highlights()[0]["error"], "O agente não enviou o vídeo.")
+
+
+class FakeTikTok:
+    """O TikTok dos testes: responde cada chamada de app.tiktok._request e guarda todas."""
+
+    def __init__(self, fail_reason=None):
+        self.calls, self.fail_reason = [], fail_reason
+
+    def __call__(self, method, url, headers=None, body=None, timeout=120):
+        path = url.replace("https://open.tiktokapis.com", "")
+        payload = body if method == "PUT" else (json.loads(body) if body and body[:1] == b"{" else body)
+        self.calls.append((method, path, headers or {}, payload))
+        ok = {"code": "ok", "message": ""}
+        if path == "/v2/oauth/token/":
+            return 200, json.dumps({"access_token": "acesso-%d" % len(self.calls), "refresh_token": "renova",
+                                    "expires_in": 86400, "refresh_expires_in": 31536000, "open_id": "abc",
+                                    "scope": "user.info.basic,video.publish"})
+        if path.startswith("/v2/user/info/"):
+            return 200, json.dumps({"data": {"user": {"display_name": "WE Camp"}}, "error": ok})
+        if path == "/v2/post/publish/creator_info/query/":
+            return 200, json.dumps({"data": {"privacy_level_options": ["SELF_ONLY"], "max_video_post_duration_sec": 600},
+                                    "error": ok})
+        if path == "/v2/post/publish/video/init/":
+            return 200, json.dumps({"data": {"publish_id": "v_pub_1", "upload_url": "https://upload.example/v"}, "error": ok})
+        if method == "PUT":
+            return 201, ""
+        if path == "/v2/post/publish/status/fetch/":
+            data = {"status": "FAILED", "fail_reason": self.fail_reason} if self.fail_reason else {"status": "PUBLISH_COMPLETE"}
+            return 200, json.dumps({"data": data, "error": ok})
+        return 404, "{}"
+
+    def paths(self):
+        return [path for _, path, _, _ in self.calls]
+
+
+class _Inline:
+    """threading.Thread que roda na hora (o envio ao TikTok, nos testes)."""
+
+    def __init__(self, target, args=(), daemon=None):
+        self.target, self.args = target, args
+
+    def start(self):
+        self.target(*self.args)
+
+
+class TikTokTest(unittest.TestCase):
+    # Os ajudantes dos testes do broadcaster (sem herdar os testes deles).
+    tearDown, token, post = BroadcasterTest.tearDown, BroadcasterTest.token, BroadcasterTest.post
+    rows, admin, cards = BroadcasterTest.rows, BroadcasterTest.admin, BroadcasterTest.cards
+    make_tournament, session, poll = BroadcasterTest.make_tournament, BroadcasterTest.session, BroadcasterTest.poll
+    send_highlights, highlights = BroadcasterTest.send_highlights, BroadcasterTest.highlights
+
+    def setUp(self):
+        BroadcasterTest.setUp(self)
+        self.fake = FakeTikTok()
+        for target, value in (("app.tiktok._request", self.fake), ("app.tiktok.threading.Thread", _Inline)):
+            patcher = mock.patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def connect(self, admin):
+        self.app.config.update(TIKTOK_CLIENT_KEY="chave", TIKTOK_CLIENT_SECRET="segredo")
+        reply = admin.post("/admin/transmissoes/tiktok/conectar", data={"csrf_token": CSRF})
+        self.assertTrue(reply.headers["Location"].startswith("https://www.tiktok.com/v2/auth/authorize/"))
+        state = reply.headers["Location"].split("state=")[1]
+        return admin.get("/admin/transmissoes/tiktok/retorno?code=c0d1g0&state=" + state)
+
+    def video(self):
+        self.make_tournament()
+        self.post(state(kickoff=5000, frame=8000))
+        self.session()
+        return self.poll()[1]["jobs"][0]["id"]
+
+    def test_connect_the_account_and_the_video_goes_by_itself(self):
+        admin = self.admin()
+        self.assertIn("Falta o app do TikTok", admin.get("/admin/transmissoes").get_data(as_text=True))
+        # Um retorno que não veio do "Conectar" desta sessão é recusado.
+        self.app.config.update(TIKTOK_CLIENT_KEY="chave", TIKTOK_CLIENT_SECRET="segredo")
+        admin.get("/admin/transmissoes/tiktok/retorno?code=x&state=forjado")
+        self.assertEqual(self.fake.calls, [])
+        self.connect(admin)
+        page = admin.get("/admin/transmissoes").get_data(as_text=True)
+        self.assertIn("Conta conectada: <strong>WE Camp</strong>", page)
+        token_call = self.fake.calls[0]
+        self.assertIn(b"grant_type=authorization_code", token_call[3])
+        self.assertIn(b"redirect_uri=https%3A%2F%2Fwe2002.example%2Fadmin%2Ftransmissoes%2Ftiktok%2Fretorno", token_call[3])
+
+        bid = self.video()
+        mp4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000
+        self.fake.calls.clear()
+        self.assertEqual(self.send_highlights(bid, mp4, goals=3, duration=95.4)[1], {"ok": 1})
+        self.assertEqual(self.fake.paths(), ["/v2/post/publish/creator_info/query/", "/v2/post/publish/video/init/",
+                                             "https://upload.example/v", "/v2/post/publish/status/fetch/"])
+        init = self.fake.calls[1][3]
+        self.assertEqual(init["source_info"], {"source": "FILE_UPLOAD", "video_size": len(mp4), "chunk_size": len(mp4),
+                                               "total_chunk_count": 1})
+        self.assertEqual(init["post_info"]["privacy_level"], "SELF_ONLY")
+        self.assertTrue(init["post_info"]["title"].startswith(
+            "Melhores momentos: TIERES x ANDERSHOW - Euro WE Camp - Final: Ida | WE Camp"))
+        put = self.fake.calls[2]
+        self.assertEqual((put[2]["Content-Range"], put[3]), ("bytes 0-%d/%d" % (len(mp4) - 1, len(mp4)), mp4))
+        row = self.highlights()[0]
+        self.assertEqual((row["tiktok_status"], row["tiktok_publish_id"], row["tiktok_error"]), ("sent", "v_pub_1", ""))
+        self.assertIn("TikTok: enviado", self.cards(admin))
+
+        # Um vídeo novo da mesma partida (a reprise) não vai de novo sozinho.
+        self.fake.calls.clear()
+        self.send_highlights(bid, mp4 + b"y", goals=4, duration=120)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_a_refused_video_can_be_sent_again_from_the_card(self):
+        admin = self.admin()
+        self.connect(admin)
+        self.fake.fail_reason = "file_format_check_failed"
+        bid = self.video()
+        self.send_highlights(bid, b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000, goals=1, duration=30)
+        row = self.highlights()[0]
+        self.assertEqual((row["tiktok_status"], row["tiktok_error"]),
+                         ("failed", "o TikTok recusou o vídeo: file_format_check_failed"))
+        html = self.cards(admin)
+        self.assertIn("Enviar de novo ao TikTok", html)
+        self.assertNotIn("Enviar de novo ao TikTok", self.cards())  # só o administrador
+
+        # O token vencido é renovado antes do envio.
+        with self.app.app_context():
+            data = json.loads(get_db().execute("SELECT value FROM site_settings WHERE key = 'tiktok'").fetchone()[0])
+            data["expires_at"] = _ago(1)
+            set_setting("tiktok", json.dumps(data))
+        self.fake.fail_reason, self.fake.calls[:] = None, []
+        live_id = row["live_match_id"]
+        admin.post("/ao-vivo/%d/tiktok" % live_id, data={"csrf_token": CSRF})
+        self.assertEqual(self.fake.paths()[0], "/v2/oauth/token/")
+        self.assertIn(b"grant_type=refresh_token", self.fake.calls[0][3])
+        self.assertEqual(self.highlights()[0]["tiktok_status"], "sent")
+        # Enviado: o card não oferece de novo, e o endereço recusa.
+        self.assertIn("TikTok: enviado", self.cards(admin))
+        self.fake.calls.clear()
+        admin.post("/ao-vivo/%d/tiktok" % live_id, data={"csrf_token": CSRF})
+        self.assertEqual(self.fake.calls, [])
+
+    def test_disconnected_or_automatic_off_sends_nothing(self):
+        admin = self.admin()
+        self.connect(admin)
+        admin.post("/admin/transmissoes/tiktok", data={"csrf_token": CSRF, "privacidade": "SELF_ONLY"})  # sem "auto"
+        bid = self.video()
+        self.fake.calls.clear()
+        self.send_highlights(bid, b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000, goals=1, duration=30)
+        self.assertEqual((self.fake.calls, self.highlights()[0]["tiktok_status"]), ([], ""))
+        self.assertIn("Enviar ao TikTok", self.cards(admin))
+        admin.post("/admin/transmissoes/tiktok", data={"csrf_token": CSRF, "acao": "desconectar"})
+        self.assertEqual(self.fake.paths(), ["/v2/oauth/revoke/"])
+        self.assertIn("Conectar a conta do TikTok", admin.get("/admin/transmissoes").get_data(as_text=True))
+        self.assertNotIn("Enviar ao TikTok", self.cards(admin))
+
+    def test_chunks_follow_the_tiktok_rules(self):
+        from app.tiktok import CHUNK, _chunks
+        mb = 1024 ** 2
+        self.assertEqual(_chunks(4 * mb), (4 * mb, 1))      # abaixo de 5 MB: um pedaço só
+        self.assertEqual(_chunks(15 * mb), (CHUNK, 1))      # o último leva o resto (até 2x o pedaço)
+        self.assertEqual(_chunks(62 * mb), (CHUNK, 6))
+
+
+class LegalPagesTest(unittest.TestCase):
+    tearDown = base.LiveMatchesTest.tearDown
+
+    def setUp(self):
+        base.LiveMatchesTest.setUp(self)
+        self.app.config["PUBLIC_URL"] = "https://we2002.example"
+
+    def test_terms_and_privacy_are_public_and_linked_in_the_footer(self):
+        client = self.app.test_client()
+        for url, title in (("/termos", "Termos de Uso"), ("/privacidade", "Política de Privacidade")):
+            reply = client.get(url)
+            html = reply.get_data(as_text=True)
+            self.assertEqual(reply.status_code, 200)
+            self.assertIn("<h1>%s</h1>" % title, html)
+            self.assertIn('href="/termos"', html)
+            self.assertIn('href="/privacidade"', html)
+        self.assertIn("we2002.example", client.get("/termos").get_data(as_text=True))
+        self.assertIn("TikTok", client.get("/privacidade").get_data(as_text=True))

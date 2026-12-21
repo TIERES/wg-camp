@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}Termos de Uso · WE Camp{% endblock %}
+{% block content %}
+  <section class="intro legal">
+    <h1>Termos de Uso</h1>
+    <p><small>Última atualização: 21/12/2026</small></p>
+
+    <h2>O WE Camp</h2>
+    <p>O WE Camp ({{ site }}) é um portal gratuito da comunidade de Winning Eleven. Nele se organizam campeonatos e amistosos jogados online (emulador RetroArch com Kaillera Netplay), com placares, replays e transmissões das partidas. O portal é mantido pela WGS Sistemas.</p>
+
+    <h2>Conta e conduta</h2>
+    <p>Para jogar campeonatos é preciso uma Conta WE Camp. Você é responsável pelo seu nick, pela sua senha e pelo que fizer com a conta. Não use nicks ou mensagens ofensivas, não se passe por outro jogador e não tente fraudar placares ou atrapalhar as partidas. A administração pode corrigir placares, remover conteúdo e suspender contas que desrespeitem estas regras.</p>
+
+    <h2>Partidas, replays e transmissões</h2>
+    <p>Ao jogar pelo WE Camp, você concorda que a partida pode ser gravada (replay), transmitida ao vivo no canal do WE Camp no YouTube e ter os melhores momentos (os gols) publicados nas contas do WE Camp em redes sociais, como o TikTok. Nesses vídeos aparecem o seu nick, o placar e as imagens do jogo; nada além disso. Se não quiser que uma partida sua seja publicada, fale com a administração.</p>
+
+    <h2>Contas do WE Camp em redes sociais</h2>
+    <p>O WE Camp publica somente nas suas próprias contas (por exemplo, a conta do WE Camp no TikTok), conectadas pela administração. O portal não publica nada nas contas dos jogadores. O uso dessas plataformas segue também os termos de cada uma.</p>
+
+    <h2>Jogos e arquivos</h2>
+    <p>Winning Eleven e as marcas relacionadas pertencem aos seus donos. O WE Camp não vende jogos nem cobra pelo acesso; é um projeto sem fins lucrativos da comunidade.</p>
+
+    <h2>Garantias</h2>
+    <p>O portal é oferecido como está, sem garantia de disponibilidade. Podemos mudar ou encerrar recursos, e atualizar estes termos; a data acima mostra a última mudança.</p>
+
+    <h2>Contato</h2>
+    <p>Dúvidas ou pedidos: fale com a administração do WE Camp pelo nosso Discord ou pelo site da <a href="https://www.wgs.dev.br" rel="noopener noreferrer" target="_blank">WGS Sistemas</a>. Veja também a <a href="{{ url_for('public.privacy') }}">Política de Privacidade</a>.</p>
+  </section>
+{% endblock %}

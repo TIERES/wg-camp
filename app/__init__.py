@@ -24,6 +24,11 @@ def create_app(test_config=None):
         SERVE_DOWNLOADS_LOCALLY=os.environ.get("ARENA17_SERVE_DOWNLOADS_LOCALLY", "").lower() in {"1", "true", "yes"},
         ALLOWED_EXTENSIONS={"iso", "rom", "chd", "zip", "7z", "rar", "ips", "ppf", "xdelta", "bin"},
         LIVE_DIR=os.environ.get("ARENA17_LIVE_DIR", str(root / "storage" / "live")),
+        # Melhores momentos das partidas transmitidas (app/broadcaster.py): 48 h cada.
+        HIGHLIGHTS_DIR=os.environ.get("ARENA17_HIGHLIGHTS_DIR", str(root / "storage" / "highlights")),
+        # O app do TikTok (developers.tiktok.com) para os melhores momentos - app/tiktok.py.
+        TIKTOK_CLIENT_KEY=os.environ.get("ARENA17_TIKTOK_CLIENT_KEY", ""),
+        TIKTOK_CLIENT_SECRET=os.environ.get("ARENA17_TIKTOK_CLIENT_SECRET", ""),
         SPECTATE_API_KEY=os.environ.get("ARENA17_SPECTATE_KEY", ""),
         UPDATES_DIR=os.environ.get("ARENA17_UPDATES_DIR", str(root / "storage" / "updates")),
         REPLAY_BACKUPS_DIR=os.environ.get("ARENA17_REPLAY_BACKUPS_DIR", str(root / "storage" / "replay-backups")),
@@ -157,6 +162,8 @@ def create_app(test_config=None):
     app.register_blueprint(live_api_bp)
     from .broadcaster import api_bp as broadcaster_api_bp, bp as broadcaster_bp  # transmissão no YouTube
     app.register_blueprint(broadcaster_bp)
+    from .tiktok import bp as tiktok_bp  # os melhores momentos no TikTok
+    app.register_blueprint(tiktok_bp)
     app.register_blueprint(broadcaster_api_bp)
     from .tournaments import admin_bp as tournaments_admin_bp, bp as tournaments_bp
     from .wallet import format_cents

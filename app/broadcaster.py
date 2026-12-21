@@ -49,6 +49,14 @@ Antes do jogo o agente põe no ar um vídeo de espera e, no fim, um de
 encerramento: "fim" quando a partida terminou no apito, "interrompida" quando
 alguém saiu antes, a transmissão foi cancelada ou o Stream ao vivo acabou antes
 (o anfitrião saiu). O tipo vai em "ending" (_ending) com o quadro da parada.
+
+Melhores momentos (2026-12-21): o RetroArch do broadcaster grava, junto com a live,
+uma cópia local e marca cada gol (o placar lido da memória do jogo); quando ele sai, o
+agente corta cada gol de 20 s antes até a saída de bola seguinte, junta os cortes num
+vídeo vertical (1080x1920, para o TikTok / Instagram) e o envia (POST
+/api/broadcaster/destaques/<id>). O vídeo fica HIGHLIGHT_KEEP em HIGHLIGHTS_DIR e
+aparece para o administrador no card ("Melhores momentos"); o que vai para o vídeo
+(os jogadores, o contexto, os times) vem daqui, no "highlight" do trabalho.
 """
 import hashlib
 import json
@@ -60,7 +68,10 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
+from urllib.parse import urlparse
+
+from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_from_directory,
+                   url_for)
 
 from .db import get_db, get_setting, now, set_setting
 from .security import login_required, validate_csrf
@@ -93,6 +104,9 @@ STATUS_LABELS = {"queued": "Na fila", "assigned": "Começando", "live": "Ao vivo
                  "failed": "Falhou", "cancelled": "Cancelada"}
 REASON_LABELS = {"campeonato": "Jogo de campeonato", "admin": "Marcada pelo administrador",
                  "amistoso": "Amistoso com transmissão"}
+HIGHLIGHT_KEEP = timedelta(hours=48)   # os melhores momentos ficam no site esse tempo
+HIGHLIGHT_MAX_BYTES = 512 * 1024 ** 2
+HIGHLIGHT_TEXT = 80                    # cada texto que vai escrito no vídeo
 
 
 def _ago(delta):
@@ -399,13 +413,20 @@ def all_isos(db):
 
 def _meta(db, match, replay=False):
     """Título, descrição e o link do card para a live no YouTube (reprise: a
-    partida já encerrada, com "Reprise" e a data dela)."""
+    partida já encerrada, com "Reprise" e a data dela), e o que vai escrito nos
+    melhores momentos (_highlight_meta)."""
     from .accounts import absolute_url
     from .live import card
     info = card(db, match)
     sides = [" / ".join(person["name"] for person in view["people"]) for view in info["teams"]]
     players = " x ".join(sides)
     context = " - ".join(info["context"])
+    highlight = {"title": _clean(players, HIGHLIGHT_TEXT), "context": _clean(context, HIGHLIGHT_TEXT),
+                 # LOCAL, VISITA (a ordem do placar que o RetroArch marca); "" = time desconhecido
+                 "teams": [_clean(view["name"], 40) if view["known"] else "" for view in info["teams"]],
+                 # os jogadores de cada lado: no lugar do time desconhecido
+                 "players": [_clean(side, 40) for side in sides],
+                 "site": urlparse(absolute_url("/")).netloc}
     version = settings()["version"]
     title = ("Reprise: " if replay else "") + players
     for extra in (context, "WE Camp"):
@@ -422,11 +443,11 @@ def _meta(db, match, replay=False):
                  "com Kaillera Netplay." % version, "",
                  "Portal WE Camp: " + absolute_url("/"),
                  "Placar ao vivo da partida: " + card_url]
-    return _clean(title, TITLE_MAX), _clean("\n".join(lines), 4900), card_url
+    return _clean(title, TITLE_MAX), _clean("\n".join(lines), 4900), card_url, highlight
 
 
 def _start_job(db, broadcast, match):
-    title, description, card_url = _meta(db, match, bool(broadcast["replay"]))
+    title, description, card_url, highlight = _meta(db, match, bool(broadcast["replay"]))
     return {"id": broadcast["id"], "action": "start", "session_id": broadcast["session_id"], "room": match["room"],
             "game_file": _file_name(match), "start_frame": broadcast["start_frame"],
             # O state save do começo do card (0 = sem ele: avançar até start_frame).
@@ -440,7 +461,9 @@ def _start_job(db, broadcast, match):
             # Já se sabe como acabou (a reprise, ou a partida que terminou antes): o vídeo do fim.
             "ending": _ending(match) if broadcast["replay"] or match["status"] != "live" else None,
             "description": description, "privacy": settings()["privacy"], "card_url": card_url,
-            "iso": iso_for_match(db, match)}
+            "iso": iso_for_match(db, match),
+            # Melhores momentos: o agente grava a partida e corta os gols (o que vai escrito no vídeo).
+            "highlight": highlight}
 
 
 def _file_name(match):
@@ -775,6 +798,7 @@ def api_poll():
     agent = db.execute("SELECT * FROM broadcast_agents WHERE id = ?", (agent["id"],)).fetchone()
     jobs = data.get("jobs") if isinstance(data.get("jobs"), list) else []
     reported = _apply_reports(db, agent, [job for job in jobs if isinstance(job, dict)])
+    expire_highlights(db)
     queue_matches(db)
     requeue_reconnected(db)
     actions = _actions(db, agent, reported)
@@ -790,6 +814,149 @@ def api_isos():
     return jsonify(ok=1, isos=all_isos(get_db()))
 
 
+# --- Melhores momentos ---------------------------------------------------------------
+
+def _highlights_dir():
+    return Path(current_app.config["HIGHLIGHTS_DIR"])
+
+
+def _drop_highlight_file(name):
+    if name:
+        (_highlights_dir() / name).unlink(missing_ok=True)
+
+
+def expire_highlights(db):
+    """Apaga os melhores momentos vencidos (HIGHLIGHT_KEEP): o vídeo e a linha. A cada
+    consulta do agente e a cada envio - sem o broadcaster ligado, na próxima vez que ele ligar."""
+    for row in db.execute("SELECT id, stored_name FROM broadcast_highlights WHERE expires_at <= ?", (now(),)).fetchall():
+        _drop_highlight_file(row["stored_name"])
+        db.execute("DELETE FROM broadcast_highlights WHERE id = ?", (row["id"],))
+
+
+def _store_highlight(upload):
+    """O MP4 do agente em HIGHLIGHTS_DIR, sem passar de HIGHLIGHT_MAX_BYTES. Devolve
+    (nome, tamanho) ou (None, motivo)."""
+    folder = _highlights_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    name = "%s.mp4" % secrets.token_hex(12)
+    path = folder / name
+    size = 0
+    head = b""
+    try:
+        with open(path, "wb") as out:
+            while chunk := upload.stream.read(1024 * 1024):
+                size += len(chunk)
+                if size > HIGHLIGHT_MAX_BYTES:
+                    raise ValueError("o vídeo passou de %d MB" % (HIGHLIGHT_MAX_BYTES // 1024 ** 2))
+                if len(head) < 12:
+                    head += chunk[:12]
+                out.write(chunk)
+        if head[4:8] != b"ftyp":
+            raise ValueError("não é um MP4")
+    except (OSError, ValueError) as error:
+        path.unlink(missing_ok=True)
+        return None, str(error)
+    return name, size
+
+
+@api_bp.post("/destaques/<int:broadcast_id>")
+def api_highlights(broadcast_id):
+    """O agente envia os melhores momentos da transmissão: multipart com "meta" (JSON:
+    {goals, duration, cuts} - ou {error} quando a montagem falhou) e "video" (o MP4).
+    Um por partida: o vídeo novo substitui o anterior; um erro não apaga um vídeo que já veio."""
+    agent = _agent()
+    if agent is None:
+        return jsonify(ok=0, error="invalid_token"), 401
+    db = get_db()
+    expire_highlights(db)
+    broadcast = db.execute("SELECT * FROM broadcasts WHERE id = ?", (broadcast_id,)).fetchone()
+    if broadcast is None:
+        db.commit()
+        return jsonify(ok=0, error="unknown_broadcast"), 404
+    try:
+        meta = json.loads(request.form.get("meta") or "{}")
+    except ValueError:
+        meta = {}
+    meta = meta if isinstance(meta, dict) else {}
+    live_id = broadcast["live_match_id"]
+    old = db.execute("SELECT * FROM broadcast_highlights WHERE live_match_id = ?", (live_id,)).fetchone()
+    upload = request.files.get("video")
+    name, size, error = "", 0, _clean(meta.get("error"), 500)
+    if upload is not None and upload.filename:
+        stored, result = _store_highlight(upload)
+        if stored is None:
+            error = "O vídeo enviado foi recusado: %s." % result
+        else:
+            name, size, error = stored, result, ""
+    elif not error:
+        error = "O agente não enviou o vídeo."
+    if not name and old is not None and old["stored_name"]:
+        # Já há um vídeo desta partida (outra parte, ou a transmissão antes da reprise): fica.
+        db.commit()
+        return jsonify(ok=1, kept=1)
+    try:
+        goals = max(0, min(99, int(meta.get("goals") or 0)))
+        duration = max(0.0, min(3600.0, float(meta.get("duration") or 0)))
+    except (TypeError, ValueError):
+        goals, duration = 0, 0.0
+    stamp = now()
+    expires = _shift(stamp, HIGHLIGHT_KEEP)
+    from . import tiktok
+    match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
+    caption = ""
+    if match is not None:
+        info = _meta(db, match, bool(broadcast["replay"]))[3]
+        caption = tiktok.caption(info["title"], info["context"])
+    if old is not None:
+        _drop_highlight_file(old["stored_name"])
+        # (o TikTok fica como estava: um vídeo já publicado não vai de novo sozinho)
+        db.execute("UPDATE broadcast_highlights SET broadcast_id = ?, stored_name = ?, size = ?, duration = ?, goals = ?, "
+                   "error = ?, created_at = ?, expires_at = ?, tiktok_caption = ? WHERE id = ?",
+                   (broadcast_id, name, size, duration, goals, error, stamp, expires, caption, old["id"]))
+        highlight_id = old["id"]
+    else:
+        highlight_id = db.execute(
+            "INSERT INTO broadcast_highlights (live_match_id, broadcast_id, stored_name, size, duration, goals, "
+            "error, created_at, expires_at, tiktok_caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (live_id, broadcast_id, name, size, duration, goals, error, stamp, expires, caption)).lastrowid
+    db.commit()
+    # Vai sozinho ao TikTok (uma vez por partida) com a conta conectada e o envio automático ligado.
+    if name and tiktok.auto_send() and (old is None or not old["tiktok_status"]):
+        tiktok.start_send(db, highlight_id)
+    return jsonify(ok=1)
+
+
+def highlight_view(db, live_id):
+    """Os melhores momentos no card (só o administrador vê): o vídeo, ou o erro da montagem."""
+    from . import tiktok
+    from .storage import human_size
+    from .timeutil import format_local
+    row = db.execute("SELECT * FROM broadcast_highlights WHERE live_match_id = ? AND expires_at > ?",
+                     (live_id, now())).fetchone()
+    if row is None:
+        return None
+    seconds = int(round(row["duration"]))
+    return {"ok": bool(row["stored_name"]), "error": row["error"], "goals": row["goals"],
+            "duration": "%d:%02d" % (seconds // 60, seconds % 60), "size": human_size(row["size"]),
+            "expires": format_local(row["expires_at"], "%d/%m %H:%M"),
+            "url": url_for("broadcaster.highlight_video", live_id=live_id) if row["stored_name"] else None,
+            "tiktok": tiktok.status_view(row) if row["stored_name"] else None}
+
+
+@bp.get("/ao-vivo/<int:live_id>/melhores-momentos")
+@login_required
+def highlight_video(live_id):
+    """Administrador: o vídeo dos melhores momentos (?baixar=1: como arquivo)."""
+    db = get_db()
+    row = db.execute("SELECT * FROM broadcast_highlights WHERE live_match_id = ? AND expires_at > ?",
+                     (live_id, now())).fetchone()
+    if row is None or not row["stored_name"]:
+        abort(404)
+    return send_from_directory(_highlights_dir(), row["stored_name"], mimetype="video/mp4",
+                               as_attachment=request.args.get("baixar") == "1",
+                               download_name="melhores-momentos-%d.mp4" % live_id)
+
+
 # --- Card e administração ------------------------------------------------------------
 
 def card_view(db, live_id):
@@ -800,7 +967,9 @@ def card_view(db, live_id):
     return {"id": row["id"], "status": row["status"], "label": STATUS_LABELS[row["status"]],
             "url": row["youtube_url"] if row["status"] in ("assigned", "live", "done") else None,
             "live": row["status"] == "live", "replay": bool(row["replay"]),
-            "active": row["status"] in ("queued",) + ACTIVE}
+            "active": row["status"] in ("queued",) + ACTIVE,
+            # Melhores momentos (só o administrador vê, no card).
+            "highlight": highlight_view(db, live_id)}
 
 
 @bp.post("/ao-vivo/<int:live_id>/transmitir")
@@ -904,10 +1073,10 @@ def admin_page():
                    "when": format_local(row["created_at"], "%d/%m/%Y %H:%M"),
                    "status": STATUS_LABELS[row["status"]],
                    "reason": REASON_LABELS[row["reason"]] + (" (reprise)" if row["replay"] else "")} for row in rows]
-    from . import broadcaster_package
+    from . import broadcaster_package, tiktok
     return render_template("admin/broadcaster.html", agents=_agent_views(db), broadcasts=broadcasts,
                            settings=settings(), privacy_options=PRIVACY, format_local=format_local,
-                           package=broadcaster_package.info())
+                           package=broadcaster_package.info(), tiktok=tiktok.view())
 
 
 @bp.post("/admin/transmissoes/pacote")
