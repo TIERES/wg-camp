@@ -815,12 +815,16 @@ button.small,.button.small { padding:.4rem .7rem; font-size:.78rem }
    um embaixo do outro. Só o texto, sem ícone. */
 .live-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:.5rem; border-top:1px solid #374151; padding-top:.75rem }
 .live-confirm { display:contents }
-.live-act { display:inline-flex; align-items:center; justify-content:center; gap:.4rem; flex:1 1 0; min-width:0; max-width:10.5rem; width:auto; margin:0; padding:.45rem .7rem; font-size:.8rem; line-height:1.2; white-space:nowrap }
-.live-act-text { overflow:hidden; text-overflow:ellipsis }
+/* No máximo 3 por linha (cada um com 1/3 da largura, menos os 2 espaços); o 4º passa para a linha de baixo.
+   O nome não é cortado: um nome comprido quebra em duas linhas dentro do botão. */
+.live-act { display:inline-flex; align-items:center; justify-content:center; gap:.4rem; flex:1 1 calc((100% - 1rem) / 3); min-width:0; max-width:calc((100% - 1rem) / 3); width:auto; margin:0; padding:.45rem .7rem; font-size:.8rem; line-height:1.2; white-space:normal; text-align:center }
+.live-act-text { overflow-wrap:anywhere }
 .live-act.danger { background:#f87171; color:#2a0b0b } .live-act.danger:hover { background:#fca5a5 }
 /* "Melhores momentos: falhou" (o erro da montagem no title) no lugar dos botões do vídeo. */
-.live-act-note { align-self:center; font-size:.8rem; color:#fca5a5; cursor:help }
-@media (max-width:560px) { .live-actions { flex-direction:column; align-items:stretch } .live-act { flex:none; max-width:none; padding:.6rem .8rem; font-size:.875rem } }
+.live-act-note { align-self:center; flex:1 1 calc((100% - 1rem) / 3); max-width:calc((100% - 1rem) / 3); text-align:center; font-size:.8rem; color:#fca5a5; cursor:help }
+.live-act-note.sending { color:#d1d5db; cursor:default } .live-act-note.sent { color:#6ee7b7; cursor:default }
+.live-actions .inline-form { display:contents }
+@media (max-width:560px) { .live-actions { flex-direction:column; align-items:stretch } .live-act, .live-act-note { flex:none; max-width:none } .live-act { padding:.6rem .8rem; font-size:.875rem } }
 /* Selos embaixo do status: oculto/excluído (cinza, só o administrador vê), quem já confirmou o
    placar (verde), quem já excluiu o card e quem saiu pelo menu do jogo (vermelho). */
 .live-deleted-by,.live-confirmed-by,.live-hidden-badge,.live-quit-badge { background:#b91c1c; color:#fff; font-size:.7rem; padding:.05rem .45rem; border-radius:4px; max-width:14rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
