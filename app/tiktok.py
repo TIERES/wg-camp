@@ -27,7 +27,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from flask import Blueprint, current_app, flash, redirect, request, session, url_for
+from flask import Blueprint, Response, abort, current_app, flash, redirect, request, session, url_for
 
 from .db import get_db, get_setting, now, set_setting
 from .security import login_required, validate_csrf
@@ -46,6 +46,9 @@ CAPTION_MAX = 2200
 PRIVACY_LABELS = {"PUBLIC_TO_EVERYONE": "Público", "MUTUAL_FOLLOW_FRIENDS": "Amigos",
                   "FOLLOWER_OF_CREATOR": "Seguidores", "SELF_ONLY": "Somente eu"}
 HASHTAGS = "#winningeleven #we2002 #pes #ps1 #wecamp"
+# Os arquivos de verificação do site (URL properties do app do TikTok, prefixo
+# https://we2002.wgs.dev.br/): /tiktok<código>.txt. Públicos por natureza.
+SITE_VERIFICATION = {"uALWNtsqY8yRx6psKlroO0berCmoyeK6"}
 
 
 class TikTokError(Exception):
@@ -261,6 +264,13 @@ def status_view(row):
     label = {"sending": "enviando", "sent": "enviado", "failed": "falhou"}.get(status, "")
     return {"status": status, "label": label, "error": row["tiktok_error"] if status == "failed" else "",
             "can_send": status in ("", "failed") and configured() and connected()}
+
+
+@bp.get("/tiktok<code>.txt")
+def site_verification(code):
+    if code not in SITE_VERIFICATION:
+        abort(404)
+    return Response("tiktok-developers-site-verification=" + code, mimetype="text/plain")
 
 
 # --- conectar a conta (Login Kit) -------------------------------------------------------

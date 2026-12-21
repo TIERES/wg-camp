@@ -1052,3 +1052,10 @@ class LegalPagesTest(unittest.TestCase):
             self.assertIn('href="/privacidade"', html)
         self.assertIn("we2002.example", client.get("/termos").get_data(as_text=True))
         self.assertIn("TikTok", client.get("/privacidade").get_data(as_text=True))
+
+    def test_tiktok_site_verification_file(self):
+        client = self.app.test_client()
+        reply = client.get("/tiktokuALWNtsqY8yRx6psKlroO0berCmoyeK6.txt")
+        self.assertEqual((reply.status_code, reply.mimetype), (200, "text/plain"))
+        self.assertEqual(reply.data, b"tiktok-developers-site-verification=uALWNtsqY8yRx6psKlroO0berCmoyeK6")
+        self.assertEqual(client.get("/tiktokOUTRO.txt").status_code, 404)
