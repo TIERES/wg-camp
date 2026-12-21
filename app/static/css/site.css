@@ -81,7 +81,8 @@ button:disabled { opacity:.5; cursor:not-allowed }
 .group-change { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem }
 .group-change select { width:auto; max-width:100% }
 .group-title { margin:1rem 0 0; font-size:1.05rem }
-.group-columns { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:1rem; margin-bottom:1rem }
+.group-columns { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr)); gap:1rem; margin-bottom:1rem }
+@media (max-width:600px) { .group-columns { grid-template-columns:minmax(0,1fr) } } /* celular: um grupo abaixo do outro */
 .group-column { display:grid; gap:.5rem; align-content:start; padding:.75rem; border:1px solid #374151; border-radius:8px; min-width:0 }
 .group-column h3 { margin:0; font-size:1rem }
 .group-column.drop-over { border-color:var(--accent); background:#064e3b33 }
@@ -117,6 +118,9 @@ button:disabled { opacity:.5; cursor:not-allowed }
 .t-step-number { display:inline-grid; place-items:center; width:1.5rem; height:1.5rem; border-radius:50%; border:2px solid currentColor; font-size:.8rem; flex:none }
 .t-steps-nav button.done .t-step-number { background:var(--accent); border-color:var(--accent); color:#062a20 }
 .t-step { display:grid; gap:1rem; min-width:0 } .t-step[hidden] { display:none }
+/* Nada dentro das etapas alarga a página no celular: o fieldset tem min-width:min-content por padrão e o select
+   fica da largura da opção mais longa; sem isso a coluna da grade cresce e o celular mostra a página afastada. */
+.t-step > *, .t-sub > *, .t-steps fieldset, .t-steps label > select { min-width:0 } .t-steps select { max-width:100% }
 .t-step-actions { justify-content:flex-end } .t-step-actions .btn-left { margin-right:auto }
 .t-step-required { margin:0 }
 .field-block { display:grid; gap:.5rem } .field-title { font-weight:700; display:flex; align-items:center; flex-wrap:wrap; gap:.2rem }
