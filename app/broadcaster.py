@@ -901,7 +901,7 @@ def api_highlights(broadcast_id):
         goals, duration = 0, 0.0
     stamp = now()
     expires = _shift(stamp, HIGHLIGHT_KEEP)
-    from . import tiktok
+    from . import instagram, tiktok
     match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
     caption = ""
     if match is not None:
@@ -909,26 +909,30 @@ def api_highlights(broadcast_id):
         caption = tiktok.caption(info["title"], info["context"])
     if old is not None:
         _drop_highlight_file(old["stored_name"])
-        # (o TikTok fica como estava: um vídeo já publicado não vai de novo sozinho)
+        # (as redes ficam como estavam: um vídeo já publicado não vai de novo sozinho)
         db.execute("UPDATE broadcast_highlights SET broadcast_id = ?, stored_name = ?, size = ?, duration = ?, goals = ?, "
-                   "error = ?, created_at = ?, expires_at = ?, tiktok_caption = ? WHERE id = ?",
-                   (broadcast_id, name, size, duration, goals, error, stamp, expires, caption, old["id"]))
+                   "error = ?, created_at = ?, expires_at = ?, tiktok_caption = ?, public_token = ? WHERE id = ?",
+                   (broadcast_id, name, size, duration, goals, error, stamp, expires, caption,
+                    secrets.token_urlsafe(24) if name else "", old["id"]))
         highlight_id = old["id"]
     else:
         highlight_id = db.execute(
             "INSERT INTO broadcast_highlights (live_match_id, broadcast_id, stored_name, size, duration, goals, "
-            "error, created_at, expires_at, tiktok_caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (live_id, broadcast_id, name, size, duration, goals, error, stamp, expires, caption)).lastrowid
+            "error, created_at, expires_at, tiktok_caption, public_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (live_id, broadcast_id, name, size, duration, goals, error, stamp, expires, caption,
+             secrets.token_urlsafe(24) if name else "")).lastrowid
     db.commit()
-    # Vai sozinho ao TikTok (uma vez por partida) com a conta conectada e o envio automático ligado.
+    # Vai sozinho às redes (uma vez por partida) com a conta conectada e o envio automático ligado.
     if name and tiktok.auto_send() and (old is None or not old["tiktok_status"]):
         tiktok.start_send(db, highlight_id)
+    if name and instagram.auto_send() and (old is None or not old["instagram_status"]):
+        instagram.start_send(db, highlight_id)
     return jsonify(ok=1)
 
 
 def highlight_view(db, live_id):
     """Os melhores momentos no card (só o administrador vê): o vídeo, ou o erro da montagem."""
-    from . import tiktok
+    from . import instagram, tiktok
     from .storage import human_size
     from .timeutil import format_local
     row = db.execute("SELECT * FROM broadcast_highlights WHERE live_match_id = ? AND expires_at > ?",
@@ -940,7 +944,8 @@ def highlight_view(db, live_id):
             "duration": "%d:%02d" % (seconds // 60, seconds % 60), "size": human_size(row["size"]),
             "expires": format_local(row["expires_at"], "%d/%m %H:%M"),
             "url": url_for("broadcaster.highlight_video", live_id=live_id) if row["stored_name"] else None,
-            "tiktok": tiktok.status_view(row) if row["stored_name"] else None}
+            # as redes (TikTok, Instagram): como foi o envio, e o botão para enviar (de novo)
+            "social": [tiktok.status_view(row), instagram.status_view(row)] if row["stored_name"] else []}
 
 
 @bp.get("/ao-vivo/<int:live_id>/melhores-momentos")
@@ -1073,10 +1078,10 @@ def admin_page():
                    "when": format_local(row["created_at"], "%d/%m/%Y %H:%M"),
                    "status": STATUS_LABELS[row["status"]],
                    "reason": REASON_LABELS[row["reason"]] + (" (reprise)" if row["replay"] else "")} for row in rows]
-    from . import broadcaster_package, tiktok
+    from . import broadcaster_package, instagram, tiktok
     return render_template("admin/broadcaster.html", agents=_agent_views(db), broadcasts=broadcasts,
                            settings=settings(), privacy_options=PRIVACY, format_local=format_local,
-                           package=broadcaster_package.info(), tiktok=tiktok.view())
+                           package=broadcaster_package.info(), tiktok=tiktok.view(), instagram=instagram.view())
 
 
 @bp.post("/admin/transmissoes/pacote")

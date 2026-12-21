@@ -262,8 +262,9 @@ def status_view(row):
     if status == "sending" and row["tiktok_at"] and datetime.fromisoformat(row["tiktok_at"]) < datetime.now(timezone.utc) - STALE:
         status = "failed"
     label = {"sending": "enviando", "sent": "enviado", "failed": "falhou"}.get(status, "")
-    return {"status": status, "label": label, "error": row["tiktok_error"] if status == "failed" else "",
-            "can_send": status in ("", "failed") and configured() and connected()}
+    return {"name": "TikTok", "status": status, "label": label, "error": row["tiktok_error"] if status == "failed" else "",
+            "can_send": status in ("", "failed") and configured() and connected(),
+            "send_url": url_for("tiktok.send_now", live_id=row["live_match_id"]), "url": ""}
 
 
 @bp.get("/tiktok<code>.txt")

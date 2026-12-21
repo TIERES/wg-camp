@@ -29,6 +29,9 @@ def create_app(test_config=None):
         # O app do TikTok (developers.tiktok.com) para os melhores momentos - app/tiktok.py.
         TIKTOK_CLIENT_KEY=os.environ.get("ARENA17_TIKTOK_CLIENT_KEY", ""),
         TIKTOK_CLIENT_SECRET=os.environ.get("ARENA17_TIKTOK_CLIENT_SECRET", ""),
+        # O app do Instagram (developers.facebook.com, "API setup with Instagram login") - app/instagram.py.
+        INSTAGRAM_APP_ID=os.environ.get("ARENA17_INSTAGRAM_APP_ID", ""),
+        INSTAGRAM_APP_SECRET=os.environ.get("ARENA17_INSTAGRAM_APP_SECRET", ""),
         SPECTATE_API_KEY=os.environ.get("ARENA17_SPECTATE_KEY", ""),
         UPDATES_DIR=os.environ.get("ARENA17_UPDATES_DIR", str(root / "storage" / "updates")),
         REPLAY_BACKUPS_DIR=os.environ.get("ARENA17_REPLAY_BACKUPS_DIR", str(root / "storage" / "replay-backups")),
@@ -164,6 +167,8 @@ def create_app(test_config=None):
     app.register_blueprint(broadcaster_bp)
     from .tiktok import bp as tiktok_bp  # os melhores momentos no TikTok
     app.register_blueprint(tiktok_bp)
+    from .instagram import bp as instagram_bp  # os melhores momentos no Instagram (Reels)
+    app.register_blueprint(instagram_bp)
     app.register_blueprint(broadcaster_api_bp)
     from .tournaments import admin_bp as tournaments_admin_bp, bp as tournaments_bp
     from .wallet import format_cents

@@ -109,6 +109,29 @@
 </form>
 {% endif %}
 
+<h2>Instagram</h2>
+{# Os melhores momentos no Instagram, como Reels (app/instagram.py). #}
+{% if not instagram.configured %}
+<p class="bc-hint"><small>Falta o app do Instagram no servidor: crie em developers.facebook.com (produto Instagram, "API setup with Instagram login", escopos instagram_business_basic e instagram_business_content_publish, OAuth redirect URI <code>{{ instagram.redirect_uri }}</code>) e coloque ARENA17_INSTAGRAM_APP_ID e ARENA17_INSTAGRAM_APP_SECRET no ambiente do site.</small></p>
+{% elif not instagram.connected %}
+<form method="post" action="{{ url_for('instagram.connect') }}" class="bc-row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button>Conectar a conta do Instagram</button>
+</form>
+<p class="bc-hint"><small>Entre com a conta profissional (Empresa ou Criador de conteúdo) onde os Reels serão publicados. O site guarda a autorização e a renova sozinho.</small></p>
+{% else %}
+<form method="post" action="{{ url_for('instagram.settings_form') }}" class="bc-settings">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p>Conta conectada{% if instagram.username %}: <strong>@{{ instagram.username }}</strong>{% endif %}.{% if instagram.expires %} <small>Autorização válida até {{ instagram.expires }} (renovada sozinha).</small>{% endif %}</p>
+  {% if instagram.error %}<p class="bc-hint"><small>{{ instagram.error }}</small></p>{% endif %}
+  <label class="check"><input type="checkbox" name="auto" value="1"{% if instagram.auto %} checked{% endif %}> Publicar os melhores momentos sozinho, como Reels, assim que o vídeo ficar pronto</label>
+  <div class="bc-row">
+    <button class="secondary">Salvar</button>
+    <button class="secondary" name="acao" value="desconectar">Desconectar</button>
+  </div>
+</form>
+{% endif %}
+
 <h2>Transmissões</h2>
 {% if broadcasts %}
 <div class="table-scroll"><table>

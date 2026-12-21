@@ -1245,7 +1245,14 @@ CREATE TABLE IF NOT EXISTS broadcast_highlights (
     tiktok_status TEXT NOT NULL DEFAULT '',
     tiktok_error TEXT NOT NULL DEFAULT '',
     tiktok_publish_id TEXT NOT NULL DEFAULT '',
-    tiktok_at TEXT NOT NULL DEFAULT ''
+    tiktok_at TEXT NOT NULL DEFAULT '',
+    -- o Instagram (app/instagram.py): o link secreto do vídeo, de onde o Instagram o busca
+    public_token TEXT NOT NULL DEFAULT '',
+    instagram_status TEXT NOT NULL DEFAULT '',
+    instagram_error TEXT NOT NULL DEFAULT '',
+    instagram_media_id TEXT NOT NULL DEFAULT '',
+    instagram_url TEXT NOT NULL DEFAULT '',
+    instagram_at TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -1439,6 +1446,11 @@ def migrate_db():
                       ("wake_sent_at", "TEXT")):
         if name not in agent_columns:
             database.execute(f"ALTER TABLE broadcast_agents ADD COLUMN {name} {ddl}")
+    # Os melhores momentos no Instagram (app/instagram.py) - a tabela já existia sem elas.
+    highlight_columns = {column["name"] for column in database.execute("PRAGMA table_info(broadcast_highlights)")}
+    for name in ("public_token", "instagram_status", "instagram_error", "instagram_media_id", "instagram_url", "instagram_at"):
+        if name not in highlight_columns:
+            database.execute(f"ALTER TABLE broadcast_highlights ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
     database.executescript(BROADCAST_DDL)  # o índice da tabela refeita
     # Jogos dos amistosos com placar lido do jogo de antes da tabela friendly_games.
     from .live import backfill_friendly_games
