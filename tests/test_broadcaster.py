@@ -1061,11 +1061,15 @@ class LegalPagesTest(unittest.TestCase):
         self.assertEqual(client.get("/tiktokOUTRO.txt").status_code, 404)
 
 
+G = "graph.facebook.com/v27.0"
+
+
 class FakeInstagram:
     """O Instagram dos testes: responde cada chamada de app.instagram._request e guarda todas."""
 
     def __init__(self):
         self.calls, self.container_status = [], "FINISHED"
+        self.accounts = [{"id": "1784", "username": "wecamp"}]
 
     def __call__(self, method, url, body=None, timeout=120):
         from urllib.parse import parse_qs, urlsplit
@@ -1073,22 +1077,19 @@ class FakeInstagram:
         params = {k: v[0] for k, v in parse_qs(body.decode() if body else parts.query).items()}
         path = parts.netloc + parts.path
         self.calls.append((method, path, params))
-        if path == "api.instagram.com/oauth/access_token":
-            return 200, json.dumps({"data": [{"access_token": "curto", "user_id": "1784",
-                                              "permissions": "instagram_business_basic,instagram_business_content_publish"}]})
-        if path == "graph.instagram.com/access_token":
-            return 200, json.dumps({"access_token": "longo", "token_type": "bearer", "expires_in": 5184000})
-        if path == "graph.instagram.com/refresh_access_token":
-            return 200, json.dumps({"access_token": "renovado", "token_type": "bearer", "expires_in": 5184000})
-        if path == "graph.instagram.com/me":
-            return 200, json.dumps({"user_id": "1784", "username": "wecamp"})
-        if path == "graph.instagram.com/1784/media":
+        if params.get("access_token") == "revogado":
+            return 400, json.dumps({"error": {"message": "Error validating access token", "code": 190}})
+        if path == G + "/oauth/access_token":
+            return 200, json.dumps({"access_token": "suat", "token_type": "bearer"})
+        if path == G + "/me/assigned_instagram_accounts":
+            return 200, json.dumps({"data": self.accounts})
+        if path == G + "/1784/media":
             return 200, json.dumps({"id": "c-55"})
-        if path == "graph.instagram.com/c-55":
+        if path == G + "/c-55":
             return 200, json.dumps({"status_code": self.container_status, "status": "Error: video too long"})
-        if path == "graph.instagram.com/1784/media_publish":
+        if path == G + "/1784/media_publish":
             return 200, json.dumps({"id": "m-77"})
-        if path == "graph.instagram.com/m-77":
+        if path == G + "/m-77":
             return 200, json.dumps({"permalink": "https://www.instagram.com/reel/ABC/"})
         return 400, json.dumps({"error": {"message": "unknown path " + path, "code": 100}})
 
@@ -1113,33 +1114,35 @@ class InstagramTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def connect(self, admin):
-        self.app.config.update(INSTAGRAM_APP_ID="123", INSTAGRAM_APP_SECRET="segredo")
+        self.app.config.update(INSTAGRAM_APP_ID="123", INSTAGRAM_APP_SECRET="segredo", INSTAGRAM_CONFIG_ID="1504")
         reply = admin.post("/admin/transmissoes/instagram/conectar", data={"csrf_token": CSRF})
-        self.assertTrue(reply.headers["Location"].startswith("https://www.instagram.com/oauth/authorize?"))
-        state = reply.headers["Location"].split("state=")[1]
+        location = reply.headers["Location"]
+        self.assertTrue(location.startswith("https://www.facebook.com/v27.0/dialog/oauth?"))
+        self.assertIn("config_id=1504", location)
+        self.assertIn("client_id=123", location)
+        state = location.split("state=")[1]
         return admin.get("/admin/transmissoes/instagram/retorno?code=c0d1g0%23_&state=" + state)
 
     def test_connect_and_the_reel_is_published_by_itself(self):
         admin = self.admin()
         self.assertIn("Falta o app do Instagram", admin.get("/admin/transmissoes").get_data(as_text=True))
         self.connect(admin)
-        self.assertEqual(self.fake.paths(), ["api.instagram.com/oauth/access_token", "graph.instagram.com/access_token",
-                                             "graph.instagram.com/me"])
+        self.assertEqual(self.fake.paths(), [G + "/oauth/access_token", G + "/me/assigned_instagram_accounts"])
         self.assertEqual(self.fake.calls[0][2]["code"], "c0d1g0")  # sem o "#_" do fim
         self.assertEqual(self.fake.calls[0][2]["redirect_uri"], "https://we2002.example/admin/transmissoes/instagram/retorno")
-        self.assertEqual(self.fake.calls[1][2]["access_token"], "curto")
+        self.assertEqual((self.fake.calls[0][2]["client_id"], self.fake.calls[0][2]["client_secret"]), ("123", "segredo"))
+        self.assertEqual(self.fake.calls[1][2]["access_token"], "suat")
         self.assertIn("Conta conectada: <strong>@wecamp</strong>", admin.get("/admin/transmissoes").get_data(as_text=True))
 
         bid = self.video()
         mp4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000
         self.fake.calls.clear()
         self.send_highlights(bid, mp4, goals=3, duration=95.4)
-        self.assertEqual(self.fake.paths(), ["graph.instagram.com/1784/media", "graph.instagram.com/c-55",
-                                             "graph.instagram.com/1784/media_publish", "graph.instagram.com/m-77"])
+        self.assertEqual(self.fake.paths(), [G + "/1784/media", G + "/c-55", G + "/1784/media_publish", G + "/m-77"])
         container = self.fake.calls[0][2]
         row = self.highlights()[0]
         self.assertEqual((container["media_type"], container["share_to_feed"], container["access_token"]),
-                         ("REELS", "true", "longo"))
+                         ("REELS", "true", "suat"))
         self.assertTrue(container["caption"].startswith("Melhores momentos: TIERES x ANDERSHOW"))
         self.assertEqual(container["video_url"], "https://we2002.example/destaques/%s.mp4" % row["public_token"])
         self.assertEqual((row["instagram_status"], row["instagram_media_id"], row["instagram_url"]),
@@ -1169,16 +1172,30 @@ class InstagramTest(unittest.TestCase):
         self.assertEqual((row["instagram_status"], row["instagram_error"]),
                          ("failed", "o Instagram recusou o vídeo: Error: video too long"))
         self.assertIn("Enviar de novo ao Instagram", self.cards(admin))
-        # O token com mais de 24 h é renovado antes do envio.
-        with self.app.app_context():
-            data = json.loads(get_db().execute("SELECT value FROM site_settings WHERE key = 'instagram'").fetchone()[0])
-            data["refreshed_at"] = _ago(60 * 25)
-            set_setting("instagram", json.dumps(data))
         self.fake.container_status, self.fake.calls[:] = "FINISHED", []
         admin.post("/ao-vivo/%d/instagram" % row["live_match_id"], data={"csrf_token": CSRF})
-        self.assertEqual(self.fake.paths()[0], "graph.instagram.com/refresh_access_token")
-        self.assertEqual(self.fake.calls[1][2]["access_token"], "renovado")
+        self.assertEqual(self.fake.paths()[0], G + "/1784/media")
         self.assertEqual(self.highlights()[0]["instagram_status"], "sent")
+
+    def test_no_instagram_account_chosen_and_a_revoked_token(self):
+        admin = self.admin()
+        self.fake.accounts = []
+        self.connect(admin)
+        page = admin.get("/admin/transmissoes").get_data(as_text=True)
+        self.assertIn("nenhuma conta do Instagram foi escolhida", page)
+        self.assertNotIn("Conta conectada", page)
+        self.fake.accounts = [{"id": "1784", "username": "wecamp"}]
+        self.connect(admin)
+        # A Meta revogou o token (código 190): o card mostra a falha pedindo para conectar de novo.
+        with self.app.app_context():
+            data = json.loads(get_db().execute("SELECT value FROM site_settings WHERE key = 'instagram'").fetchone()[0])
+            data["access_token"] = "revogado"
+            set_setting("instagram", json.dumps(data))
+        bid = self.video()
+        self.send_highlights(bid, b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000, goals=1, duration=30)
+        row = self.highlights()[0]
+        self.assertEqual(row["instagram_status"], "failed")
+        self.assertIn("conecte a conta do Instagram de novo", row["instagram_error"])
 
     def test_automatic_off_shows_the_button_and_expired_asks_to_reconnect(self):
         admin = self.admin()

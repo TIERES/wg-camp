@@ -1,14 +1,18 @@
-"""Os melhores momentos no Instagram, como Reels (Instagram API with Instagram Login).
+"""Os melhores momentos no Instagram, como Reels (Instagram API with Unified Login).
 
 O administrador conecta a conta profissional (Empresa ou Criador de conteúdo) do WE Camp
 uma vez em Administração > Transmissões (/admin/transmissoes/instagram/conectar ->
-Instagram -> .../retorno). O site troca o código por um token de longa duração (60 dias),
-guarda em site_settings "instagram" e o renova (a renovação vale de novo 60 dias; só
-depois de 24 h de idade) a cada envio e a cada visita à página do Admin. O app da Meta
-(developers.facebook.com, produto Instagram > "API setup with Instagram login", escopos
-instagram_business_basic e instagram_business_content_publish, o retorno como "OAuth
-redirect URI") vem de ARENA17_INSTAGRAM_APP_ID / ARENA17_INSTAGRAM_APP_SECRET - o ID e
-a chave secreta "do app do Instagram", não os do app da Meta.
+Facebook Login for Business -> .../retorno). O site troca o código por um token de
+usuário do sistema (SUAT) do portfólio empresarial - na configuração do WE Camp ele não
+vence - e guarda em site_settings "instagram" com o ID da conta do Instagram escolhida
+(/me/assigned_instagram_accounts). O app da Meta (developers.facebook.com, caso de uso
+"Gerenciar mensagens e conteúdo no Instagram" > "Configuração da API com login
+unificado", dono: um portfólio empresarial; permissões instagram_basic e
+instagram_content_publish; o retorno como URL de redirecionamento) vem de
+ARENA17_INSTAGRAM_APP_ID / ARENA17_INSTAGRAM_APP_SECRET (o ID e a chave secreta do app,
+em Configurações do app > Básico) e ARENA17_INSTAGRAM_CONFIG_ID (a "Identificação da
+configuração" do login). A configuração da API com login do Instagram (instagram.com/
+oauth) não existe mais para apps novos.
 
 O Instagram não recebe o arquivo: ele busca o vídeo num endereço público. Cada vídeo tem
 um link secreto (/destaques/<token>.mp4, broadcast_highlights.public_token) que vale
@@ -16,8 +20,8 @@ enquanto o vídeo está no site (48 h). Envio (send_highlight, numa thread): o c
 (media_type=REELS, video_url, caption), a consulta do status até FINISHED e o
 media_publish; o link do post (permalink) fica na linha para o card.
 
-Como o app só publica na própria conta (com função no app: "Instagram tester"), ele
-funciona em modo de desenvolvimento, sem a revisão da Meta.
+Como o app só publica na própria conta (com função no app: "testador do Instagram"),
+ele funciona em modo de desenvolvimento (acesso padrão), sem a revisão da Meta.
 """
 import json
 import secrets
@@ -35,14 +39,14 @@ from .security import login_required, validate_csrf
 
 bp = Blueprint("instagram", __name__)
 
-AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize"
-TOKEN_URL = "https://api.instagram.com/oauth/access_token"
-GRAPH = "https://graph.instagram.com"
-SCOPES = "instagram_business_basic,instagram_business_content_publish"
+VERSION = "v27.0"
+AUTHORIZE_URL = "https://www.facebook.com/%s/dialog/oauth" % VERSION
+GRAPH = "https://graph.facebook.com/" + VERSION
+TOKEN_URL = GRAPH + "/oauth/access_token"
 STATUS_TRIES = 60               # a consulta do contêiner: até 60 x 10 s
 STATUS_WAIT = 10
-REFRESH_AFTER = timedelta(days=1)   # o Instagram só renova um token com 24 h ou mais
 STALE = timedelta(minutes=30)
+EXPIRED_CODES = {190, 102}      # token inválido, revogado ou vencido
 
 
 class InstagramError(Exception):
@@ -52,11 +56,11 @@ class InstagramError(Exception):
 # --- conta (site_settings "instagram") ------------------------------------------------
 
 def configured():
-    return bool(current_app.config.get("INSTAGRAM_APP_ID") and current_app.config.get("INSTAGRAM_APP_SECRET"))
+    return all(current_app.config.get(key) for key in ("INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET", "INSTAGRAM_CONFIG_ID"))
 
 
 def account():
-    """{access_token, expires_at, refreshed_at, user_id, username, auto} - {} = não conectada."""
+    """{access_token, expires_at, user_id, username, auto} - {} = não conectada."""
     try:
         data = json.loads(get_setting("instagram", "") or "{}")
     except ValueError:
@@ -78,7 +82,7 @@ def auto_send():
 
 
 def view():
-    """A seção do Instagram em Administração > Transmissões (renova o token, se já pode)."""
+    """A seção do Instagram em Administração > Transmissões."""
     from .timeutil import format_local
     error = ""
     if configured() and connected():
@@ -122,6 +126,8 @@ def _call(method, url, params):
     if error or status >= 400:
         if isinstance(error, dict):
             message = error.get("error_user_msg") or error.get("message") or "erro do Instagram"
+            if error.get("code") in EXPIRED_CODES:
+                message += " - conecte a conta do Instagram de novo"
             raise InstagramError("%s (código %s)" % (message, error.get("code")))
         raise InstagramError("%s: %s" % (error or "HTTP %d" % status, reply.get("error_message") or text[:200]))
     return reply
@@ -132,21 +138,12 @@ def _stamp(seconds):
 
 
 def access_token():
-    """O token de longa duração, renovado quando já tem 24 h (vale mais 60 dias)."""
+    """O token do usuário do sistema (sem validade, se a configuração diz "Nunca")."""
     data = account()
     if not data.get("access_token"):
         raise InstagramError("a conta do Instagram não está conectada")
-    moment = datetime.now(timezone.utc)
-    if data.get("expires_at") and datetime.fromisoformat(data["expires_at"]) <= moment:
+    if data.get("expires_at") and datetime.fromisoformat(data["expires_at"]) <= datetime.now(timezone.utc):
         raise InstagramError("a autorização do Instagram venceu: conecte a conta de novo")
-    refreshed = data.get("refreshed_at")
-    if not refreshed or datetime.fromisoformat(refreshed) < moment - REFRESH_AFTER:
-        reply = _call("GET", GRAPH + "/refresh_access_token",
-                      {"grant_type": "ig_refresh_token", "access_token": data["access_token"]})
-        if reply.get("access_token"):
-            data.update(access_token=reply["access_token"], expires_at=_stamp(reply.get("expires_in")),
-                        refreshed_at=moment.isoformat(timespec="seconds"))
-            _save(data)
     return data["access_token"]
 
 
@@ -169,7 +166,9 @@ def send_highlight(app, highlight_id, video_url):
             if row is None or not row["stored_name"]:
                 return
             token = access_token()
-            user = account().get("user_id") or "me"
+            user = account().get("user_id")
+            if not user:
+                raise InstagramError("falta a conta do Instagram: conecte de novo")
             container = _call("POST", "%s/%s/media" % (GRAPH, user), {
                 "media_type": "REELS", "video_url": video_url, "caption": row["tiktok_caption"],
                 "share_to_feed": "true", "access_token": token}).get("id")
@@ -251,13 +250,14 @@ def _redirect_uri():
 def connect():
     validate_csrf()
     if not configured():
-        flash("Falta o app do Instagram no servidor (ARENA17_INSTAGRAM_APP_ID e ARENA17_INSTAGRAM_APP_SECRET).", "error")
+        flash("Falta o app do Instagram no servidor (ARENA17_INSTAGRAM_APP_ID, ARENA17_INSTAGRAM_APP_SECRET e "
+              "ARENA17_INSTAGRAM_CONFIG_ID).", "error")
         return redirect(url_for("broadcaster.admin_page"))
     state = secrets.token_urlsafe(24)
     session["instagram_state"] = state
     return redirect(AUTHORIZE_URL + "?" + urllib.parse.urlencode({
-        "client_id": current_app.config["INSTAGRAM_APP_ID"], "redirect_uri": _redirect_uri(),
-        "response_type": "code", "scope": SCOPES, "state": state}))
+        "client_id": current_app.config["INSTAGRAM_APP_ID"], "config_id": current_app.config["INSTAGRAM_CONFIG_ID"],
+        "redirect_uri": _redirect_uri(), "response_type": "code", "state": state}))
 
 
 @bp.get("/admin/transmissoes/instagram/retorno")
@@ -272,29 +272,23 @@ def callback():
         flash("O Instagram não autorizou: %s" % (request.args.get("error_description") or request.args.get("error") or "sem código"), "error")
         return redirect(url_for("broadcaster.admin_page"))
     try:
-        reply = _call("POST", TOKEN_URL, {
+        reply = _call("GET", TOKEN_URL, {
             "client_id": current_app.config["INSTAGRAM_APP_ID"], "client_secret": current_app.config["INSTAGRAM_APP_SECRET"],
-            "grant_type": "authorization_code", "redirect_uri": _redirect_uri(), "code": code})
-        if isinstance(reply.get("data"), list) and reply["data"]:
-            reply = reply["data"][0]
-        permissions = reply.get("permissions") or ""
-        if permissions and "instagram_business_content_publish" not in str(permissions):
-            raise InstagramError("a conta não deu a permissão de publicar (instagram_business_content_publish)")
-        short = reply.get("access_token")
-        if not short:
-            raise InstagramError("o Instagram não devolveu o token")
-        long = _call("GET", GRAPH + "/access_token", {"grant_type": "ig_exchange_token",
-                                                     "client_secret": current_app.config["INSTAGRAM_APP_SECRET"],
-                                                     "access_token": short})
-        token = long.get("access_token") or short
-        me = _call("GET", GRAPH + "/me", {"fields": "user_id,username", "access_token": token})
+            "redirect_uri": _redirect_uri(), "code": code})
+        token = reply.get("access_token")
+        if not token:
+            raise InstagramError("a Meta não devolveu o token")
+        accounts = _call("GET", GRAPH + "/me/assigned_instagram_accounts",
+                         {"fields": "id,username", "access_token": token}).get("data") or []
+        if not accounts:
+            raise InstagramError("nenhuma conta do Instagram foi escolhida na autorização")
+        chosen = accounts[0]
         old = account()
-        _save({"access_token": token, "expires_at": _stamp(long.get("expires_in") or 3600),
-               "refreshed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-               "user_id": str(me.get("user_id") or reply.get("user_id") or ""), "username": me.get("username") or "",
+        _save({"access_token": token, "expires_at": _stamp(reply["expires_in"]) if reply.get("expires_in") else "",
+               "user_id": str(chosen.get("id") or ""), "username": chosen.get("username") or "",
                "auto": old.get("auto", True)})
         get_db().commit()
-        flash("Conta do Instagram conectada%s." % (": @" + me["username"] if me.get("username") else ""), "success")
+        flash("Conta do Instagram conectada%s." % (": @" + chosen["username"] if chosen.get("username") else ""), "success")
     except InstagramError as error:
         flash("Não consegui conectar o Instagram: %s" % error, "error")
     return redirect(url_for("broadcaster.admin_page"))

@@ -29,9 +29,10 @@ def create_app(test_config=None):
         # O app do TikTok (developers.tiktok.com) para os melhores momentos - app/tiktok.py.
         TIKTOK_CLIENT_KEY=os.environ.get("ARENA17_TIKTOK_CLIENT_KEY", ""),
         TIKTOK_CLIENT_SECRET=os.environ.get("ARENA17_TIKTOK_CLIENT_SECRET", ""),
-        # O app do Instagram (developers.facebook.com, "API setup with Instagram login") - app/instagram.py.
+        # O app da Meta para o Instagram (login unificado: ID e chave do app e a configuração do login) - app/instagram.py.
         INSTAGRAM_APP_ID=os.environ.get("ARENA17_INSTAGRAM_APP_ID", ""),
         INSTAGRAM_APP_SECRET=os.environ.get("ARENA17_INSTAGRAM_APP_SECRET", ""),
+        INSTAGRAM_CONFIG_ID=os.environ.get("ARENA17_INSTAGRAM_CONFIG_ID", ""),
         SPECTATE_API_KEY=os.environ.get("ARENA17_SPECTATE_KEY", ""),
         UPDATES_DIR=os.environ.get("ARENA17_UPDATES_DIR", str(root / "storage" / "updates")),
         REPLAY_BACKUPS_DIR=os.environ.get("ARENA17_REPLAY_BACKUPS_DIR", str(root / "storage" / "replay-backups")),

@@ -112,7 +112,7 @@
 <h2>Instagram</h2>
 {# Os melhores momentos no Instagram, como Reels (app/instagram.py). #}
 {% if not instagram.configured %}
-<p class="bc-hint"><small>Falta o app do Instagram no servidor: crie em developers.facebook.com (produto Instagram, "API setup with Instagram login", escopos instagram_business_basic e instagram_business_content_publish, OAuth redirect URI <code>{{ instagram.redirect_uri }}</code>) e coloque ARENA17_INSTAGRAM_APP_ID e ARENA17_INSTAGRAM_APP_SECRET no ambiente do site.</small></p>
+<p class="bc-hint"><small>Falta o app do Instagram no servidor: crie em developers.facebook.com (caso de uso "Gerenciar mensagens e conteúdo no Instagram", "Configuração da API com login unificado", permissões instagram_basic e instagram_content_publish, URL de redirecionamento <code>{{ instagram.redirect_uri }}</code>) e coloque ARENA17_INSTAGRAM_APP_ID, ARENA17_INSTAGRAM_APP_SECRET e ARENA17_INSTAGRAM_CONFIG_ID no ambiente do site.</small></p>
 {% elif not instagram.connected %}
 <form method="post" action="{{ url_for('instagram.connect') }}" class="bc-row">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -122,7 +122,7 @@
 {% else %}
 <form method="post" action="{{ url_for('instagram.settings_form') }}" class="bc-settings">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <p>Conta conectada{% if instagram.username %}: <strong>@{{ instagram.username }}</strong>{% endif %}.{% if instagram.expires %} <small>Autorização válida até {{ instagram.expires }} (renovada sozinha).</small>{% endif %}</p>
+  <p>Conta conectada{% if instagram.username %}: <strong>@{{ instagram.username }}</strong>{% endif %}.{% if instagram.expires %} <small>Autorização válida até {{ instagram.expires }}.</small>{% endif %}</p>
   {% if instagram.error %}<p class="bc-hint"><small>{{ instagram.error }}</small></p>{% endif %}
   <label class="check"><input type="checkbox" name="auto" value="1"{% if instagram.auto %} checked{% endif %}> Publicar os melhores momentos sozinho, como Reels, assim que o vídeo ficar pronto</label>
   <div class="bc-row">
