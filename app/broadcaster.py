@@ -827,10 +827,16 @@ def _drop_highlight_file(name):
 
 def expire_highlights(db):
     """Apaga os melhores momentos vencidos (HIGHLIGHT_KEEP): o vídeo e a linha. A cada
-    consulta do agente e a cada envio - sem o broadcaster ligado, na próxima vez que ele ligar."""
-    for row in db.execute("SELECT id, stored_name FROM broadcast_highlights WHERE expires_at <= ?", (now(),)).fetchall():
+    consulta do agente e a cada envio - sem o broadcaster ligado, na próxima vez que ele ligar.
+    Publicado no Instagram, a linha fica (sem o vídeo): o "Ver no Instagram" do card continua."""
+    for row in db.execute("SELECT id, stored_name, instagram_url FROM broadcast_highlights WHERE expires_at <= ? "
+                          "AND (stored_name != '' OR instagram_url = '')", (now(),)).fetchall():
         _drop_highlight_file(row["stored_name"])
-        db.execute("DELETE FROM broadcast_highlights WHERE id = ?", (row["id"],))
+        if row["instagram_url"]:
+            db.execute("UPDATE broadcast_highlights SET stored_name = '', size = 0, public_token = '' WHERE id = ?",
+                       (row["id"],))
+        else:
+            db.execute("DELETE FROM broadcast_highlights WHERE id = ?", (row["id"],))
 
 
 def _store_highlight(upload):
@@ -874,7 +880,8 @@ def api_highlights(broadcast_id):
         db.commit()
         return jsonify(ok=0, error="unknown_broadcast"), 404
     try:
-        meta = json.loads(request.form.get("meta") or "{}")
+        # O agente (PowerShell 5.1, Set-Content -Encoding UTF8) grava o JSON com BOM.
+        meta = json.loads((request.form.get("meta") or "{}").lstrip("\ufeff"))
     except ValueError:
         meta = {}
     meta = meta if isinstance(meta, dict) else {}
@@ -974,7 +981,18 @@ def card_view(db, live_id):
             "live": row["status"] == "live", "replay": bool(row["replay"]),
             "active": row["status"] in ("queued",) + ACTIVE,
             # Melhores momentos (só o administrador vê, no card).
-            "highlight": highlight_view(db, live_id)}
+            "highlight": highlight_view(db, live_id),
+            # Os posts dos melhores momentos nas redes (para todos, mesmo depois das 48 h do vídeo).
+            "posts": public_posts(db, live_id)}
+
+
+def public_posts(db, live_id):
+    """[{name, url}]: os melhores momentos publicados (hoje, o Instagram - o TikTok não dá o link)."""
+    row = db.execute("SELECT instagram_status, instagram_url FROM broadcast_highlights WHERE live_match_id = ?",
+                     (live_id,)).fetchone()
+    if row is None or row["instagram_status"] != "sent" or not row["instagram_url"]:
+        return []
+    return [{"name": "Instagram", "url": row["instagram_url"]}]
 
 
 @bp.post("/ao-vivo/<int:live_id>/transmitir")

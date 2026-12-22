@@ -88,7 +88,7 @@
        Registrar placar, Confirmar placar ou Placar informado;
      - partida interrompida: Excluir o card (live._deletion - _delete.html);
      - transmissão no YouTube (app/broadcaster.py): Assistir no YouTube (ao vivo) / Ver no YouTube
-       (a gravação), para todos;
+       (a gravação), para todos, e Ver no Instagram (os melhores momentos publicados);
      - administrador: Transmitir ou Parar transmissão (partida ao vivo; broadcaster.toggle), e
        Ocultar o card para jogadores e visitantes, ou Mostrar de novo (live.hide). #}
   {% set fin = c.final if c.final and c.final.pending else none %}
@@ -96,7 +96,7 @@
   {% set can_confirm = c.confirm and c.confirm.state == 'pending' %}
   {% set bc = c.broadcast %}
   {# Na janela "Selecionar placar" (tournaments/_pick_cards.html - picking), sem os botões: só o "Usar este placar". #}
-  {% if not picking and (can_confirm or fin or can_delete or session.user_id or (bc and bc.url)) %}
+  {% if not picking and (can_confirm or fin or can_delete or session.user_id or (bc and (bc.url or bc.posts))) %}
   <div class="live-actions">
     {% if bc and bc.url %}<a class="button live-act live-youtube{{ '' if bc.live else ' secondary' }}" href="{{ bc.url }}" target="_blank" rel="noopener" title="{{ 'Assistir a partida ao vivo no YouTube' if bc.status != 'done' else 'Ver a gravação da partida no YouTube' }}"><span class="live-act-text">{{ 'Assistir no YouTube' if bc.status != 'done' else 'Ver no YouTube' }}</span></a>{% endif %}
     {# Transmitir: a partida ao vivo, ou a encerrada como reprise (do replay); some depois que a transmissão terminou. #}
@@ -113,6 +113,8 @@
     {% elif tk.url %}<a class="button secondary live-act" href="{{ tk.url }}" target="_blank" rel="noopener" title="Ver o post dos melhores momentos no {{ tk.name }}"><span class="live-act-text">Ver no {{ tk.name }}</span></a>
     {% elif tk.label %}<span class="live-act-note {{ tk.status }}">{{ tk.name }}: {{ tk.label }}</span>{% endif %}{% endfor %}
     {% elif hl %}<span class="live-act-note" title="{{ hl.error }}">Melhores momentos: falhou</span>{% endif %}
+    {# Para todos (e para o administrador depois das 48 h do vídeo): o post dos melhores momentos. #}
+    {% if bc and not (hl and hl.ok) %}{% for post in bc.posts %}<a class="button secondary live-act" href="{{ post.url }}" target="_blank" rel="noopener" title="Ver os melhores momentos no {{ post.name }}"><span class="live-act-text">Ver no {{ post.name }}</span></a>{% endfor %}{% endif %}
     {% if can_confirm %}<span class="live-confirm"><a class="button secondary live-act" href="{{ c.confirm.dispute_url }}" title="Contestar o placar" aria-label="Contestar o placar"><span class="live-act-text">Contestar</span></a>
       <button type="button" class="live-act" data-live-confirm="{{ c.confirm.confirm_url }}" data-csrf="{{ csrf_token() }}" title="Confirmar o placar" aria-label="Confirmar o placar"><span class="live-act-text">Confirmar</span></button></span>{% endif %}
     {% if fin %}{% set text = {'report': 'Registrar placar', 'confirm': 'Confirmar placar', 'wait': 'Placar informado'}[fin.action] %}

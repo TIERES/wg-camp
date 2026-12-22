@@ -779,8 +779,8 @@ class BroadcasterTest(unittest.TestCase):
 
     # --- melhores momentos ------------------------------------------------------------
 
-    def send_highlights(self, bid, video=None, token=TOKEN, **meta):
-        data = {"meta": json.dumps(meta)}
+    def send_highlights(self, bid, video=None, token=TOKEN, bom=False, **meta):
+        data = {"meta": ("\ufeff" if bom else "") + json.dumps(meta)}  # bom: como o agente (PowerShell 5.1) grava
         if video is not None:
             data["video"] = (io.BytesIO(video), "melhores-momentos.mp4", "video/mp4")
         reply = self.app.test_client().post("/api/broadcaster/destaques/%d" % bid, data=data,
@@ -923,6 +923,7 @@ class TikTokTest(unittest.TestCase):
     rows, admin, cards = BroadcasterTest.rows, BroadcasterTest.admin, BroadcasterTest.cards
     make_tournament, session, poll = BroadcasterTest.make_tournament, BroadcasterTest.session, BroadcasterTest.poll
     send_highlights, highlights = BroadcasterTest.send_highlights, BroadcasterTest.highlights
+    stored = BroadcasterTest.stored
 
     def setUp(self):
         BroadcasterTest.setUp(self)
@@ -1102,6 +1103,7 @@ class InstagramTest(unittest.TestCase):
     rows, admin, cards = BroadcasterTest.rows, BroadcasterTest.admin, BroadcasterTest.cards
     make_tournament, session, poll = BroadcasterTest.make_tournament, BroadcasterTest.session, BroadcasterTest.poll
     send_highlights, highlights = BroadcasterTest.send_highlights, BroadcasterTest.highlights
+    stored = BroadcasterTest.stored
     video = TikTokTest.video
 
     def setUp(self):
@@ -1137,7 +1139,8 @@ class InstagramTest(unittest.TestCase):
         bid = self.video()
         mp4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000
         self.fake.calls.clear()
-        self.send_highlights(bid, mp4, goals=3, duration=95.4)
+        self.send_highlights(bid, mp4, bom=True, goals=3, duration=95.4)
+        self.assertEqual((self.highlights()[0]["goals"], self.highlights()[0]["duration"]), (3, 95.4))
         self.assertEqual(self.fake.paths(), [G + "/1784/media", G + "/c-55", G + "/1784/media_publish", G + "/m-77"])
         container = self.fake.calls[0][2]
         row = self.highlights()[0]
@@ -1148,6 +1151,10 @@ class InstagramTest(unittest.TestCase):
         self.assertEqual((row["instagram_status"], row["instagram_media_id"], row["instagram_url"]),
                          ("sent", "m-77", "https://www.instagram.com/reel/ABC/"))
         self.assertIn("Ver no Instagram", self.cards(admin))
+        # Para todos, mesmo sem login: o link do post (e não os botões do administrador).
+        public = self.cards()
+        self.assertIn('href="https://www.instagram.com/reel/ABC/"', public)
+        self.assertNotIn("Baixar vídeo", public)
 
         # O link secreto entrega o vídeo sem login (é de onde o Instagram busca); outro token, não.
         client = self.app.test_client()
@@ -1161,6 +1168,15 @@ class InstagramTest(unittest.TestCase):
             db.execute("UPDATE broadcast_highlights SET expires_at = ?", (_ago(1),))
             db.commit()
         self.assertEqual(client.get("/destaques/%s.mp4" % row["public_token"]).status_code, 404)
+        # Na limpeza, o vídeo sai, mas a linha publicada fica: o "Ver no Instagram" continua no card.
+        self.poll()
+        kept = self.highlights()
+        self.assertEqual((len(kept), kept[0]["stored_name"], kept[0]["public_token"]), (1, "", ""))
+        self.assertEqual(self.stored(), [])
+        self.assertIn('href="https://www.instagram.com/reel/ABC/"', self.cards())
+        admin_cards = self.cards(admin)
+        self.assertIn("Ver no Instagram", admin_cards)
+        self.assertNotIn("Baixar vídeo", admin_cards)
 
     def test_a_refused_reel_shows_the_error_and_can_go_again(self):
         admin = self.admin()

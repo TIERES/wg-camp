@@ -1,4 +1,4 @@
-"""Pacote do broadcaster no archive.org (Administração > Transmissões no YouTube).
+"""Pacote do broadcaster no archive.org (Administração > Transmissões).
 
 O pacote é o zip com tudo que o PC do broadcaster precisa (RetroArch em modo
 broadcaster, kailleraclient.dll, core, FFmpeg, agente, vídeos). Ele é gerado

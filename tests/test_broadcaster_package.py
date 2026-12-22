@@ -1,5 +1,5 @@
 """Pacote do broadcaster no archive.org (app/broadcaster_package.py): o envio pela
-página Transmissões no YouTube vai para o item one-two-iso com o nome da versão e
+página Transmissões vai para o item one-two-iso com o nome da versão e
 como broadcaster.zip, e o botão de download aponta para a última versão."""
 import io
 import json

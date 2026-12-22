@@ -1307,7 +1307,7 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
   .form-row.slots-row > .slots-field { flex-basis:4rem }
   .form-row.slots-row > .access-field select { font-size:.875rem; padding-left:.45rem; padding-right:.3rem }
 }
-/* Transmissões no YouTube (admin/broadcaster.html): campos com o título em cima e os
+/* Transmissões (admin/broadcaster.html): campos com o título em cima e os
    botões na mesma altura dos campos, alinhados pela base deles. */
 .bc-row { display:flex; flex-wrap:wrap; gap:.75rem; align-items:flex-end; margin:.75rem 0 }
 .bc-row > label { flex:0 1 16rem; min-width:0 } .bc-row > label.bc-file { flex-basis:26rem }
