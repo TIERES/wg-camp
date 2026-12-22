@@ -865,6 +865,46 @@ def _store_highlight(upload):
     return name, size
 
 
+@api_bp.get("/destaques/<int:broadcast_id>/gols")
+def api_highlight_goals(broadcast_id):
+    """Os gols da partida para as legendas dos melhores momentos (o agente pede na montagem,
+    depois do fim): {"sides": [[gol, ...] do local, [...] do visitante]}, cada lado na ordem
+    dos gols (o n-ésimo gol do lado = o placar n dele no marks), cada gol {"scorer": "Rivaldo 28'",
+    "assist": "Assistência: Redonda" ou ""} - gol contra: "Gol contra de X"; pênalti: "(pênalti)"."""
+    from .live import player_label
+    if _agent() is None:
+        return jsonify(ok=0, error="invalid_token"), 401
+    db = get_db()
+    row = db.execute("SELECT m.state_json FROM broadcasts b JOIN live_matches m ON m.id = b.live_match_id "
+                     "WHERE b.id = ?", (broadcast_id,)).fetchone()
+    if row is None:
+        return jsonify(ok=0, error="unknown_broadcast"), 404
+    try:
+        state = json.loads(row["state_json"] or "{}")
+    except ValueError:
+        state = {}
+    sides = []
+    for team in (state.get("teams") or [])[:2]:
+        goals = []
+        for item in (team.get("scorers") or [])[:99]:
+            name = player_label(item[0] if item else "")
+            minute = item[1] if len(item) > 1 else ""
+            other = player_label(item[2] if len(item) > 2 else "")
+            kind = item[3] if len(item) > 3 else ""
+            when = " %s'" % minute if minute not in ("", None) else ""
+            if kind == "og":  # o autor do gol contra vem no lugar da assistência
+                goals.append({"scorer": "Gol contra de %s%s" % (other or name, when) if (other or name) else "Gol contra" + when,
+                              "assist": ""})
+            elif kind == "pen":
+                goals.append({"scorer": "%s%s (pênalti)" % (name, when), "assist": ""})
+            else:
+                goals.append({"scorer": (name + when) if name else "", "assist": "Assistência: " + other if other else ""})
+        sides.append(goals)
+    while len(sides) < 2:
+        sides.append([])
+    return jsonify(ok=1, sides=sides)
+
+
 @api_bp.post("/destaques/<int:broadcast_id>")
 def api_highlights(broadcast_id):
     """O agente envia os melhores momentos da transmissão: multipart com "meta" (JSON:

@@ -795,6 +795,24 @@ class BroadcasterTest(unittest.TestCase):
         folder = Path(self.app.config["HIGHLIGHTS_DIR"])
         return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
 
+    def test_the_goals_for_the_highlights_captions(self):
+        self.make_tournament()
+        scorers = ([["Rivaldo", 28, "Redonda"], ["Gol contra", 36, "Cannavaro", "og"], ["#8", 61, ""]],
+                   [["Del Piero", 62, "", "pen"]])
+        self.post(state(goals=(3, 1), scorers=scorers, kickoff=5000, frame=8000))
+        self.session()
+        bid = self.poll()[1]["jobs"][0]["id"]
+        client = self.app.test_client()
+        self.assertEqual(client.get("/api/broadcaster/destaques/%d/gols" % bid).status_code, 401)
+        reply = client.get("/api/broadcaster/destaques/%d/gols" % bid, headers={"Authorization": "Bearer " + TOKEN})
+        self.assertEqual(reply.get_json()["sides"], [
+            [{"scorer": "Rivaldo 28'", "assist": "Assistência: Redonda"},
+             {"scorer": "Gol contra de Cannavaro 36'", "assist": ""},
+             {"scorer": "Número 8 61'", "assist": ""}],
+            [{"scorer": "Del Piero 62' (pênalti)", "assist": ""}]])
+        self.assertEqual(client.get("/api/broadcaster/destaques/999/gols",
+                                    headers={"Authorization": "Bearer " + TOKEN}).status_code, 404)
+
     def test_highlights_from_the_agent_to_the_admins_card(self):
         self.make_tournament()
         self.post(state(kickoff=5000, frame=8000))
