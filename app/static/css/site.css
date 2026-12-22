@@ -259,6 +259,8 @@ details.round summary { cursor:pointer; padding:.5rem 0; font-weight:700 }
 .round-card > .first-shown, .round-card > .match-line-live.first-shown .match-line { border-top:0 }
 .match-filter { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.5rem 0 1rem; max-width:32rem } .match-filter .user-picker { flex:1 1 16rem }
 .match-filter-empty { margin:0 0 1rem } [data-match-filter-list] [hidden] { display:none !important }
+/* Gerenciar > Resultados: Time/Jogador 1 e 2 lado a lado (static/js/result-filter.js). */
+.result-filter { max-width:46rem; align-items:end } [data-result-filter-list] [hidden] { display:none !important }
 .entry-picker [role=option] .entry { flex:1; min-width:0 } .entry-picker [role=option] .crest { width:1.6rem; height:auto }
 .match-line { display:grid; grid-template-columns:1fr auto 1fr; gap:.5rem; align-items:center; padding:.5rem 0; border-top:1px solid #374151 }
 .match-line .home { text-align:right } .match-line .score { min-width:4.5rem; text-align:center }

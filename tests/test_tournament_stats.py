@@ -282,6 +282,35 @@ class StatsTest(unittest.TestCase):
             pairs = [re.findall(r'data-entries="(\d+) (\d+)"', face) for face in (ida, volta)]
             self.assertEqual(sorted(pairs[0]), sorted((b, a) for a, b in pairs[1]))
 
+    def test_manage_results_filter_by_two_players(self):
+        """Gerenciar > Resultados: o filtro Time/Jogador 1 e 2 (static/js/result-filter.js), com
+        quem joga a fase, e cada linha de resultado com as duas inscrições do jogo."""
+        cfg = formats.normalize("league", {"legs": "2"})
+        tid = self.db.execute(
+            "INSERT INTO tournaments (slug, name, game_title_id, organizer_id, format, status, max_players, "
+            "settings_json, created_at, updated_at) VALUES ('liga-f', 'Liga', ?, ?, 'league', 'registration', 4, "
+            "?, ?, ?)", (self.game, self.players[0], json.dumps(cfg), now(), now())).lastrowid
+        for i, pid in enumerate(self.players[:4]):
+            store.enroll(self.db, store.get_tournament(self.db, tid), pid, f"Time {i}")
+        store.start(self.db, store.get_tournament(self.db, tid), random.Random(1))
+        self.db.commit()
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session["player_id"] = self.players[0]
+        page = client.get("/torneios/liga-f/gerenciar").get_data(as_text=True)
+        self.assertIn('data-result-filter="liga-f"', page)
+        self.assertIn('<label for="filtro-jogador-1">Time/Jogador 1</label>', page)
+        self.assertIn('<label for="filtro-jogador-2">Time/Jogador 2</label>', page)
+        self.assertIn("js/result-filter.js", page)
+        listed = page.split('data-result-filter="liga-f"')[1].split("data-result-filter-clear")[0]
+        for i in range(4):
+            self.assertEqual(listed.count(f'data-value="Time {i} · p{i}"'), 2)  # nos dois campos
+        entries = {str(r["id"]) for r in self.db.execute("SELECT id FROM tournament_entries WHERE tournament_id = ?", (tid,))}
+        games = re.findall(r'class="result-form[^"]*" id="jogo-\d+" data-entries="(\d+) (\d+)"', page)
+        self.assertEqual(len(games), 12)  # 6 jogos no turno e 6 no returno
+        self.assertTrue(all(a in entries and b in entries and a != b for a, b in games))
+        self.assertLess(page.index("data-result-filter-list"), page.index('class="result-form'))
+
 class TrophyGalleryTest(unittest.TestCase):
     """Galeria de troféus (1º, 2º e 3º dos campeonatos encerrados) no Status e na
     página do jogador, e o filtro de jogo em cards, só com os liberados."""

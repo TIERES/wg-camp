@@ -1,10 +1,10 @@
-{% extends 'base.html' %}{% from 'tournaments/_macros.html' import match_line, status_chip, leg_flip, stage_rounds %}{% from 'tournaments/_pick_dialog.html' import pick_button, pick_dialog %}{% from 'tournaments/_invite_picker.html' import invite_picker %}{% from '_avatar.html' import avatar, avatar_button %}{% from '_carousel.html' import carousel %}{% from '_icons.html' import icon %}{% from '_dialog.html' import form_dialog %}{% from '_helpers_picker.html' import helpers_picker, people_line %}{% from 'tournaments/_changes.html' import change_list %}{% from 'tournaments/_iso_picker.html' import iso_choice, iso_picker %}{% from '_dialog.html' import info_button, info_dialog %}{% import 'tournaments/_tournament_fields.html' as fields with context %}{% block title %}Gerenciar {{ t.name }} · Campeonatos WE Camp{% endblock %}{% block content %}
+{% extends 'base.html' %}{% from 'tournaments/_macros.html' import match_line, status_chip, leg_flip, stage_rounds %}{% from 'tournaments/_pick_dialog.html' import pick_button, pick_dialog %}{% from 'tournaments/_invite_picker.html' import invite_picker %}{% from '_avatar.html' import avatar, avatar_button %}{% from '_carousel.html' import carousel %}{% from '_icons.html' import icon %}{% from '_dialog.html' import form_dialog %}{% from '_helpers_picker.html' import helpers_picker, people_line %}{% from 'tournaments/_changes.html' import change_list %}{% from 'tournaments/_iso_picker.html' import iso_choice, iso_picker %}{% from '_dialog.html' import info_button, info_dialog %}{% from '_user_picker.html' import entry_picker %}{% import 'tournaments/_tournament_fields.html' as fields with context %}{% block title %}Gerenciar {{ t.name }} · Campeonatos WE Camp{% endblock %}{% block content %}
 {# O inscrito: o jogador ou, na equipe de dupla completa, "A & B". #}
 {% macro who(e) %}{{ e.username }}{% if e.partner_username %} &amp; {{ e.partner_username }}{% endif %}{% endmacro %}
 {% macro who_avatars(e) %}{{ avatar_button(e.player_id, e.username) }}{% if e.partner_id %}{{ avatar_button(e.partner_id, e.partner_username) }}{% endif %}{% endmacro %}
 {# Formulários de resultado de uma lista de jogos (com ou sem Ida/Volta). #}
 {% macro result_forms(ms) %}{% for m in ms %}{% set shown = m if m.status == 'confirmed' else reported_score(m) %}
-    <form method="post" action="{{ url_for('tournaments.result', slug=t.slug, match_id=m.id) }}" class="result-form{% if m.status == 'confirmed' %} done{% endif %}" id="jogo-{{ m.id }}">
+    <form method="post" action="{{ url_for('tournaments.result', slug=t.slug, match_id=m.id) }}" class="result-form{% if m.status == 'confirmed' %} done{% endif %}" id="jogo-{{ m.id }}" data-entries="{{ m.home_entry_id }} {{ m.away_entry_id }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <span class="home">{{ side_name(names, m, 'home') }}</span>
       {% if m.decider == 'pk' %}{# Desempate só de pênaltis (modo Pênaltis do jogo): o placar fica 0 x 0. #}
@@ -168,6 +168,18 @@
 <section>
   <h2>Resultados: {{ current.stage.name }}</h2>
   <p class="muted">Os próprios jogadores reportam e confirmam os placares; aqui você pode definir ou corrigir qualquer um. Lance o placar do tempo normal. No mata-mata, se o confronto terminar empatado (no agregado, no caso de ida e volta), informe também os pênaltis do último jogo. Corrigir um placar já lançado estorna o W$ do resultado anterior.</p>
+  {# Filtro por Time/Jogador 1 e 2 (static/js/result-filter.js): só os jogos de quem foi escolhido - com os dois,
+     só os jogos entre eles -, sem recarregar; a escolha fica guardada na aba (volta depois do Salvar). #}
+  {% set stage_entries = entries|selectattr('id', 'in', current.entry_ids)|list %}
+  {% if stage_entries|length > 2 %}
+  <div class="match-filter result-filter" data-result-filter="{{ t.slug }}">
+    {{ entry_picker('filtro_1', stage_entries, names, label='Time/Jogador 1', field_id='filtro-jogador-1') }}
+    {{ entry_picker('filtro_2', stage_entries, names, label='Time/Jogador 2', field_id='filtro-jogador-2') }}
+    <button type="button" class="secondary" data-result-filter-clear hidden>Limpar filtro</button>
+  </div>
+  <p class="muted match-filter-empty" data-result-filter-empty hidden>Nenhum jogo com esse filtro nesta fase.</p>
+  {% endif %}
+  <div data-result-filter-list>
   {% if current.round_cards %}
   {# Fase de tabela (pontos corridos, grupos, suíço): um card por rodada, até 3 por linha (2 e 1 nas
      telas menores), cada um com o seu Ida/Volta - o padrão da aba Jogos -, com quantos já confirmados. #}
@@ -208,7 +220,9 @@
   </details>
   {% endfor %}
   {% endif %}
+  </div>
   {{ pick_dialog() }}
+  {% if stage_entries|length > 2 %}<script src="{{ url_for('static', filename='js/result-filter.js', v='20261222a') }}" defer></script>{% endif %}
 </section>
 {% endif %}
 
