@@ -1252,7 +1252,13 @@ CREATE TABLE IF NOT EXISTS broadcast_highlights (
     instagram_error TEXT NOT NULL DEFAULT '',
     instagram_media_id TEXT NOT NULL DEFAULT '',
     instagram_url TEXT NOT NULL DEFAULT '',
-    instagram_at TEXT NOT NULL DEFAULT ''
+    instagram_at TEXT NOT NULL DEFAULT '',
+    -- o Threads (app/threads.py), com o mesmo link secreto do vídeo
+    threads_status TEXT NOT NULL DEFAULT '',
+    threads_error TEXT NOT NULL DEFAULT '',
+    threads_media_id TEXT NOT NULL DEFAULT '',
+    threads_url TEXT NOT NULL DEFAULT '',
+    threads_at TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -1321,6 +1327,8 @@ def init_db():
     db.executescript(PLAYERS_DDL)
     db.executescript(SITE_SETTINGS_DDL)
     ensure_player_columns(db)
+    from .social import ensure_columns as ensure_social_columns
+    ensure_social_columns(db)
     db.executescript(TOURNAMENTS_DDL)
     ensure_tournament_columns(db)
     db.executescript(LIVE_DDL)
@@ -1428,6 +1436,8 @@ def migrate_db():
     database.executescript(PLAYERS_DDL)
     database.executescript(SITE_SETTINGS_DDL)
     ensure_player_columns(database)
+    from .social import ensure_columns as ensure_social_columns  # os @ das redes (Minha conta)
+    ensure_social_columns(database)
     ensure_tournament_columns(database)  # antes de refazer a tabela, para copiar as colunas novas
     allow_tournament_formats(database)
     database.executescript(TOURNAMENTS_DDL)
@@ -1448,7 +1458,8 @@ def migrate_db():
             database.execute(f"ALTER TABLE broadcast_agents ADD COLUMN {name} {ddl}")
     # Os melhores momentos no Instagram (app/instagram.py) - a tabela já existia sem elas.
     highlight_columns = {column["name"] for column in database.execute("PRAGMA table_info(broadcast_highlights)")}
-    for name in ("public_token", "instagram_status", "instagram_error", "instagram_media_id", "instagram_url", "instagram_at"):
+    for name in ("public_token", "instagram_status", "instagram_error", "instagram_media_id", "instagram_url", "instagram_at",
+                 "threads_status", "threads_error", "threads_media_id", "threads_url", "threads_at"):
         if name not in highlight_columns:
             database.execute(f"ALTER TABLE broadcast_highlights ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
     database.executescript(BROADCAST_DDL)  # o índice da tabela refeita

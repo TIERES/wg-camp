@@ -828,11 +828,11 @@ def _drop_highlight_file(name):
 def expire_highlights(db):
     """Apaga os melhores momentos vencidos (HIGHLIGHT_KEEP): o vídeo e a linha. A cada
     consulta do agente e a cada envio - sem o broadcaster ligado, na próxima vez que ele ligar.
-    Publicado no Instagram, a linha fica (sem o vídeo): o "Ver no Instagram" do card continua."""
-    for row in db.execute("SELECT id, stored_name, instagram_url FROM broadcast_highlights WHERE expires_at <= ? "
-                          "AND (stored_name != '' OR instagram_url = '')", (now(),)).fetchall():
+    Publicado no Instagram ou no Threads, a linha fica (sem o vídeo): o "Ver no ..." do card continua."""
+    for row in db.execute("SELECT id, stored_name, instagram_url, threads_url FROM broadcast_highlights WHERE expires_at <= ? "
+                          "AND (stored_name != '' OR (instagram_url = '' AND threads_url = ''))", (now(),)).fetchall():
         _drop_highlight_file(row["stored_name"])
-        if row["instagram_url"]:
+        if row["instagram_url"] or row["threads_url"]:
             db.execute("UPDATE broadcast_highlights SET stored_name = '', size = 0, public_token = '' WHERE id = ?",
                        (row["id"],))
         else:
@@ -871,7 +871,8 @@ def api_highlight_goals(broadcast_id):
     depois do fim): {"sides": [[gol, ...] do local, [...] do visitante]}, cada lado na ordem
     dos gols (o n-ésimo gol do lado = o placar n dele no marks), cada gol {"scorer": "Rivaldo 28'",
     "assist": "Assistência: Redonda" ou ""} - gol contra: "Gol contra de X"; pênalti: "(pênalti)" -
-    e "pens": o placar da disputa de pênaltis [LOCAL, VISITA] (null sem ela)."""
+    e "pens": o placar da disputa de pênaltis [LOCAL, VISITA] (null sem ela); "score": o placar
+    final [LOCAL, VISITA] (a abertura do vídeo)."""
     from .live import player_label
     if _agent() is None:
         return jsonify(ok=0, error="invalid_token"), 401
@@ -885,7 +886,9 @@ def api_highlight_goals(broadcast_id):
     except ValueError:
         state = {}
     sides = []
-    for team in (state.get("teams") or [])[:2]:
+    teams = (state.get("teams") or [])[:2]
+    score = [int(team.get("goals") or 0) for team in teams] if len(teams) == 2 else None
+    for team in teams:
         goals = []
         for item in (team.get("scorers") or [])[:99]:
             name = player_label(item[0] if item else "")
@@ -906,7 +909,7 @@ def api_highlight_goals(broadcast_id):
     # A disputa de pênaltis: o placar dela (LOCAL, VISITA) - null sem disputa.
     pens = state.get("pens")
     pens = [int(pens[0]), int(pens[1])] if isinstance(pens, list) and len(pens) == 2 else None
-    return jsonify(ok=1, sides=sides, pens=pens)
+    return jsonify(ok=1, sides=sides, pens=pens, score=score)
 
 
 @api_bp.post("/destaques/<int:broadcast_id>")
@@ -952,7 +955,7 @@ def api_highlights(broadcast_id):
         goals, duration = 0, 0.0
     stamp = now()
     expires = _shift(stamp, HIGHLIGHT_KEEP)
-    from . import instagram, tiktok
+    from . import instagram, threads, tiktok
     match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
     caption = ""
     if match is not None:
@@ -978,12 +981,14 @@ def api_highlights(broadcast_id):
         tiktok.start_send(db, highlight_id)
     if name and instagram.auto_send() and (old is None or not old["instagram_status"]):
         instagram.start_send(db, highlight_id)
+    if name and threads.auto_send() and (old is None or not old["threads_status"]):
+        threads.start_send(db, highlight_id)
     return jsonify(ok=1)
 
 
 def highlight_view(db, live_id):
     """Os melhores momentos no card (só o administrador vê): o vídeo, ou o erro da montagem."""
-    from . import instagram, tiktok
+    from . import instagram, threads, tiktok
     from .storage import human_size
     from .timeutil import format_local
     row = db.execute("SELECT * FROM broadcast_highlights WHERE live_match_id = ? AND expires_at > ?",
@@ -996,7 +1001,8 @@ def highlight_view(db, live_id):
             "expires": format_local(row["expires_at"], "%d/%m %H:%M"),
             "url": url_for("broadcaster.highlight_video", live_id=live_id) if row["stored_name"] else None,
             # as redes (TikTok, Instagram): como foi o envio, e o botão para enviar (de novo)
-            "social": [tiktok.status_view(row), instagram.status_view(row)] if row["stored_name"] else []}
+            "social": [tiktok.status_view(row), instagram.status_view(row), threads.status_view(row)]
+            if row["stored_name"] else []}
 
 
 @bp.get("/ao-vivo/<int:live_id>/melhores-momentos")
@@ -1031,12 +1037,13 @@ def card_view(db, live_id):
 
 
 def public_posts(db, live_id):
-    """[{name, url}]: os melhores momentos publicados (hoje, o Instagram - o TikTok não dá o link)."""
-    row = db.execute("SELECT instagram_status, instagram_url FROM broadcast_highlights WHERE live_match_id = ?",
-                     (live_id,)).fetchone()
-    if row is None or row["instagram_status"] != "sent" or not row["instagram_url"]:
+    """[{name, url}]: os melhores momentos publicados (Instagram e Threads - o TikTok não dá o link)."""
+    row = db.execute("SELECT instagram_status, instagram_url, threads_status, threads_url FROM broadcast_highlights "
+                     "WHERE live_match_id = ?", (live_id,)).fetchone()
+    if row is None:
         return []
-    return [{"name": "Instagram", "url": row["instagram_url"]}]
+    return [{"name": name, "url": row[key + "_url"]} for key, name in (("instagram", "Instagram"), ("threads", "Threads"))
+            if row[key + "_status"] == "sent" and row[key + "_url"]]
 
 
 @bp.post("/ao-vivo/<int:live_id>/transmitir")
@@ -1140,10 +1147,11 @@ def admin_page():
                    "when": format_local(row["created_at"], "%d/%m/%Y %H:%M"),
                    "status": STATUS_LABELS[row["status"]],
                    "reason": REASON_LABELS[row["reason"]] + (" (reprise)" if row["replay"] else "")} for row in rows]
-    from . import broadcaster_package, instagram, tiktok
+    from . import broadcaster_package, instagram, threads, tiktok
     return render_template("admin/broadcaster.html", agents=_agent_views(db), broadcasts=broadcasts,
                            settings=settings(), privacy_options=PRIVACY, format_local=format_local,
-                           package=broadcaster_package.info(), tiktok=tiktok.view(), instagram=instagram.view())
+                           package=broadcaster_package.info(), tiktok=tiktok.view(), instagram=instagram.view(),
+                           threads=threads.view())
 
 
 @bp.post("/admin/transmissoes/pacote")

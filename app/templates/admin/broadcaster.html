@@ -125,6 +125,31 @@
   <p>Conta conectada{% if instagram.username %}: <strong>@{{ instagram.username }}</strong>{% endif %}.{% if instagram.expires %} <small>Autorização válida até {{ instagram.expires }}.</small>{% endif %}</p>
   {% if instagram.error %}<p class="bc-hint"><small>{{ instagram.error }}</small></p>{% endif %}
   <label class="check"><input type="checkbox" name="auto" value="1"{% if instagram.auto %} checked{% endif %}> Publicar os melhores momentos sozinho, como Reels, assim que o vídeo ficar pronto</label>
+  <label class="check"><input type="checkbox" name="collab" value="1"{% if instagram.collab %} checked{% endif %}> Convidar os jogadores como colaboradores (o Reels aparece também no perfil deles, se aceitarem o convite)</label>
+  <p class="bc-hint"><small>Os jogadores que informam o @ em Minha conta &gt; Redes sociais e pedem para ser marcados saem com o @ na legenda e marcados no vídeo.</small></p>
+  <div class="bc-row">
+    <button class="secondary">Salvar</button>
+    <button class="secondary" name="acao" value="desconectar">Desconectar</button>
+  </div>
+</form>
+{% endif %}
+
+<h2>Threads</h2>
+{# Os melhores momentos no Threads (app/threads.py). #}
+{% if not threads.configured %}
+<p class="bc-hint"><small>Falta o app do Threads no servidor: no app da Meta, adicione o caso de uso "Acessar a API do Threads" (permissões threads_basic e threads_content_publish, URL de redirecionamento <code>{{ threads.redirect_uri }}</code>, o perfil do WE Camp como testador do Threads) e coloque ARENA17_THREADS_APP_ID e ARENA17_THREADS_APP_SECRET (o ID e a chave secreta do app do Threads) no ambiente do site.</small></p>
+{% elif not threads.connected %}
+<form method="post" action="{{ url_for('threads.connect') }}" class="bc-row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button>Conectar o Threads</button>
+</form>
+<p class="bc-hint"><small>Entre com o perfil do Threads do WE Camp (o mesmo do Instagram). A autorização vale 60 dias e o site a renova sozinho.</small></p>
+{% else %}
+<form method="post" action="{{ url_for('threads.settings_form') }}" class="bc-settings">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p>Perfil conectado{% if threads.username %}: <strong>@{{ threads.username }}</strong>{% endif %}.{% if threads.expires %} <small>Autorização válida até {{ threads.expires }}.</small>{% endif %}</p>
+  {% if threads.error %}<p class="bc-hint"><small>{{ threads.error }}</small></p>{% endif %}
+  <label class="check"><input type="checkbox" name="auto" value="1"{% if threads.auto %} checked{% endif %}> Publicar os melhores momentos sozinho no Threads, assim que o vídeo ficar pronto</label>
   <div class="bc-row">
     <button class="secondary">Salvar</button>
     <button class="secondary" name="acao" value="desconectar">Desconectar</button>

@@ -1,0 +1,118 @@
+"""Os perfis dos jogadores nas redes (Minha conta > Redes sociais) e a marcação deles nos
+melhores momentos (app/instagram.py, app/threads.py).
+
+Cada jogador informa o @ do Instagram, do TikTok e do Threads e marca "Quero ser marcado nos
+melhores momentos" (players.social_tag): só então o @ dele vai nos posts das partidas dele.
+Não é um vínculo (OAuth): para marcar alguém num post do WE Camp basta o @. Os jogadores da
+partida são os nicks do card (live_matches.players_json), que são os usuários do WE Camp.
+"""
+import json
+import re
+
+from flask import Blueprint, flash, redirect, request, url_for
+
+from .db import get_db, now
+from .players import current_player, player_required
+from .security import validate_csrf
+
+bp = Blueprint("social", __name__)
+
+NETWORKS = ("instagram", "tiktok", "threads")
+LABELS = {"instagram": "Instagram", "tiktok": "TikTok", "threads": "Threads"}
+# O @ como as redes aceitam: letras, números, "." e "_" (Instagram e Threads: até 30; TikTok: até 24).
+HANDLE_RE = re.compile(r"^[a-z0-9._]{1,30}$")
+MAX_LEN = {"instagram": 30, "threads": 30, "tiktok": 24}
+# Um link do perfil colado no lugar do @: fica só o @.
+LINK_RE = re.compile(r"(?:instagram\.com|threads\.(?:net|com)|tiktok\.com)/@?([A-Za-z0-9._]+)", re.I)
+
+
+def clean_handle(raw, network):
+    """(o @ sem o "@", em minúsculas - "" = vazio, ou None quando não serve)."""
+    text = (raw or "").strip()
+    found = LINK_RE.search(text)
+    if found:
+        text = found.group(1)
+    text = text.strip().lstrip("@").strip().strip("/").lower()
+    if not text:
+        return ""
+    if len(text) > MAX_LEN[network] or not HANDLE_RE.match(text) or text.startswith(".") or text.endswith(".") \
+            or ".." in text:
+        return None
+    return text
+
+
+def ensure_columns(database):
+    """As colunas das redes em players (migração)."""
+    columns = {column["name"] for column in database.execute("PRAGMA table_info(players)")}
+    for network in NETWORKS:
+        if network + "_user" not in columns:
+            database.execute(f"ALTER TABLE players ADD COLUMN {network}_user TEXT NOT NULL DEFAULT ''")
+    if "social_tag" not in columns:
+        database.execute("ALTER TABLE players ADD COLUMN social_tag INTEGER NOT NULL DEFAULT 0")
+
+
+def match_players(db, live_id):
+    """Os jogadores da partida, na ordem do card: [{nick, instagram, tiktok, threads}] - os @ só
+    de quem quer ser marcado (vazio para os outros e para quem não tem conta no WE Camp)."""
+    match = db.execute("SELECT players_json FROM live_matches WHERE id = ?", (live_id,)).fetchone()
+    try:
+        nicks = json.loads(match["players_json"] or "[]") if match else []
+    except ValueError:
+        nicks = []
+    players = []
+    for nick in nicks:
+        nick = str(nick or "").strip()
+        if not nick:
+            continue
+        row = db.execute("SELECT * FROM players WHERE username = ? COLLATE NOCASE", (nick,)).fetchone()
+        tagged = row is not None and row["social_tag"]
+        players.append({"nick": nick, **{network: (row[network + "_user"] or "") if tagged else ""
+                                         for network in NETWORKS}})
+    return players
+
+
+def handles(players, network):
+    return [player[network] for player in players if player[network]]
+
+
+def players_line(players, network):
+    """'Jogadores: Uyio (@uyio) x Michell' - os @ de uma rede; "" sem nenhum @."""
+    if not handles(players, network):
+        return ""
+    names = ["%s (@%s)" % (p["nick"], p[network]) if p[network] else p["nick"] for p in players]
+    return "Jogadores: " + (" x ".join(names) if len(names) == 2 else ", ".join(names))
+
+
+def with_players(caption, players, network):
+    """A legenda com a linha dos jogadores (os @) logo depois do título."""
+    line = players_line(players, network)
+    if not line:
+        return caption
+    lines = (caption or "").split("\n")
+    return "\n".join(lines[:1] + [line] + lines[1:])
+
+
+@bp.post("/conta/redes")
+@player_required
+def save():
+    validate_csrf()
+    player = current_player()
+    if player is None:
+        return redirect(url_for("players.login"))
+    values, wrong = {}, []
+    for network in NETWORKS:
+        handle = clean_handle(request.form.get(network), network)
+        if handle is None:
+            wrong.append(LABELS[network])
+        else:
+            values[network] = handle
+    if wrong:
+        flash("Confira o @ do %s: só letras, números, ponto e sublinhado." % " e do ".join(wrong), "error")
+        return redirect(url_for("players.account") + "#redes")
+    db = get_db()
+    db.execute("UPDATE players SET instagram_user = ?, tiktok_user = ?, threads_user = ?, social_tag = ?, updated_at = ? "
+               "WHERE id = ?", (values["instagram"], values["tiktok"], values["threads"],
+                                int(request.form.get("marcar") == "1"), now(), player["id"]))
+    db.commit()
+    flash("Redes sociais salvas.", "success")
+    return redirect(url_for("players.account") + "#redes")

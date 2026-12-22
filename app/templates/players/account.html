@@ -37,6 +37,22 @@
   {% endif %}
 </section>
 
+<section id="redes">
+  <h2>Redes sociais</h2>
+  <p>Os melhores momentos (os gols) das partidas transmitidas saem no perfil do WE Camp no <a href="https://www.instagram.com/we2002camp" target="_blank" rel="noopener">Instagram</a> e no Threads. Informe o seu @ e marque a opção abaixo para ser marcado nos vídeos das suas partidas.</p>
+  <form method="post" action="{{ url_for('social.save') }}" class="account-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-row">
+      <label>Instagram<input name="instagram" value="{{ '@' + player.instagram_user if player.instagram_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
+      <label>Threads<input name="threads" value="{{ '@' + player.threads_user if player.threads_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
+      <label>TikTok<input name="tiktok" value="{{ '@' + player.tiktok_user if player.tiktok_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="marcar" value="1"{% if player.social_tag %} checked{% endif %}> Quero ser marcado nos melhores momentos das minhas partidas</label>
+    <p class="muted"><small>O Threads usa o mesmo @ do Instagram, na maioria das vezes. Pode colar o link do perfil, que o site guarda só o @.</small></p>
+    <button>Salvar redes sociais</button>
+  </form>
+</section>
+
 <section>
   <h2>Meus Memory Cards</h2>
   <p>Um Memory Card por jogo (ISO). Nas partidas com Memory Card online, o cartão do 1P vai no slot 1 e o do 2P no slot 2 de todos os PCs. Ao fim da partida, o cartão é atualizado aqui automaticamente.</p>

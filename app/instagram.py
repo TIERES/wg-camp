@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, abort, current_app, flash, redirect, request, send_from_directory, session, url_for
 
 from .db import get_db, get_setting, now, set_setting
+from . import social
 from .security import login_required, validate_csrf
 
 bp = Blueprint("instagram", __name__)
@@ -92,7 +93,7 @@ def view():
             error = str(failure)
     data = account()
     return {"configured": configured(), "connected": bool(data.get("access_token")), "username": data.get("username") or "",
-            "auto": data.get("auto", True), "error": error, "redirect_uri": _redirect_uri(),
+            "auto": data.get("auto", True), "collab": bool(data.get("collab")), "error": error, "redirect_uri": _redirect_uri(),
             "expires": format_local(data["expires_at"], "%d/%m/%Y") if data.get("expires_at") else ""}
 
 
@@ -169,9 +170,27 @@ def send_highlight(app, highlight_id, video_url):
             user = account().get("user_id")
             if not user:
                 raise InstagramError("falta a conta do Instagram: conecte de novo")
-            container = _call("POST", "%s/%s/media" % (GRAPH, user), {
-                "media_type": "REELS", "video_url": video_url, "caption": row["tiktok_caption"],
-                "share_to_feed": "true", "access_token": token}).get("id")
+            # Os jogadores que querem ser marcados (Minha conta > Redes sociais): o @ na legenda
+            # (a menção, com a notificação) e a marcação no Reels; colaboradores, se ligado no Admin.
+            players = social.match_players(get_db(), row["live_match_id"])
+            own = (account().get("username") or "").lower()
+            tags = [handle for handle in social.handles(players, "instagram") if handle != own]
+            params = {"media_type": "REELS", "video_url": video_url,
+                      "caption": social.with_players(row["tiktok_caption"], players, "instagram"),
+                      "share_to_feed": "true", "access_token": token}
+            if tags:
+                params["user_tags"] = json.dumps([{"username": handle} for handle in tags])
+                if account().get("collab"):
+                    params["collaborators"] = json.dumps(tags[:3])
+            try:
+                container = _call("POST", "%s/%s/media" % (GRAPH, user), params).get("id")
+            except InstagramError:
+                if not tags:
+                    raise
+                # Um @ que não existe (ou é privado) não pode derrubar o vídeo: vai só com o @ na legenda.
+                params.pop("user_tags", None)
+                params.pop("collaborators", None)
+                container = _call("POST", "%s/%s/media" % (GRAPH, user), params).get("id")
         if not container:
             raise InstagramError("o Instagram não devolveu o contêiner do vídeo")
         _set(app, highlight_id, media_id=str(container))
@@ -286,7 +305,7 @@ def callback():
         old = account()
         _save({"access_token": token, "expires_at": _stamp(reply["expires_in"]) if reply.get("expires_in") else "",
                "user_id": str(chosen.get("id") or ""), "username": chosen.get("username") or "",
-               "auto": old.get("auto", True)})
+               "auto": old.get("auto", True), "collab": old.get("collab", False)})
         get_db().commit()
         flash("Conta do Instagram conectada%s." % (": @" + chosen["username"] if chosen.get("username") else ""), "success")
     except InstagramError as error:
@@ -300,10 +319,11 @@ def settings_form():
     validate_csrf()
     data = account()
     if request.form.get("acao") == "desconectar":
-        _save({"auto": data.get("auto", True)})
+        _save({"auto": data.get("auto", True), "collab": data.get("collab", False)})
         flash("Conta do Instagram desconectada.", "success")
     else:
         data["auto"] = request.form.get("auto") == "1"
+        data["collab"] = request.form.get("collab") == "1"
         _save(data)
         flash("Ajustes do Instagram salvos.", "success")
     get_db().commit()

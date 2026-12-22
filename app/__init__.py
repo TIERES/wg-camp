@@ -33,6 +33,8 @@ def create_app(test_config=None):
         INSTAGRAM_APP_ID=os.environ.get("ARENA17_INSTAGRAM_APP_ID", ""),
         INSTAGRAM_APP_SECRET=os.environ.get("ARENA17_INSTAGRAM_APP_SECRET", ""),
         INSTAGRAM_CONFIG_ID=os.environ.get("ARENA17_INSTAGRAM_CONFIG_ID", ""),
+        THREADS_APP_ID=os.environ.get("ARENA17_THREADS_APP_ID", ""),
+        THREADS_APP_SECRET=os.environ.get("ARENA17_THREADS_APP_SECRET", ""),
         SPECTATE_API_KEY=os.environ.get("ARENA17_SPECTATE_KEY", ""),
         UPDATES_DIR=os.environ.get("ARENA17_UPDATES_DIR", str(root / "storage" / "updates")),
         REPLAY_BACKUPS_DIR=os.environ.get("ARENA17_REPLAY_BACKUPS_DIR", str(root / "storage" / "replay-backups")),
@@ -170,6 +172,10 @@ def create_app(test_config=None):
     app.register_blueprint(tiktok_bp)
     from .instagram import bp as instagram_bp  # os melhores momentos no Instagram (Reels)
     app.register_blueprint(instagram_bp)
+    from .threads import bp as threads_bp  # os melhores momentos no Threads
+    app.register_blueprint(threads_bp)
+    from .social import bp as social_bp  # os @ dos jogadores nas redes (Minha conta)
+    app.register_blueprint(social_bp)
     app.register_blueprint(broadcaster_api_bp)
     from .tournaments import admin_bp as tournaments_admin_bp, bp as tournaments_bp
     from .wallet import format_cents

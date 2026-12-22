@@ -811,6 +811,7 @@ class BroadcasterTest(unittest.TestCase):
              {"scorer": "Número 8 61'", "assist": ""}],
             [{"scorer": "Del Piero 62' (pênalti)", "assist": ""}]])
         self.assertEqual(reply.get_json()["pens"], [4, 3])
+        self.assertEqual(reply.get_json()["score"], [3, 1])
         self.assertEqual(client.get("/api/broadcaster/destaques/999/gols",
                                     headers={"Authorization": "Bearer " + TOKEN}).status_code, 404)
 
