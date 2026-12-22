@@ -870,7 +870,8 @@ def api_highlight_goals(broadcast_id):
     """Os gols da partida para as legendas dos melhores momentos (o agente pede na montagem,
     depois do fim): {"sides": [[gol, ...] do local, [...] do visitante]}, cada lado na ordem
     dos gols (o n-ésimo gol do lado = o placar n dele no marks), cada gol {"scorer": "Rivaldo 28'",
-    "assist": "Assistência: Redonda" ou ""} - gol contra: "Gol contra de X"; pênalti: "(pênalti)"."""
+    "assist": "Assistência: Redonda" ou ""} - gol contra: "Gol contra de X"; pênalti: "(pênalti)" -
+    e "pens": o placar da disputa de pênaltis [LOCAL, VISITA] (null sem ela)."""
     from .live import player_label
     if _agent() is None:
         return jsonify(ok=0, error="invalid_token"), 401
@@ -902,7 +903,10 @@ def api_highlight_goals(broadcast_id):
         sides.append(goals)
     while len(sides) < 2:
         sides.append([])
-    return jsonify(ok=1, sides=sides)
+    # A disputa de pênaltis: o placar dela (LOCAL, VISITA) - null sem disputa.
+    pens = state.get("pens")
+    pens = [int(pens[0]), int(pens[1])] if isinstance(pens, list) and len(pens) == 2 else None
+    return jsonify(ok=1, sides=sides, pens=pens)
 
 
 @api_bp.post("/destaques/<int:broadcast_id>")

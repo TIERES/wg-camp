@@ -799,7 +799,7 @@ class BroadcasterTest(unittest.TestCase):
         self.make_tournament()
         scorers = ([["Rivaldo", 28, "Redonda"], ["Gol contra", 36, "Cannavaro", "og"], ["#8", 61, ""]],
                    [["Del Piero", 62, "", "pen"]])
-        self.post(state(goals=(3, 1), scorers=scorers, kickoff=5000, frame=8000))
+        self.post(state(goals=(3, 1), scorers=scorers, kickoff=5000, frame=8000, pens=(4, 3)))
         self.session()
         bid = self.poll()[1]["jobs"][0]["id"]
         client = self.app.test_client()
@@ -810,6 +810,7 @@ class BroadcasterTest(unittest.TestCase):
              {"scorer": "Gol contra de Cannavaro 36'", "assist": ""},
              {"scorer": "Número 8 61'", "assist": ""}],
             [{"scorer": "Del Piero 62' (pênalti)", "assist": ""}]])
+        self.assertEqual(reply.get_json()["pens"], [4, 3])
         self.assertEqual(client.get("/api/broadcaster/destaques/999/gols",
                                     headers={"Authorization": "Bearer " + TOKEN}).status_code, 404)
 
