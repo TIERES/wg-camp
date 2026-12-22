@@ -828,11 +828,12 @@ def _drop_highlight_file(name):
 def expire_highlights(db):
     """Apaga os melhores momentos vencidos (HIGHLIGHT_KEEP): o vídeo e a linha. A cada
     consulta do agente e a cada envio - sem o broadcaster ligado, na próxima vez que ele ligar.
-    Publicado no Instagram ou no Threads, a linha fica (sem o vídeo): o "Ver no ..." do card continua."""
-    for row in db.execute("SELECT id, stored_name, instagram_url, threads_url FROM broadcast_highlights WHERE expires_at <= ? "
-                          "AND (stored_name != '' OR (instagram_url = '' AND threads_url = ''))", (now(),)).fetchall():
+    Publicado no Instagram, no Threads ou no Facebook, a linha fica (sem o vídeo): o "Ver no ..." do card continua."""
+    for row in db.execute("SELECT id, stored_name, instagram_url, threads_url, facebook_url FROM broadcast_highlights "
+                          "WHERE expires_at <= ? AND (stored_name != '' OR (instagram_url = '' AND threads_url = '' "
+                          "AND facebook_url = ''))", (now(),)).fetchall():
         _drop_highlight_file(row["stored_name"])
-        if row["instagram_url"] or row["threads_url"]:
+        if row["instagram_url"] or row["threads_url"] or row["facebook_url"]:
             db.execute("UPDATE broadcast_highlights SET stored_name = '', size = 0, public_token = '' WHERE id = ?",
                        (row["id"],))
         else:
@@ -955,7 +956,7 @@ def api_highlights(broadcast_id):
         goals, duration = 0, 0.0
     stamp = now()
     expires = _shift(stamp, HIGHLIGHT_KEEP)
-    from . import instagram, threads, tiktok
+    from . import facebook, instagram, threads, tiktok
     match = db.execute("SELECT * FROM live_matches WHERE id = ?", (live_id,)).fetchone()
     caption = ""
     if match is not None:
@@ -983,12 +984,14 @@ def api_highlights(broadcast_id):
         instagram.start_send(db, highlight_id)
     if name and threads.auto_send() and (old is None or not old["threads_status"]):
         threads.start_send(db, highlight_id)
+    if name and facebook.auto_send() and (old is None or not old["facebook_status"]):
+        facebook.start_send(db, highlight_id)
     return jsonify(ok=1)
 
 
 def highlight_view(db, live_id):
     """Os melhores momentos no card (só o administrador vê): o vídeo, ou o erro da montagem."""
-    from . import instagram, threads, tiktok
+    from . import facebook, instagram, threads, tiktok
     from .storage import human_size
     from .timeutil import format_local
     row = db.execute("SELECT * FROM broadcast_highlights WHERE live_match_id = ? AND expires_at > ?",
@@ -1000,8 +1003,9 @@ def highlight_view(db, live_id):
             "duration": "%d:%02d" % (seconds // 60, seconds % 60), "size": human_size(row["size"]),
             "expires": format_local(row["expires_at"], "%d/%m %H:%M"),
             "url": url_for("broadcaster.highlight_video", live_id=live_id) if row["stored_name"] else None,
-            # as redes (TikTok, Instagram): como foi o envio, e o botão para enviar (de novo)
-            "social": [tiktok.status_view(row), instagram.status_view(row), threads.status_view(row)]
+            # as redes (TikTok, Instagram, Threads, Facebook): como foi o envio, e o botão para enviar (de novo)
+            "social": [tiktok.status_view(row), instagram.status_view(row), threads.status_view(row),
+                       facebook.status_view(row)]
             if row["stored_name"] else []}
 
 
@@ -1037,12 +1041,13 @@ def card_view(db, live_id):
 
 
 def public_posts(db, live_id):
-    """[{name, url}]: os melhores momentos publicados (Instagram e Threads - o TikTok não dá o link)."""
-    row = db.execute("SELECT instagram_status, instagram_url, threads_status, threads_url FROM broadcast_highlights "
-                     "WHERE live_match_id = ?", (live_id,)).fetchone()
+    """[{name, url}]: os melhores momentos publicados (Instagram, Threads e Facebook - o TikTok não dá o link)."""
+    row = db.execute("SELECT instagram_status, instagram_url, threads_status, threads_url, facebook_status, facebook_url "
+                     "FROM broadcast_highlights WHERE live_match_id = ?", (live_id,)).fetchone()
     if row is None:
         return []
-    return [{"name": name, "url": row[key + "_url"]} for key, name in (("instagram", "Instagram"), ("threads", "Threads"))
+    return [{"name": name, "url": row[key + "_url"]}
+            for key, name in (("instagram", "Instagram"), ("threads", "Threads"), ("facebook", "Facebook"))
             if row[key + "_status"] == "sent" and row[key + "_url"]]
 
 
@@ -1147,11 +1152,11 @@ def admin_page():
                    "when": format_local(row["created_at"], "%d/%m/%Y %H:%M"),
                    "status": STATUS_LABELS[row["status"]],
                    "reason": REASON_LABELS[row["reason"]] + (" (reprise)" if row["replay"] else "")} for row in rows]
-    from . import broadcaster_package, instagram, threads, tiktok
+    from . import broadcaster_package, facebook, instagram, threads, tiktok
     return render_template("admin/broadcaster.html", agents=_agent_views(db), broadcasts=broadcasts,
                            settings=settings(), privacy_options=PRIVACY, format_local=format_local,
                            package=broadcaster_package.info(), tiktok=tiktok.view(), instagram=instagram.view(),
-                           threads=threads.view())
+                           threads=threads.view(), facebook=facebook.view())
 
 
 @bp.post("/admin/transmissoes/pacote")

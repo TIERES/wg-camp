@@ -157,6 +157,29 @@
 </form>
 {% endif %}
 
+<h2>Facebook</h2>
+{# Os melhores momentos na Página do Facebook, como Reels (app/facebook.py). #}
+{% if not facebook.configured %}
+<p class="bc-hint"><small>Falta a configuração do Facebook no servidor: no mesmo app da Meta do Instagram, adicione o caso de uso "Gerenciar tudo na sua Página" e crie uma configuração do Facebook Login for Business (token de usuário do sistema, sem vencimento; ativos: Páginas; permissões pages_show_list, pages_read_engagement e pages_manage_posts; URL de redirecionamento <code>{{ facebook.redirect_uri }}</code>) e coloque a identificação dela em ARENA17_FACEBOOK_CONFIG_ID no ambiente do site.</small></p>
+{% elif not facebook.connected %}
+<form method="post" action="{{ url_for('facebook.connect') }}" class="bc-row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button>Conectar a Página do Facebook</button>
+</form>
+<p class="bc-hint"><small>Entre com o Facebook de quem administra a Página do WE Camp e escolha a Página. A autorização não vence.</small></p>
+{% else %}
+<form method="post" action="{{ url_for('facebook.settings_form') }}" class="bc-settings">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p>Página conectada{% if facebook.page %}: <strong>{{ facebook.page }}</strong>{% endif %}.</p>
+  <label class="check"><input type="checkbox" name="auto" value="1"{% if facebook.auto %} checked{% endif %}> Publicar os melhores momentos sozinho na Página, como Reels, assim que o vídeo ficar pronto</label>
+  <p class="bc-hint"><small>Vídeos com mais de 90 s (o limite dos Reels) saem como vídeo comum da Página.</small></p>
+  <div class="bc-row">
+    <button class="secondary">Salvar</button>
+    <button class="secondary" name="acao" value="desconectar">Desconectar</button>
+  </div>
+</form>
+{% endif %}
+
 <h2>Transmissões</h2>
 {% if broadcasts %}
 <div class="table-scroll"><table>

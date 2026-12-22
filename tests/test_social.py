@@ -51,6 +51,53 @@ class FakeThreads:
         return [path for _, path, _ in self.calls]
 
 
+class FakeFacebook:
+    """O Facebook dos testes: responde cada chamada de app.facebook._request e guarda todas."""
+
+    def __init__(self):
+        self.calls, self.publish_status, self.expires = [], "published", None
+
+    def __call__(self, method, url, body=None, timeout=120, headers=None):
+        from urllib.parse import parse_qs, urlsplit
+        parts = urlsplit(url)
+        params = {k: v[0] for k, v in parse_qs(body.decode() if body else parts.query).items()}
+        if headers and "file_url" in headers:
+            params.update(file_url=headers["file_url"], authorization=headers.get("Authorization", ""))
+        path = parts.netloc + parts.path
+        self.calls.append((method, path, params))
+        if path == G + "/oauth/access_token" and params.get("grant_type") == "fb_exchange_token":
+            return 200, json.dumps({"access_token": "usuario-longo", "token_type": "bearer", "expires_in": 5183944})
+        if path == G + "/oauth/access_token":
+            reply = {"access_token": "usuario", "token_type": "bearer"}
+            if self.expires:
+                reply["expires_in"] = self.expires
+            return 200, json.dumps(reply)
+        if path == G + "/me/accounts":
+            return 200, json.dumps({"data": [{"id": "500", "name": "Outra Página", "access_token": "pagina-outra"},
+                                             {"id": "777", "name": "WE Camp", "access_token": "pagina"}]})
+        if path == G + "/777/video_reels" and params.get("upload_phase") == "start":
+            return 200, json.dumps({"video_id": "v-1", "upload_url": "https://rupload.facebook.com/video-upload/v-1"})
+        if path == "rupload.facebook.com/video-upload/v27.0/v-1":
+            return 200, json.dumps({"success": True})
+        if path == G + "/777/video_reels" and params.get("upload_phase") == "finish":
+            return 200, json.dumps({"success": True})
+        if path == G + "/777/videos":
+            return 200, json.dumps({"id": "v-2"})
+        if path in (G + "/v-1", G + "/v-2") and params.get("fields") == "status":
+            if self.publish_status == "error":
+                return 200, json.dumps({"status": {"video_status": "error", "uploading_phase": {"status": "complete"},
+                                                   "processing_phase": {"status": "error", "error": {
+                                                       "message": "Resolution too low"}}}})
+            return 200, json.dumps({"status": {"video_status": "ready", "uploading_phase": {"status": "complete"},
+                                               "publishing_phase": {"status": "complete", "publish_status": self.publish_status}}})
+        if path in (G + "/v-1", G + "/v-2") and params.get("fields") == "permalink_url":
+            return 200, json.dumps({"permalink_url": "/reel/123456/", "id": path[-3:]})
+        return 400, json.dumps({"error": {"message": "unknown path " + path, "code": 100}})
+
+    def paths(self):
+        return [path for _, path, _ in self.calls]
+
+
 class HandleTest(unittest.TestCase):
     def test_the_handle_is_cleaned(self):
         self.assertEqual(clean_handle("@Michell.Craveiro ", "instagram"), "michell.craveiro")
@@ -73,9 +120,10 @@ class SocialTest(unittest.TestCase):
 
     def setUp(self):
         InstagramTest.setUp(self)
-        self.threads = FakeThreads()
+        self.threads, self.facebook = FakeThreads(), FakeFacebook()
         for target, value in (("app.threads._request", self.threads), ("app.threads.threading.Thread", _Inline),
-                              ("app.threads.STATUS_WAIT", 0)):
+                              ("app.threads.STATUS_WAIT", 0), ("app.facebook._request", self.facebook),
+                              ("app.facebook.threading.Thread", _Inline), ("app.facebook.STATUS_WAIT", 0)):
             patcher = mock.patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -254,6 +302,68 @@ class SocialTest(unittest.TestCase):
         self.threads.container_status = "FINISHED"
         admin.post("/ao-vivo/%d/threads" % live_id, data={"csrf_token": CSRF})
         self.assertEqual(self.highlights()[0]["threads_status"], "sent")
+
+
+    def connect_facebook(self, admin):
+        self.app.config.update(INSTAGRAM_APP_ID="123", INSTAGRAM_APP_SECRET="segredo", FACEBOOK_CONFIG_ID="2600")
+        reply = admin.post("/admin/transmissoes/facebook/conectar", data={"csrf_token": CSRF})
+        location = reply.headers["Location"]
+        self.assertTrue(location.startswith("https://www.facebook.com/v27.0/dialog/oauth?"))
+        self.assertIn("config_id=2600", location)
+        self.assertIn("client_id=123", location)
+        state = location.split("state=")[1]
+        return admin.get("/admin/transmissoes/facebook/retorno?code=fb%23_&state=" + state)
+
+    def test_facebook_connect_and_the_reel_is_published(self):
+        admin = self.admin()
+        self.assertIn("Falta a configuração do Facebook", admin.get("/admin/transmissoes").get_data(as_text=True))
+        self.connect_facebook(admin)
+        # Token de usuário do sistema (sem validade): direto às Páginas; a do WE Camp é a escolhida.
+        self.assertEqual(self.facebook.paths(), [G + "/oauth/access_token", G + "/me/accounts"])
+        self.assertEqual(self.facebook.calls[0][2]["code"], "fb")
+        self.assertIn("Página conectada: <strong>WE Camp</strong>", admin.get("/admin/transmissoes").get_data(as_text=True))
+
+        bid = self.video()
+        self.facebook.calls.clear()
+        self.send_highlights(bid, MP4, goals=2, duration=60)
+        self.assertEqual(self.facebook.paths(), [G + "/777/video_reels", "rupload.facebook.com/video-upload/v27.0/v-1",
+                                                 G + "/v-1", G + "/777/video_reels", G + "/v-1", G + "/v-1"])
+        row = self.highlights()[0]
+        upload = self.facebook.calls[1][2]
+        self.assertEqual(upload["file_url"], "https://we2002.example/destaques/%s.mp4" % row["public_token"])
+        self.assertEqual(upload["authorization"], "OAuth pagina")
+        finish = self.facebook.calls[3][2]
+        self.assertEqual((finish["upload_phase"], finish["video_state"], finish["video_id"], finish["access_token"]),
+                         ("finish", "PUBLISHED", "v-1", "pagina"))
+        self.assertTrue(finish["description"].startswith("Melhores momentos: TIERES x ANDERSHOW"))
+        self.assertEqual((row["facebook_status"], row["facebook_url"]), ("sent", "https://www.facebook.com/reel/123456/"))
+        self.assertIn('href="https://www.facebook.com/reel/123456/"', self.cards())
+
+    def test_facebook_long_video_user_token_and_refused(self):
+        self.facebook.expires = 5000
+        admin = self.admin()
+        self.connect_facebook(admin)
+        # Token de usuário comum: trocado pelo longo antes de pegar o token da Página.
+        self.assertEqual(self.facebook.paths(), [G + "/oauth/access_token", G + "/oauth/access_token", G + "/me/accounts"])
+        self.assertEqual(self.facebook.calls[2][2]["access_token"], "usuario-longo")
+        admin.post("/admin/transmissoes/facebook", data={"csrf_token": CSRF})  # sem "auto"
+        bid = self.video()
+        self.facebook.calls.clear()
+        self.send_highlights(bid, MP4, goals=4, duration=120)
+        self.assertEqual(self.facebook.calls, [])
+        self.assertIn("Enviar ao Facebook", self.cards(admin))
+        live_id = self.highlights()[0]["live_match_id"]
+        self.facebook.publish_status = "error"
+        admin.post("/ao-vivo/%d/facebook" % live_id, data={"csrf_token": CSRF})
+        row = self.highlights()[0]
+        self.assertEqual((row["facebook_status"], row["facebook_error"]), ("failed", "o Facebook recusou o vídeo: Resolution too low"))
+        self.assertIn("Enviar de novo ao Facebook", self.cards(admin))
+        # Mais de 90 s: vídeo comum da Página, não Reels.
+        self.facebook.publish_status, self.facebook.calls = "published", []
+        admin.post("/ao-vivo/%d/facebook" % live_id, data={"csrf_token": CSRF})
+        self.assertEqual(self.facebook.paths(), [G + "/777/videos", G + "/v-2", G + "/v-2"])
+        self.assertEqual(self.facebook.calls[0][2]["access_token"], "pagina")
+        self.assertEqual(self.highlights()[0]["facebook_status"], "sent")
 
 
 if __name__ == "__main__":

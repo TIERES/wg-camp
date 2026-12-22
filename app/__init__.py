@@ -35,6 +35,7 @@ def create_app(test_config=None):
         INSTAGRAM_CONFIG_ID=os.environ.get("ARENA17_INSTAGRAM_CONFIG_ID", ""),
         THREADS_APP_ID=os.environ.get("ARENA17_THREADS_APP_ID", ""),
         THREADS_APP_SECRET=os.environ.get("ARENA17_THREADS_APP_SECRET", ""),
+        FACEBOOK_CONFIG_ID=os.environ.get("ARENA17_FACEBOOK_CONFIG_ID", ""),
         SPECTATE_API_KEY=os.environ.get("ARENA17_SPECTATE_KEY", ""),
         UPDATES_DIR=os.environ.get("ARENA17_UPDATES_DIR", str(root / "storage" / "updates")),
         REPLAY_BACKUPS_DIR=os.environ.get("ARENA17_REPLAY_BACKUPS_DIR", str(root / "storage" / "replay-backups")),
@@ -174,6 +175,8 @@ def create_app(test_config=None):
     app.register_blueprint(instagram_bp)
     from .threads import bp as threads_bp  # os melhores momentos no Threads
     app.register_blueprint(threads_bp)
+    from .facebook import bp as facebook_bp  # os melhores momentos na Página do Facebook
+    app.register_blueprint(facebook_bp)
     from .social import bp as social_bp  # os @ dos jogadores nas redes (Minha conta)
     app.register_blueprint(social_bp)
     app.register_blueprint(broadcaster_api_bp)

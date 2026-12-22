@@ -1258,7 +1258,13 @@ CREATE TABLE IF NOT EXISTS broadcast_highlights (
     threads_error TEXT NOT NULL DEFAULT '',
     threads_media_id TEXT NOT NULL DEFAULT '',
     threads_url TEXT NOT NULL DEFAULT '',
-    threads_at TEXT NOT NULL DEFAULT ''
+    threads_at TEXT NOT NULL DEFAULT '',
+    -- a Página do Facebook (app/facebook.py), com o mesmo link secreto do vídeo
+    facebook_status TEXT NOT NULL DEFAULT '',
+    facebook_error TEXT NOT NULL DEFAULT '',
+    facebook_media_id TEXT NOT NULL DEFAULT '',
+    facebook_url TEXT NOT NULL DEFAULT '',
+    facebook_at TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -1459,7 +1465,8 @@ def migrate_db():
     # Os melhores momentos no Instagram (app/instagram.py) - a tabela já existia sem elas.
     highlight_columns = {column["name"] for column in database.execute("PRAGMA table_info(broadcast_highlights)")}
     for name in ("public_token", "instagram_status", "instagram_error", "instagram_media_id", "instagram_url", "instagram_at",
-                 "threads_status", "threads_error", "threads_media_id", "threads_url", "threads_at"):
+                 "threads_status", "threads_error", "threads_media_id", "threads_url", "threads_at",
+                 "facebook_status", "facebook_error", "facebook_media_id", "facebook_url", "facebook_at"):
         if name not in highlight_columns:
             database.execute(f"ALTER TABLE broadcast_highlights ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
     database.executescript(BROADCAST_DDL)  # o índice da tabela refeita
