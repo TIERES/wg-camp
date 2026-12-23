@@ -39,16 +39,17 @@
 
 <section id="redes">
   <h2>Redes sociais</h2>
-  <p>Os melhores momentos (os gols) das partidas transmitidas saem no perfil do WE Camp no <a href="https://www.instagram.com/we2002camp" target="_blank" rel="noopener">Instagram</a> e no Threads. Informe o seu @ e marque a opção abaixo para ser marcado nos vídeos das suas partidas.</p>
+  <p>Os melhores momentos (os gols) das partidas transmitidas saem nos perfis do WE Camp no <a href="https://www.instagram.com/we2002camp" target="_blank" rel="noopener">Instagram</a>, no <a href="https://www.threads.com/@we2002camp" target="_blank" rel="noopener">Threads</a> e no <a href="https://www.facebook.com/1585931857931559" target="_blank" rel="noopener">Facebook</a>. Informe o seu @ e marque a opção abaixo para ser marcado nos vídeos das suas partidas.</p>
   <form method="post" action="{{ url_for('social.save') }}" class="account-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-row">
       <label>Instagram<input name="instagram" value="{{ '@' + player.instagram_user if player.instagram_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
       <label>Threads<input name="threads" value="{{ '@' + player.threads_user if player.threads_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
       <label>TikTok<input name="tiktok" value="{{ '@' + player.tiktok_user if player.tiktok_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
+      <label>Facebook<input name="facebook" value="{{ player.facebook_user or '' }}" placeholder="seu.perfil ou o link" maxlength="200" autocomplete="off" spellcheck="false"></label>
     </div>
     <label class="check"><input type="checkbox" name="marcar" value="1"{% if player.social_tag %} checked{% endif %}> Quero ser marcado nos melhores momentos das minhas partidas</label>
-    <p class="muted"><small>O Threads usa o mesmo @ do Instagram, na maioria das vezes. Pode colar o link do perfil, que o site guarda só o @.</small></p>
+    <p class="muted"><small>O Threads usa o mesmo @ do Instagram, na maioria das vezes. Pode colar o link do perfil, que o site guarda só o @. No Facebook, o vídeo leva o link do seu perfil (o Facebook não deixa marcar pessoas em posts de Página).</small></p>
     <button>Salvar redes sociais</button>
   </form>
 </section>

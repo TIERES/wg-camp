@@ -1,10 +1,11 @@
 """Os perfis dos jogadores nas redes (Minha conta > Redes sociais) e a marcação deles nos
-melhores momentos (app/instagram.py, app/threads.py).
+melhores momentos (app/instagram.py, app/threads.py, app/facebook.py).
 
-Cada jogador informa o @ do Instagram, do TikTok e do Threads e marca "Quero ser marcado nos
-melhores momentos" (players.social_tag): só então o @ dele vai nos posts das partidas dele.
-Não é um vínculo (OAuth): para marcar alguém num post do WE Camp basta o @. Os jogadores da
-partida são os nicks do card (live_matches.players_json), que são os usuários do WE Camp.
+Cada jogador informa o @ do Instagram, do TikTok, do Threads e do Facebook e marca "Quero ser
+marcado nos melhores momentos" (players.social_tag): só então o @ dele vai nos posts das partidas
+dele. Não é um vínculo (OAuth): para marcar alguém num post do WE Camp basta o @. No Facebook a
+API não marca pessoas num post de Página: vai o link do perfil (facebook.com/<usuário>). Os
+jogadores da partida são os nicks do card (live_matches.players_json), os usuários do WE Camp.
 """
 import json
 import re
@@ -17,13 +18,15 @@ from .security import validate_csrf
 
 bp = Blueprint("social", __name__)
 
-NETWORKS = ("instagram", "tiktok", "threads")
-LABELS = {"instagram": "Instagram", "tiktok": "TikTok", "threads": "Threads"}
-# O @ como as redes aceitam: letras, números, "." e "_" (Instagram e Threads: até 30; TikTok: até 24).
-HANDLE_RE = re.compile(r"^[a-z0-9._]{1,30}$")
-MAX_LEN = {"instagram": 30, "threads": 30, "tiktok": 24}
-# Um link do perfil colado no lugar do @: fica só o @.
-LINK_RE = re.compile(r"(?:instagram\.com|threads\.(?:net|com)|tiktok\.com)/@?([A-Za-z0-9._]+)", re.I)
+NETWORKS = ("instagram", "tiktok", "threads", "facebook")
+LABELS = {"instagram": "Instagram", "tiktok": "TikTok", "threads": "Threads", "facebook": "Facebook"}
+# O @ como as redes aceitam: letras, números, "." e "_" (Instagram e Threads: até 30; TikTok: até 24;
+# Facebook: até 50, ou o número do perfil sem nome de usuário).
+HANDLE_RE = re.compile(r"^[a-z0-9._]{1,50}$")
+MAX_LEN = {"instagram": 30, "threads": 30, "tiktok": 24, "facebook": 50}
+# Um link do perfil colado no lugar do @: fica só o @ (no Facebook, profile.php?id=N: o número).
+LINK_RE = re.compile(r"(?:instagram\.com|threads\.(?:net|com)|tiktok\.com|(?:facebook|fb)\.com)/"
+                     r"(?:profile\.php\?(?:[^#]*&)?id=)?@?([A-Za-z0-9._]+)", re.I)
 
 
 def clean_handle(raw, network):
@@ -76,10 +79,12 @@ def handles(players, network):
 
 
 def players_line(players, network):
-    """'Jogadores: Uyio (@uyio) x Michell' - os @ de uma rede; "" sem nenhum @."""
+    """'Jogadores: Uyio (@uyio) x Michell' - os @ de uma rede; "" sem nenhum @. No Facebook, o
+    link do perfil: 'Uyio (facebook.com/uyio)'."""
     if not handles(players, network):
         return ""
-    names = ["%s (@%s)" % (p["nick"], p[network]) if p[network] else p["nick"] for p in players]
+    shown = "facebook.com/%s" if network == "facebook" else "@%s"
+    names = ["%s (%s)" % (p["nick"], shown % p[network]) if p[network] else p["nick"] for p in players]
     return "Jogadores: " + (" x ".join(names) if len(names) == 2 else ", ".join(names))
 
 
@@ -110,9 +115,9 @@ def save():
         flash("Confira o @ do %s: só letras, números, ponto e sublinhado." % " e do ".join(wrong), "error")
         return redirect(url_for("players.account") + "#redes")
     db = get_db()
-    db.execute("UPDATE players SET instagram_user = ?, tiktok_user = ?, threads_user = ?, social_tag = ?, updated_at = ? "
-               "WHERE id = ?", (values["instagram"], values["tiktok"], values["threads"],
-                                int(request.form.get("marcar") == "1"), now(), player["id"]))
+    db.execute("UPDATE players SET instagram_user = ?, tiktok_user = ?, threads_user = ?, facebook_user = ?, social_tag = ?, "
+               "updated_at = ? WHERE id = ?", (values["instagram"], values["tiktok"], values["threads"], values["facebook"],
+                                               int(request.form.get("marcar") == "1"), now(), player["id"]))
     db.commit()
     flash("Redes sociais salvas.", "success")
     return redirect(url_for("players.account") + "#redes")

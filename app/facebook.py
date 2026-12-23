@@ -19,7 +19,8 @@ Facebook busca o arquivo; o site não tem robots.txt que o impeça):
   publicação (fields=status);
 - mais longo: um vídeo comum da Página (POST /{página}/videos com file_url).
 O link do post (permalink_url do vídeo) fica na linha para o card. A legenda é a do
-Instagram, sem os @ dos jogadores (são do Instagram, não do Facebook).
+Instagram, com o link do Facebook dos jogadores que pedem para ser marcados (Minha conta >
+Redes sociais): a API não marca pessoas num post de Página.
 """
 import json
 import secrets
@@ -32,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, flash, redirect, request, session, url_for
 
+from . import social
 from .db import get_db, get_setting, now, set_setting
 from .security import login_required, validate_csrf
 
@@ -221,7 +223,9 @@ def send_highlight(app, highlight_id, video_url):
             token, page = data.get("access_token"), data.get("page_id")
             if not (token and page):
                 raise FacebookError("a Página do Facebook não está conectada")
-            description, duration = row["tiktok_caption"] or "", float(row["duration"] or 0)
+            players = social.match_players(get_db(), row["live_match_id"])
+            description = social.with_players(row["tiktok_caption"] or "", players, "facebook")
+            duration = float(row["duration"] or 0)
         reel = REEL_MIN <= duration <= REEL_MAX or not duration
         video = (_reel if reel else _video)(page, token, video_url, description, highlight_id, app)
         try:

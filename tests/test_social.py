@@ -104,6 +104,10 @@ class HandleTest(unittest.TestCase):
         self.assertEqual(clean_handle("https://www.instagram.com/michellcraveiro/?hl=pt", "instagram"), "michellcraveiro")
         self.assertEqual(clean_handle("https://www.threads.com/@uyio_we", "threads"), "uyio_we")
         self.assertEqual(clean_handle("tiktok.com/@we.camp", "tiktok"), "we.camp")
+        self.assertEqual(clean_handle("https://www.facebook.com/Tieres.Walter/", "facebook"), "tieres.walter")
+        self.assertEqual(clean_handle("https://www.facebook.com/profile.php?id=100012345678901&sk=about", "facebook"),
+                         "100012345678901")
+        self.assertEqual(clean_handle("fb.com/wecamp", "facebook"), "wecamp")
         self.assertEqual(clean_handle("", "instagram"), "")
         self.assertEqual(clean_handle("  @ ", "instagram"), "")
         for wrong in ("tem espaço", "acentuação", "a..b", ".ponto", "x" * 31, "@@a#b"):
@@ -172,6 +176,14 @@ class SocialTest(unittest.TestCase):
         # Sem a caixa marcada: os @ ficam, mas não marca.
         client.post("/conta/redes", data={"csrf_token": CSRF, "instagram": "michellcraveiro", "threads": "", "tiktok": ""})
         self.assertEqual(self.saved(pid), ("michellcraveiro", "", "", 0))
+        # O Facebook: o link do perfil vira o nome de usuário.
+        self.assertIn('name="facebook"', page)
+        client.post("/conta/redes", data={"csrf_token": CSRF, "instagram": "michellcraveiro", "threads": "", "tiktok": "",
+                                          "facebook": "https://www.facebook.com/Michell.Craveiro", "marcar": "1"})
+        with self.app.app_context():
+            self.assertEqual(get_db().execute("SELECT facebook_user FROM players WHERE id = ?", (pid,)).fetchone()[0],
+                             "michell.craveiro")
+        self.assertIn('value="michell.craveiro"', client.get("/conta/").get_data(as_text=True))
         # Sem login: para o login.
         self.assertEqual(self.app.test_client().post("/conta/redes", data={"csrf_token": CSRF}).status_code, 302)
 
@@ -315,6 +327,7 @@ class SocialTest(unittest.TestCase):
         return admin.get("/admin/transmissoes/facebook/retorno?code=fb%23_&state=" + state)
 
     def test_facebook_connect_and_the_reel_is_published(self):
+        self.player("TIERES", facebook_user="tieres.walter", instagram_user="tieres.we", social_tag=1)
         admin = self.admin()
         self.assertIn("Falta a configuração do Facebook", admin.get("/admin/transmissoes").get_data(as_text=True))
         self.connect_facebook(admin)
@@ -336,6 +349,9 @@ class SocialTest(unittest.TestCase):
         self.assertEqual((finish["upload_phase"], finish["video_state"], finish["video_id"], finish["access_token"]),
                          ("finish", "PUBLISHED", "v-1", "pagina"))
         self.assertTrue(finish["description"].startswith("Melhores momentos: TIERES x ANDERSHOW"))
+        # O link do Facebook de quem pediu para ser marcado (não o @ do Instagram).
+        self.assertIn("\nJogadores: TIERES (facebook.com/tieres.walter) x ANDERSHOW", finish["description"])
+        self.assertNotIn("tieres.we", finish["description"])
         self.assertEqual((row["facebook_status"], row["facebook_url"]), ("sent", "https://www.facebook.com/reel/123456/"))
         self.assertIn('href="https://www.facebook.com/reel/123456/"', self.cards())
 
