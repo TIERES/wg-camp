@@ -1266,6 +1266,31 @@ CREATE TABLE IF NOT EXISTS broadcast_highlights (
     facebook_url TEXT NOT NULL DEFAULT '',
     facebook_at TEXT NOT NULL DEFAULT ''
 );
+
+-- O TikTok vinculado de cada jogador (Minha conta > Vincular TikTok, app/tiktok.py): os tokens
+-- do Login Kit, com video.upload - os melhores momentos das partidas dele vão como rascunho.
+CREATE TABLE IF NOT EXISTS player_tiktok (
+    player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    open_id TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL DEFAULT '',
+    access_token TEXT NOT NULL DEFAULT '',
+    refresh_token TEXT NOT NULL DEFAULT '',
+    expires_at TEXT NOT NULL DEFAULT '',
+    refresh_expires_at TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT '',
+    linked_at TEXT NOT NULL
+);
+
+-- Cada envio dos melhores momentos ao TikTok de um jogador (rascunho na caixa de entrada).
+CREATE TABLE IF NOT EXISTS tiktok_drafts (
+    highlight_id INTEGER NOT NULL REFERENCES broadcast_highlights(id) ON DELETE CASCADE,
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    publish_id TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (highlight_id, player_id)
+);
 """
 
 

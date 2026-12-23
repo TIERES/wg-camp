@@ -37,6 +37,19 @@
   {% endif %}
 </section>
 
+<section id="tiktok">
+  <h2>TikTok</h2>
+  {% if tiktok.linked %}
+  <p>Vinculado a <strong>{{ tiktok.name or 'sua conta' }}</strong>. Nas partidas transmitidas com melhores momentos, o card mostra "Enviar ao meu TikTok": o vídeo chega como rascunho no seu TikTok (você recebe uma notificação no app), e você edita e publica pelo seu perfil.</p>
+  <form method="post" action="{{ url_for('tiktok.unlink_account') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Desvincular TikTok</button></form>
+  {% elif tiktok.configured %}
+  <p>Vincule o seu TikTok para receber os melhores momentos (os gols) das suas partidas transmitidas como rascunho no app: você edita, coloca música e publica pelo seu perfil.</p>
+  <form method="post" action="{{ url_for('tiktok.link_account') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Vincular TikTok</button></form>
+  {% else %}
+  <p class="muted">O TikTok ainda não está configurado no WE Camp.</p>
+  {% endif %}
+</section>
+
 <section id="redes">
   <h2>Redes sociais</h2>
   <p>Os melhores momentos (os gols) das partidas transmitidas saem nos perfis do WE Camp no <a href="https://www.instagram.com/we2002camp" target="_blank" rel="noopener">Instagram</a>, no <a href="https://www.threads.com/@we2002camp" target="_blank" rel="noopener">Threads</a> e no <a href="https://www.facebook.com/1585931857931559" target="_blank" rel="noopener">Facebook</a>. Informe o seu @ e marque a opção abaixo para ser marcado nos vídeos das suas partidas.</p>
@@ -45,7 +58,6 @@
     <div class="form-row">
       <label>Instagram<input name="instagram" value="{{ '@' + player.instagram_user if player.instagram_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
       <label>Threads<input name="threads" value="{{ '@' + player.threads_user if player.threads_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
-      <label>TikTok<input name="tiktok" value="{{ '@' + player.tiktok_user if player.tiktok_user else '' }}" placeholder="@seu.perfil" maxlength="80" autocomplete="off" spellcheck="false"></label>
       <label>Facebook<input name="facebook" value="{{ player.facebook_user or '' }}" placeholder="seu.perfil ou o link" maxlength="200" autocomplete="off" spellcheck="false"></label>
     </div>
     <label class="check"><input type="checkbox" name="marcar" value="1"{% if player.social_tag %} checked{% endif %}> Quero ser marcado nos melhores momentos das minhas partidas</label>

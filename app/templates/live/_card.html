@@ -96,7 +96,7 @@
   {% set can_confirm = c.confirm and c.confirm.state == 'pending' %}
   {% set bc = c.broadcast %}
   {# Na janela "Selecionar placar" (tournaments/_pick_cards.html - picking), sem os botões: só o "Usar este placar". #}
-  {% if not picking and (can_confirm or fin or can_delete or session.user_id or (bc and (bc.url or bc.posts))) %}
+  {% if not picking and (can_confirm or fin or can_delete or session.user_id or (bc and (bc.url or bc.posts or bc.my_tiktok))) %}
   <div class="live-actions">
     {% if bc and bc.url %}<a class="button live-act live-youtube{{ '' if bc.live else ' secondary' }}" href="{{ bc.url }}" target="_blank" rel="noopener" title="{{ 'Assistir a partida ao vivo no YouTube' if bc.status != 'done' else 'Ver a gravação da partida no YouTube' }}"><span class="live-act-text">{{ 'Assistir no YouTube' if bc.status != 'done' else 'Ver no YouTube' }}</span></a>{% endif %}
     {# Transmitir: a partida ao vivo, ou a encerrada como reprise (do replay); some depois que a transmissão terminou. #}
@@ -113,6 +113,10 @@
     {% elif tk.url %}<a class="button secondary live-act" href="{{ tk.url }}" target="_blank" rel="noopener" title="Ver o post dos melhores momentos no {{ tk.name }}"><span class="live-act-text">Ver no {{ tk.name }}</span></a>
     {% elif tk.label %}<span class="live-act-note {{ tk.status }}">{{ tk.name }}: {{ tk.label }}</span>{% endif %}{% endfor %}
     {% elif hl %}<span class="live-act-note" title="{{ hl.error }}">Melhores momentos: falhou</span>{% endif %}
+    {# O jogador da partida com o TikTok vinculado (app/tiktok.py, draft_view): o vídeo como rascunho no TikTok dele. #}
+    {% set mt = bc.my_tiktok if bc else none %}
+    {% if mt and mt.can_send %}<form class="inline-form" method="post" action="{{ mt.send_url }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if request.endpoint != 'live.cards_fragment' %}<input type="hidden" name="voltar" value="{{ request.full_path }}">{% endif %}<button class="secondary live-act" title="{{ ('Falhou: ' ~ mt.error ~ ' - ') if mt.error }}Mandar os melhores momentos ao seu TikTok, como rascunho: você edita e publica no app"><span class="live-act-text">{{ 'Enviar de novo ao meu TikTok' if mt.error else 'Enviar ao meu TikTok' }}</span></button></form>
+    {% elif mt and mt.label %}<span class="live-act-note {{ mt.status }}">TikTok: {{ mt.label }}</span>{% endif %}
     {# Para todos (e para o administrador depois das 48 h do vídeo): o post dos melhores momentos. #}
     {% if bc and not (hl and hl.ok) %}{% for post in bc.posts %}<a class="button secondary live-act" href="{{ post.url }}" target="_blank" rel="noopener" title="Ver os melhores momentos no {{ post.name }}"><span class="live-act-text">Ver no {{ post.name }}</span></a>{% endfor %}{% endif %}
     {% if can_confirm %}<span class="live-confirm"><a class="button secondary live-act" href="{{ c.confirm.dispute_url }}" title="Contestar o placar" aria-label="Contestar o placar"><span class="live-act-text">Contestar</span></a>

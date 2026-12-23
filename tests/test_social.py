@@ -7,7 +7,7 @@ from unittest import mock
 
 from app.db import get_db, set_setting
 from app.social import clean_handle
-from tests.test_broadcaster import G, FakeInstagram, InstagramTest, _Inline
+from tests.test_broadcaster import G, FakeInstagram, FakeTikTok, InstagramTest, TikTokTest, _Inline
 from tests.test_live import CSRF
 
 T = "graph.threads.com"
@@ -380,6 +380,142 @@ class SocialTest(unittest.TestCase):
         self.assertEqual(self.facebook.paths(), [G + "/777/videos", G + "/v-2", G + "/v-2"])
         self.assertEqual(self.facebook.calls[0][2]["access_token"], "pagina")
         self.assertEqual(self.highlights()[0]["facebook_status"], "sent")
+
+
+class FakePlayerTikTok(FakeTikTok):
+    """O TikTok do jogador: o token com video.upload e o envio como rascunho (inbox)."""
+
+    def __init__(self, fail_reason=None, scope="user.info.basic,video.upload", open_id="tt-tieres"):
+        super().__init__(fail_reason)
+        self.scope, self.open_id = scope, open_id
+
+    def __call__(self, method, url, headers=None, body=None, timeout=120):
+        path = url.replace("https://open.tiktokapis.com", "")
+        if path == "/v2/oauth/token/":
+            self.calls.append((method, path, headers or {}, body))
+            return 200, json.dumps({"access_token": "jogador-%d" % len(self.calls), "refresh_token": "renova-jogador",
+                                    "expires_in": 86400, "refresh_expires_in": 31536000, "open_id": self.open_id,
+                                    "scope": self.scope})
+        if path == "/v2/user/info/?fields=open_id,display_name":
+            self.calls.append((method, path, headers or {}, body))
+            return 200, json.dumps({"data": {"user": {"display_name": "Tieres no TikTok"}}, "error": {"code": "ok"}})
+        if path == "/v2/post/publish/inbox/video/init/":
+            self.calls.append((method, path, headers or {}, json.loads(body)))
+            return 200, json.dumps({"data": {"publish_id": "v_inbox_1", "upload_url": "https://upload.example/i"},
+                                    "error": {"code": "ok"}})
+        if path == "/v2/post/publish/status/fetch/" and not self.fail_reason:
+            self.calls.append((method, path, headers or {}, json.loads(body)))
+            return 200, json.dumps({"data": {"status": "SEND_TO_USER_INBOX"}, "error": {"code": "ok"}})
+        return super().__call__(method, url, headers, body, timeout)
+
+
+class PlayerTikTokTest(unittest.TestCase):
+    """Minha conta > Vincular TikTok e o "Enviar ao meu TikTok" no card (rascunho)."""
+    tearDown, token, post = TikTokTest.tearDown, TikTokTest.token, TikTokTest.post
+    rows, admin, cards = TikTokTest.rows, TikTokTest.admin, TikTokTest.cards
+    make_tournament, session, poll = TikTokTest.make_tournament, TikTokTest.session, TikTokTest.poll
+    send_highlights, highlights, stored = TikTokTest.send_highlights, TikTokTest.highlights, TikTokTest.stored
+    video, as_player = TikTokTest.video, SocialTest.as_player
+
+    def setUp(self):
+        TikTokTest.setUp(self)
+        self.fake = FakePlayerTikTok()
+        for target, value in (("app.tiktok._request", self.fake), ("app.tiktok.STATUS_WAIT", 0)):
+            patcher = mock.patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.app.config.update(TIKTOK_CLIENT_KEY="chave", TIKTOK_CLIENT_SECRET="segredo")
+
+    def link(self, client):
+        reply = client.post("/conta/tiktok/vincular", data={"csrf_token": CSRF})
+        location = reply.headers["Location"]
+        self.assertTrue(location.startswith("https://www.tiktok.com/v2/auth/authorize/?"))
+        self.assertIn("scope=user.info.basic%2Cvideo.upload", location)
+        self.assertIn("redirect_uri=https%3A%2F%2Fwe2002.example%2Fconta%2Ftiktok%2Fretorno", location)
+        state = location.split("state=")[1].split("&")[0]
+        return client.get("/conta/tiktok/retorno?code=c0d1g0&state=" + state, follow_redirects=True)
+
+    def linked(self):
+        with self.app.app_context():
+            return get_db().execute("SELECT * FROM player_tiktok").fetchall()
+
+    def test_link_send_draft_and_unlink(self):
+        tieres = self.as_player(self.tieres)
+        page = tieres.get("/conta/").get_data(as_text=True)
+        self.assertIn("Vincular TikTok", page)
+        self.assertNotIn('name="tiktok"', page)  # o @ do TikTok deu lugar ao vínculo
+        # Um retorno que não veio do "Vincular" desta sessão é recusado.
+        tieres.get("/conta/tiktok/retorno?code=x&state=forjado")
+        self.assertEqual((self.fake.calls, self.linked()), ([], []))
+        page = self.link(tieres).get_data(as_text=True)
+        self.assertIn("TikTok vinculado: Tieres no TikTok", page)
+        self.assertIn("Desvincular TikTok", page)
+        row = self.linked()[0]
+        self.assertEqual((row["player_id"], row["open_id"], row["refresh_token"]), (self.tieres, "tt-tieres", "renova-jogador"))
+        self.assertIn(b"redirect_uri=https%3A%2F%2Fwe2002.example%2Fconta%2Ftiktok%2Fretorno", self.fake.calls[0][3])
+
+        # Os melhores momentos da partida de TIERES: o botão no card só para ele (e não para quem não jogou).
+        bid = self.video()
+        self.send_highlights(bid, MP4, goals=2, duration=60)
+        live_id = self.highlights()[0]["live_match_id"]
+        self.assertIn("Enviar ao meu TikTok", self.cards(tieres))
+        self.assertNotIn("Enviar ao meu TikTok", self.cards())
+        stranger = self.as_player(SocialTest.player(self, "Visitante"))
+        self.assertNotIn("Enviar ao meu TikTok", self.cards(stranger))
+        reply = stranger.post("/ao-vivo/%d/meu-tiktok" % live_id, data={"csrf_token": CSRF}, follow_redirects=True)
+        self.assertIn("não tem melhores momentos seus", reply.get_data(as_text=True))
+
+        self.fake.calls.clear()
+        tieres.post("/ao-vivo/%d/meu-tiktok" % live_id, data={"csrf_token": CSRF})
+        self.assertEqual(self.fake.paths(), ["/v2/post/publish/inbox/video/init/", "https://upload.example/i",
+                                             "/v2/post/publish/status/fetch/"])
+        init = self.fake.calls[0]
+        self.assertEqual(init[2]["Authorization"], "Bearer " + row["access_token"])
+        self.assertEqual(init[3], {"source_info": {"source": "FILE_UPLOAD", "video_size": len(MP4), "chunk_size": len(MP4),
+                                                   "total_chunk_count": 1}})
+        self.assertEqual(self.fake.calls[1][3], MP4)
+        with self.app.app_context():
+            draft = get_db().execute("SELECT * FROM tiktok_drafts").fetchone()
+        self.assertEqual((draft["status"], draft["publish_id"], draft["player_id"]), ("sent", "v_inbox_1", self.tieres))
+        cards = self.cards(tieres)
+        self.assertIn("TikTok: rascunho no seu TikTok", cards)
+        self.assertNotIn("Enviar ao meu TikTok", cards)
+        # A conta do WE Camp (Direct Post) não foi usada.
+        self.assertEqual(self.highlights()[0]["tiktok_status"], "")
+
+        # Outro jogador não vincula o mesmo TikTok.
+        anders = self.as_player(self.anders)
+        page = self.link(anders).get_data(as_text=True)
+        self.assertIn("já está vinculado à conta TIERES", page)
+        self.assertEqual(len(self.linked()), 1)
+        # Desvincular: revoga e apaga.
+        self.fake.calls.clear()
+        tieres.post("/conta/tiktok/desvincular", data={"csrf_token": CSRF})
+        self.assertEqual(self.fake.paths(), ["/v2/oauth/revoke/"])
+        self.assertEqual(self.linked(), [])
+        self.assertNotIn("Enviar ao meu TikTok", self.cards(tieres))
+
+    def test_refused_scope_and_failed_draft(self):
+        tieres = self.as_player(self.tieres)
+        self.fake.scope = "user.info.basic"
+        page = self.link(tieres).get_data(as_text=True)
+        self.assertIn("não deu a permissão de enviar vídeos", page)
+        self.assertEqual(self.linked(), [])
+        self.fake.scope = "user.info.basic,video.upload"
+        self.link(tieres)
+        bid = self.video()
+        self.send_highlights(bid, MP4, goals=1, duration=30)
+        live_id = self.highlights()[0]["live_match_id"]
+        self.fake.fail_reason = "file_format_check_failed"
+        tieres.post("/ao-vivo/%d/meu-tiktok" % live_id, data={"csrf_token": CSRF})
+        with self.app.app_context():
+            draft = get_db().execute("SELECT * FROM tiktok_drafts").fetchone()
+        self.assertEqual((draft["status"], draft["error"]), ("failed", "o TikTok recusou o vídeo: file_format_check_failed"))
+        self.assertIn("Enviar de novo ao meu TikTok", self.cards(tieres))
+        self.fake.fail_reason = None
+        tieres.post("/ao-vivo/%d/meu-tiktok" % live_id, data={"csrf_token": CSRF})
+        with self.app.app_context():
+            self.assertEqual(get_db().execute("SELECT status FROM tiktok_drafts").fetchone()[0], "sent")
 
 
 if __name__ == "__main__":

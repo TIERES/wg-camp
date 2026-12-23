@@ -326,8 +326,10 @@ def account():
              if game["content_id"].upper() not in iso_ids]
     # Só os PCs em que o Kaillera foi aberto (ou que entraram) nas últimas 48 h.
     tokens = connected_pcs(db, player["id"])
+    from .tiktok import account_view as tiktok_view  # Vincular TikTok (os melhores momentos como rascunho)
     return render_template("players/account.html", player=player, cards=cards, isos=isos, games=games, tokens=tokens,
-                           pc_window_hours=int(PC_SITE_WINDOW.total_seconds() // 3600))
+                           pc_window_hours=int(PC_SITE_WINDOW.total_seconds() // 3600),
+                           tiktok=tiktok_view(db, player["id"]))
 
 
 @bp.post("/foto")

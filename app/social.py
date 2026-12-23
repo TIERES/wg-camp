@@ -106,6 +106,9 @@ def save():
         return redirect(url_for("players.login"))
     values, wrong = {}, []
     for network in NETWORKS:
+        if network not in request.form:
+            values[network] = player[network + "_user"] or ""  # o TikTok saiu do formulário (Vincular TikTok)
+            continue
         handle = clean_handle(request.form.get(network), network)
         if handle is None:
             wrong.append(LABELS[network])

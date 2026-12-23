@@ -1027,6 +1027,7 @@ def highlight_video(live_id):
 
 def card_view(db, live_id):
     """O link do YouTube no card: ao vivo (Assistir) ou já encerrada (a gravação)."""
+    from . import tiktok
     row = get_for_match(db, live_id)
     if row is None:
         return None
@@ -1037,7 +1038,9 @@ def card_view(db, live_id):
             # Melhores momentos (só o administrador vê, no card).
             "highlight": highlight_view(db, live_id),
             # Os posts dos melhores momentos nas redes (para todos, mesmo depois das 48 h do vídeo).
-            "posts": public_posts(db, live_id)}
+            "posts": public_posts(db, live_id),
+            # O jogador da partida com o TikTok vinculado: "Enviar ao meu TikTok" (como rascunho).
+            "my_tiktok": tiktok.draft_view(db, live_id)}
 
 
 def public_posts(db, live_id):

@@ -16,6 +16,14 @@ auditoria do TikTok, a única privacidade aceita é SELF_ONLY ("Somente eu").
 Quando o broadcaster envia um vídeo novo ao site (broadcaster.api_highlights), ele vai
 sozinho ao TikTok se a conta está conectada e o envio automático ligado - uma vez por
 partida. No card, o administrador vê como foi e pode enviar de novo.
+
+O TikTok de cada jogador (Minha conta > Vincular TikTok, /conta/tiktok/vincular -> TikTok ->
+/conta/tiktok/retorno, cadastrado também como Redirect URI): escopos user.info.basic e
+video.upload, tokens em player_tiktok. No card de uma partida dele com melhores momentos,
+"Enviar ao meu TikTok" manda o vídeo como rascunho (inbox/video/init, FILE_UPLOAD em
+pedaços, o status até SEND_TO_USER_INBOX): o TikTok avisa o jogador, que edita e publica
+pelo próprio perfil - público, sem depender da auditoria do Direct Post. Cada envio fica em
+tiktok_drafts. Enquanto o app está no Sandbox, só as contas "target users" do app autorizam.
 """
 import json
 import secrets
@@ -37,6 +45,7 @@ bp = Blueprint("tiktok", __name__)
 AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/"
 API = "https://open.tiktokapis.com"
 SCOPES = "user.info.basic,video.publish"
+PLAYER_SCOPES = "user.info.basic,video.upload"
 CHUNK = 10 * 1024 ** 2          # pedaços de 10 MB (o TikTok aceita de 5 a 64 MB)
 MIN_CHUNK = 5 * 1024 ** 2       # abaixo disso, um pedaço só
 STATUS_TRIES = 60               # a consulta do status: até 60 x 10 s
@@ -183,6 +192,19 @@ def _chunks(size):
     return CHUNK, count
 
 
+def _upload(path, size, chunk, count, upload_url):
+    """Os PUTs dos pedaços do vídeo (o último leva o resto)."""
+    with open(path, "rb") as video:
+        for index in range(count):
+            start = index * chunk
+            part = video.read(size - start if index == count - 1 else chunk)
+            status, text = _request("PUT", upload_url, {
+                "Content-Type": "video/mp4", "Content-Length": str(len(part)),
+                "Content-Range": "bytes %d-%d/%d" % (start, start + len(part) - 1, size)}, part, timeout=600)
+            if status not in (200, 201, 206):
+                raise TikTokError("o envio do pedaço %d de %d falhou (HTTP %d): %s" % (index + 1, count, status, text[:200]))
+
+
 def _set(app, highlight_id, **values):
     with app.app_context():
         db = get_db()
@@ -224,15 +246,7 @@ def send_highlight(app, highlight_id):
             if not publish_id or not upload_url:
                 raise TikTokError("o TikTok não devolveu o endereço de envio")
         _set(app, highlight_id, publish_id=publish_id)
-        with open(path, "rb") as video:
-            for index in range(count):
-                start = index * chunk
-                part = video.read(size - start if index == count - 1 else chunk)
-                status, text = _request("PUT", upload_url, {
-                    "Content-Type": "video/mp4", "Content-Length": str(len(part)),
-                    "Content-Range": "bytes %d-%d/%d" % (start, start + len(part) - 1, size)}, part, timeout=600)
-                if status not in (200, 201, 206):
-                    raise TikTokError("o envio do pedaço %d de %d falhou (HTTP %d): %s" % (index + 1, count, status, text[:200]))
+        _upload(path, size, chunk, count, upload_url)
         with app.app_context():
             for _ in range(STATUS_TRIES):
                 state = _api("/v2/post/publish/status/fetch/", access_token(), {"publish_id": publish_id})
@@ -369,4 +383,238 @@ def send_now(live_id):
     else:
         start_send(db, row["id"])
         flash("Enviando os melhores momentos ao TikTok: leva alguns minutos.", "success")
+    return _redirect_back()
+
+
+# --- o TikTok de cada jogador (Minha conta > Vincular TikTok) ----------------------------
+
+DRAFT_LABELS = {"sending": "enviando ao seu TikTok", "sent": "rascunho no seu TikTok", "failed": "falhou"}
+
+
+def player_link(db, player_id):
+    """A linha de player_tiktok do jogador (None = não vinculado)."""
+    return db.execute("SELECT * FROM player_tiktok WHERE player_id = ?", (player_id,)).fetchone()
+
+
+def player_token(db, player_id):
+    """O token de acesso do jogador, renovado quando falta menos de 5 min (grava; quem chama dá o commit)."""
+    row = player_link(db, player_id)
+    if row is None or not row["refresh_token"]:
+        raise TikTokError("o TikTok não está vinculado")
+    expires = row["expires_at"]
+    if row["access_token"] and expires and datetime.fromisoformat(expires) > datetime.now(timezone.utc) + timedelta(minutes=5):
+        return row["access_token"]
+    reply = _api("/v2/oauth/token/", None, form={
+        "client_key": current_app.config["TIKTOK_CLIENT_KEY"], "client_secret": current_app.config["TIKTOK_CLIENT_SECRET"],
+        "grant_type": "refresh_token", "refresh_token": row["refresh_token"]})
+    data = _store_tokens({"refresh_token": row["refresh_token"], "refresh_expires_at": row["refresh_expires_at"],
+                          "open_id": row["open_id"], "scope": row["scope"]}, reply)
+    db.execute("UPDATE player_tiktok SET access_token = ?, refresh_token = ?, expires_at = ?, refresh_expires_at = ?, "
+               "scope = ? WHERE player_id = ?", (data["access_token"], data["refresh_token"], data["expires_at"],
+                                                 data["refresh_expires_at"] or "", data["scope"] or "", player_id))
+    return data["access_token"]
+
+
+def _set_draft(app, highlight_id, player_id, **values):
+    with app.app_context():
+        db = get_db()
+        cols = ", ".join("%s = ?" % key for key in values)
+        db.execute("UPDATE tiktok_drafts SET %s WHERE highlight_id = ? AND player_id = ?" % cols,
+                   (*values.values(), highlight_id, player_id))
+        db.commit()
+
+
+def send_draft(app, highlight_id, player_id):
+    """Manda o vídeo da linha highlight_id ao TikTok do jogador, como rascunho (thread)."""
+    try:
+        with app.app_context():
+            db = get_db()
+            row = db.execute("SELECT * FROM broadcast_highlights WHERE id = ?", (highlight_id,)).fetchone()
+            if row is None or not row["stored_name"]:
+                raise TikTokError("o vídeo não está mais no site")
+            path = Path(app.config["HIGHLIGHTS_DIR"]) / row["stored_name"]
+            size = path.stat().st_size
+            token = player_token(db, player_id)
+            db.commit()
+            chunk, count = _chunks(size)
+            init = _api("/v2/post/publish/inbox/video/init/", token, {
+                "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk,
+                                "total_chunk_count": count}})
+            publish_id, upload_url = init.get("publish_id"), init.get("upload_url")
+            if not publish_id or not upload_url:
+                raise TikTokError("o TikTok não devolveu o endereço de envio")
+        _set_draft(app, highlight_id, player_id, publish_id=publish_id)
+        _upload(path, size, chunk, count, upload_url)
+        with app.app_context():
+            for _ in range(STATUS_TRIES):
+                db = get_db()
+                state = _api("/v2/post/publish/status/fetch/", player_token(db, player_id), {"publish_id": publish_id})
+                db.commit()
+                if state.get("status") in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                    _set_draft(app, highlight_id, player_id, status="sent", error="", at=now())
+                    return
+                if state.get("status") == "FAILED":
+                    raise TikTokError("o TikTok recusou o vídeo: %s" % (state.get("fail_reason") or "sem motivo"))
+                time.sleep(STATUS_WAIT)
+            raise TikTokError("o TikTok não terminou de receber o vídeo em %d min" % (STATUS_TRIES * STATUS_WAIT // 60))
+    except (TikTokError, OSError, ValueError) as error:
+        _set_draft(app, highlight_id, player_id, status="failed", error=str(error)[:500], at=now())
+
+
+def _my_highlight(db, live_id, player):
+    """(o vídeo da partida, o vínculo) quando o jogador jogou essa partida e tem o TikTok vinculado."""
+    match = db.execute("SELECT players_json FROM live_matches WHERE id = ?", (live_id,)).fetchone()
+    try:
+        nicks = {str(n or "").strip().lower() for n in json.loads(match["players_json"] or "[]")} if match else set()
+    except ValueError:
+        nicks = set()
+    if player is None or player["username"].lower() not in nicks:
+        return None, None
+    link = player_link(db, player["id"])
+    row = db.execute("SELECT * FROM broadcast_highlights WHERE live_match_id = ? AND stored_name != '' AND expires_at > ?",
+                     (live_id, now())).fetchone()
+    return row, link
+
+
+def draft_view(db, live_id):
+    """O "Enviar ao meu TikTok" no card, para o jogador da partida com o TikTok vinculado (ou None)."""
+    if "player_id" not in session or not configured():
+        return None
+    from .players import current_player
+    row, link = _my_highlight(db, live_id, current_player())
+    if row is None or link is None:
+        return None
+    draft = db.execute("SELECT * FROM tiktok_drafts WHERE highlight_id = ? AND player_id = ?",
+                       (row["id"], link["player_id"])).fetchone()
+    status = draft["status"] if draft else ""
+    if status == "sending" and draft["at"] and datetime.fromisoformat(draft["at"]) < datetime.now(timezone.utc) - STALE:
+        status = "failed"
+    return {"status": status, "label": DRAFT_LABELS.get(status, ""), "error": draft["error"] if status == "failed" else "",
+            "can_send": status in ("", "failed"), "send_url": url_for("tiktok.send_mine", live_id=live_id)}
+
+
+def account_view(db, player_id):
+    """A seção TikTok de Minha conta."""
+    link = player_link(db, player_id)
+    return {"configured": configured(), "linked": link is not None, "name": link["display_name"] if link else ""}
+
+
+def _player_required():
+    if "player_id" not in session:
+        return redirect(url_for("players.login", next="/conta/"))
+    return None
+
+
+def _player_redirect_uri():
+    from .accounts import external_url
+    return external_url("tiktok.player_callback")
+
+
+@bp.post("/conta/tiktok/vincular")
+def link_account():
+    if (response := _player_required()):
+        return response
+    validate_csrf()
+    if not configured():
+        flash("O TikTok ainda não está configurado no WE Camp.", "error")
+        return redirect(url_for("players.account") + "#tiktok")
+    state = secrets.token_urlsafe(24)
+    session["tiktok_player_state"] = state
+    return redirect(AUTHORIZE_URL + "?" + urllib.parse.urlencode({
+        "client_key": current_app.config["TIKTOK_CLIENT_KEY"], "scope": PLAYER_SCOPES, "response_type": "code",
+        "redirect_uri": _player_redirect_uri(), "state": state}))
+
+
+@bp.get("/conta/tiktok/retorno")
+def player_callback():
+    if (response := _player_required()):
+        return response
+    back = redirect(url_for("players.account") + "#tiktok")
+    expected = session.pop("tiktok_player_state", None)
+    if not expected or not secrets.compare_digest(expected, request.args.get("state", "")):
+        flash("A vinculação com o TikTok expirou. Tente de novo.", "error")
+        return back
+    if request.args.get("error") or not request.args.get("code"):
+        flash("Vinculação com o TikTok cancelada.", "error")
+        return back
+    db = get_db()
+    try:
+        reply = _api("/v2/oauth/token/", None, form={
+            "client_key": current_app.config["TIKTOK_CLIENT_KEY"], "client_secret": current_app.config["TIKTOK_CLIENT_SECRET"],
+            "code": request.args["code"], "grant_type": "authorization_code", "redirect_uri": _player_redirect_uri()})
+        data = _store_tokens({}, reply)
+        if "video.upload" not in (data.get("scope") or ""):
+            raise TikTokError("a conta não deu a permissão de enviar vídeos (video.upload)")
+        if not data.get("open_id"):
+            raise TikTokError("o TikTok não devolveu a conta")
+        try:
+            user = _api("/v2/user/info/?fields=open_id,display_name", data["access_token"], method="GET")
+            name = (user.get("user") or {}).get("display_name") or ""
+        except TikTokError:
+            name = ""
+    except TikTokError as error:
+        current_app.logger.warning("TikTok (jogador) falhou: %s", error)
+        flash("Não consegui vincular o TikTok: %s" % error, "error")
+        return back
+    other = db.execute("SELECT p.username FROM player_tiktok t JOIN players p ON p.id = t.player_id "
+                       "WHERE t.open_id = ? AND t.player_id != ?", (data["open_id"], session["player_id"])).fetchone()
+    if other:
+        flash("Este TikTok já está vinculado à conta %s. Desvincule-o nela primeiro." % other["username"], "error")
+        return back
+    db.execute("DELETE FROM player_tiktok WHERE player_id = ?", (session["player_id"],))
+    db.execute("INSERT INTO player_tiktok (player_id, open_id, display_name, access_token, refresh_token, expires_at, "
+               "refresh_expires_at, scope, linked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               (session["player_id"], data["open_id"], name[:64], data["access_token"], data["refresh_token"] or "",
+                data["expires_at"], data.get("refresh_expires_at") or "", data["scope"] or "", now()))
+    db.commit()
+    flash("TikTok vinculado%s." % (": " + name if name else ""), "success")
+    return back
+
+
+@bp.post("/conta/tiktok/desvincular")
+def unlink_account():
+    if (response := _player_required()):
+        return response
+    validate_csrf()
+    db = get_db()
+    link = player_link(db, session["player_id"])
+    if link is not None and link["access_token"] and configured():
+        try:
+            _api("/v2/oauth/revoke/", None, form={"client_key": current_app.config["TIKTOK_CLIENT_KEY"],
+                                                   "client_secret": current_app.config["TIKTOK_CLIENT_SECRET"],
+                                                   "token": link["access_token"]})
+        except TikTokError:
+            pass  # desvincula aqui mesmo assim
+    db.execute("DELETE FROM player_tiktok WHERE player_id = ?", (session["player_id"],))
+    db.commit()
+    flash("TikTok desvinculado.", "success")
+    return redirect(url_for("players.account") + "#tiktok")
+
+
+@bp.post("/ao-vivo/<int:live_id>/meu-tiktok")
+def send_mine(live_id):
+    """O jogador da partida, no card: manda os melhores momentos ao TikTok dele, como rascunho."""
+    from .live import _redirect_back
+    from .players import current_player
+    if (response := _player_required()):
+        return response
+    validate_csrf()
+    db = get_db()
+    row, link = _my_highlight(db, live_id, current_player())
+    view = draft_view(db, live_id)
+    if row is None:
+        flash("Esta partida não tem melhores momentos seus para enviar.", "error")
+    elif link is None:
+        flash("Vincule o seu TikTok em Minha conta.", "error")
+    elif view and not view["can_send"]:
+        flash("Os melhores momentos já foram (ou estão sendo) enviados ao seu TikTok.", "error")
+    else:
+        db.execute("INSERT INTO tiktok_drafts (highlight_id, player_id, status, error, publish_id, at) "
+                   "VALUES (?, ?, 'sending', '', '', ?) ON CONFLICT (highlight_id, player_id) DO UPDATE SET "
+                   "status = 'sending', error = '', publish_id = '', at = excluded.at", (row["id"], link["player_id"], now()))
+        db.commit()
+        app = current_app._get_current_object()
+        threading.Thread(target=send_draft, args=(app, row["id"], link["player_id"]), daemon=True).start()
+        flash("Enviando os melhores momentos ao seu TikTok: em alguns minutos chega uma notificação no app para "
+              "você editar e publicar.", "success")
     return _redirect_back()
