@@ -788,6 +788,53 @@ def withdrawal(db, tournament, entry, result):
     _deliver(messages)
 
 
+def returned(db, tournament, result):
+    """Quem desistiu voltou ao campeonato (result: o que store.return_to_running
+    devolveu). Recebem e-mail todos os outros inscritos que continuam no
+    campeonato - com os jogos deles contra quem voltou, que valem de novo -, o
+    suplente que devolveu a vaga, quem organiza (se não joga) e quem voltou."""
+    who = _entry(db, result["entry"])
+    name = tournament["name"]
+    page = external_url("tournaments.show", slug=tournament["slug"])
+    back = {person["player_id"]: person for person in _people(who)}
+    games, all_games = {}, []
+    for match_id in result["matches"]:
+        match, home, away, label, link = _match_context(db, tournament, match_id)
+        line = f"  {label}\n  {link}"
+        all_games.append(line)
+        for person in _people(away if home["id"] == who["id"] else home):
+            games.setdefault(person["player_id"], []).append(line)
+    substitute = _entry(db, result["substitute"]) if result["substitute"] else None
+    lost_spot = {person["player_id"] for person in _people(substitute)} if substitute else set()
+    people = {}
+    for entry in store.entries_of(db, tournament["id"]):
+        if not entry["withdrawn_at"]:
+            people.update((p["player_id"], p) for p in _people(_entry(db, entry["id"])))
+    for p in _tournament_people(db, tournament):
+        people.setdefault(p["id"], {"player_id": p["id"], "username": p["username"], "email": p["email"]})
+    subject = f"{_who(who)} voltou ao campeonato {name}"
+    messages = []
+    for player_id, person in people.items():
+        if player_id in back:
+            continue
+        text = f"{_label(who)}, que tinha desistido, voltou a participar do campeonato \"{name}\"."
+        if player_id in lost_spot:
+            text += ("\n\nVocê tinha entrado no mata-mata como suplente, na vaga dele: com a volta, a vaga é dele de "
+                     "novo, e você volta a ser suplente.")
+        if player_id in games:
+            text += ("\n\nO resultado por WO não vale mais. Estes jogos de vocês precisam ser disputados:\n\n"
+                     if not substitute else "\n\nEle é de novo o seu adversário no mata-mata:\n\n")
+            text += "\n\n".join(games[player_id])
+        messages.append((person["email"], subject, f"Olá, {person['username']}!\n\n{text}\n\n"
+                                                   f"Veja o campeonato:\n{page}\n"))
+    pending = "\n\nSeus jogos por disputar:\n\n" + "\n\n".join(all_games) if all_games else ""
+    messages += [(person["email"], f"Você voltou ao campeonato {name}", (
+        f"Olá, {person['username']}!\n\nA organização confirmou a sua volta ao campeonato \"{name}\". A desistência "
+        f"foi desfeita e as derrotas por WO saíram do seu histórico.{pending}\n\nVeja o campeonato:\n{page}\n"))
+        for person in back.values()]
+    _deliver(messages)
+
+
 # --- Central de mensagens (tournament/messages.py) ------------------------------
 
 def match_message(db, tournament, message_id):

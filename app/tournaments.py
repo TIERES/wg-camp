@@ -1736,7 +1736,7 @@ def show(slug):
 
 
 def _withdraw_view(db, tournament, entry):
-    """A janela "Desistir": quantos jogos viram WO e a estimativa do que ele
+    """A janela "Desistir": os jogos que ele perde (com o placar que fica) e a estimativa do que ele
     perde - cada jogo que falta é uma derrota (xp.loss, uma atrás da outra, e o
     débito por derrota, se a administração o configurou, até zerar o saldo)."""
     preview = store.withdraw_preview(db, tournament, entry)
@@ -1753,7 +1753,11 @@ def _withdraw_view(db, tournament, entry):
         partner = store.entry_usernames(db, entry["id"])[1 if me == entry["player_id"] else 0]
     else:
         partner = store.pair_partner(db, entry)  # dupla do grupo, no mata-mata: a dupla toda desiste
-    return dict(preview, losses=losses, xp_loss=player_xp - points, partner=partner,
+    mine, games = store.play_entry(db, entry)["id"], []
+    for match, score in store.withdraw_matches(db, tournament, entry):
+        wo = (0, store.WALKOVER_GOALS) if match["home_entry_id"] == mine else (store.WALKOVER_GOALS, 0)
+        games.append({"match": match, "score": score or wo, "wo": not score})
+    return dict(preview, losses=losses, games=games, xp_loss=player_xp - points, partner=partner,
                 wcash_loss=min(-debit * losses, balance) if debit < 0 else 0,
                 pays=setting(db, "torneios_vitoria") > 0 and not tournament["scorer_prize"],
                 reason_min=store.WITHDRAW_REASON_MIN, reason_max=store.WITHDRAW_REASON_MAX)
@@ -2458,7 +2462,11 @@ def manage(slug):
         live_cards = live.linked_cards(db, [row[0] for row in db.execute(
             "SELECT m.id FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
             "WHERE s.tournament_id = ?", (tournament["id"],))])
+    # Quem desistiu: por que não pode voltar agora (store.return_error), ou None = o botão "Voltar ao campeonato".
+    return_blocks = {e["id"]: store.return_error(db, tournament, e) for e in entries if e["withdrawn_at"]} \
+        if full and tournament["status"] == "running" else {}
     return render_template("tournaments/manage.html", t=tournament, entries=entries, shown_entries=shown_entries,
+                           return_blocks=return_blocks,
                            live_cards=live_cards,
                            entry_nicks={e["id"]: store.players_label(e["username"], e["partner_username"])
                                         for e in entries},
@@ -3023,6 +3031,25 @@ def remove_entry(tournament, entry_id):
              "Inscrição removida e devolvida ao jogador." if len(gone) == 1 else
              "Equipe removida; a inscrição foi devolvida aos dois jogadores.")
     return redirect(url_for("tournaments.manage", slug=tournament["slug"]))
+
+
+@bp.post("/<slug>/inscritos/<int:entry_id>/voltar")
+@manager_required
+def return_entry(tournament, entry_id):
+    """Quem desistiu volta ao campeonato, na mesma fase da desistência
+    (store.return_to_running); todos os inscritos são avisados por e-mail."""
+    db = get_db()
+    entry = db.execute("SELECT * FROM tournament_entries WHERE id = ? AND tournament_id = ?",
+                       (entry_id, tournament["id"])).fetchone()
+    if entry is None:
+        abort(404)
+    result = {}
+    if _run(lambda db, t: result.update(store.return_to_running(db, t, entry)), tournament,
+            "O jogador voltou ao campeonato. Os participantes foram avisados por e-mail."):
+        current = store.get_tournament(db, tournament["id"])
+        notify.returned(db, current, result)
+        notify.check_completion(db, current)
+    return redirect(url_for("tournaments.manage", slug=tournament["slug"], _anchor="inscritos"))
 
 
 def _score_form():

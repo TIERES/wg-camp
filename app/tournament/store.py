@@ -533,12 +533,24 @@ def late_join(db, tournament, player_id, team_name="", team_id=None):
     return entry_id
 
 
+def _missing_matches(db, stage, entry_id):
+    """Quem volta da desistência (return_to_running) ganha os jogos contra quem
+    entrou no campeonato enquanto ele estava fora. Devolve os ids dos jogos novos."""
+    group = db.execute("SELECT g.* FROM tournament_groups g JOIN tournament_group_members gm ON gm.group_id = g.id "
+                       "WHERE g.stage_id = ? AND gm.entry_id = ?", (stage["id"], entry_id)).fetchone()
+    last = db.execute("SELECT COALESCE(MAX(id), 0) FROM tournament_matches").fetchone()[0]
+    _late_join_matches(db, stage, group, entry_id)
+    return [row[0] for row in db.execute("SELECT id FROM tournament_matches WHERE stage_id = ? AND id > ? ORDER BY id",
+                                         (stage["id"], last))]
+
+
 def _late_join_matches(db, stage, group, entry_id):
     """Os jogos do jogador novo contra os adversários da fase, conforme os
     confrontos dela (formats.MATCHUPS: o próprio grupo, os outros grupos ou
     todos), encaixados nas rodadas que já existem (_late_join_rounds); com ida
     e volta, a volta vai na rodada do returno que espelha a da ida, com o mando
-    invertido. Sem rodada nenhuma ainda, rodadas novas, uma por jogo."""
+    invertido. Sem rodada nenhuma ainda, rodadas novas, uma por jogo. Adversário
+    com quem ele já tem jogo na fase fica de fora (_missing_matches)."""
     config = settings_of(stage)
     legs, mode = config.get("legs", 1), config.get("matchups", "within")
     if stage["kind"] == "league":
@@ -547,7 +559,11 @@ def _late_join_matches(db, stage, group, entry_id):
     opponents = [row[0] for row in db.execute(
         "SELECT gm.entry_id FROM tournament_group_members gm JOIN tournament_groups g ON g.id = gm.group_id "
         f"JOIN tournament_entries e ON e.id = gm.entry_id WHERE g.stage_id = ? AND {where} AND gm.entry_id != ? "
-        "AND e.withdrawn_at IS NULL ORDER BY g.seq, gm.draw_order", (stage["id"], group["id"], entry_id))]
+        "AND e.withdrawn_at IS NULL AND NOT EXISTS (SELECT 1 FROM tournament_matches m WHERE m.stage_id = g.stage_id "
+        "AND gm.entry_id IN (m.home_entry_id, m.away_entry_id) AND ? IN (m.home_entry_id, m.away_entry_id)) "
+        "ORDER BY g.seq, gm.draw_order", (stage["id"], group["id"], entry_id, entry_id))]
+    if not opponents:
+        return 0
     group_id = group["id"] if mode == "within" else None
     fixtures = []
     for i, (opp, ida, volta) in enumerate(_late_join_rounds(db, stage["id"], group_id, entry_id, opponents, legs)):
@@ -912,6 +928,8 @@ def update_before_start(db, tournament, values, editor_id=None):
 #   - já classificado para o mata-mata e sem ter jogado nele: a vaga dele vai
 #     para o suplente (o próximo da tabela da fase anterior - _find_substitute),
 #     sem WO.
+# Enquanto o campeonato está na mesma fase, o organizador pode trazê-lo de volta
+# (return_to_running).
 
 WITHDRAW_REASON_MIN, WITHDRAW_REASON_MAX = 10, 500
 WALKOVER_GOALS = 3
@@ -1063,6 +1081,20 @@ def _pending_matches(db, tournament, entry_id):
         (tournament["id"], entry_id)).fetchall()
 
 
+def withdraw_matches(db, tournament, entry):
+    """Os jogos que a desistência decidiria agora: [(jogo, placar reportado que
+    fica valendo ou None = WO)]. Vazio com suplente (os jogos passam para ele).
+    O desempate não conta se ainda falta jogo do confronto: o WO nesse jogo já o
+    decide e apaga o desempate (_sync_deciders)."""
+    entry = play_entry(db, entry)
+    if _find_substitute(db, tournament, entry):
+        return []
+    pending = _pending_matches(db, tournament, entry["id"])
+    open_ties = {match["tie_id"] for match in pending if match["tie_id"] and not match["decider"]}
+    return [(match, _kept_score(db, match, entry["id"])) for match in pending
+            if not (match["decider"] and match["tie_id"] in open_ties)]
+
+
 def withdraw_preview(db, tournament, entry):
     """O que a desistência faria agora (a janela de confirmação): o suplente
     que fica com a vaga (sem WO) ou quantos jogos viram WO e quantos ficam com
@@ -1074,8 +1106,8 @@ def withdraw_preview(db, tournament, entry):
     table = stages_of(db, tournament["id"])[-1]["kind"] != "knockout"
     if substitute:
         return {"substitute": True, "walkovers": 0, "kept": 0, "table": table}
-    pending = _pending_matches(db, tournament, entry["id"])
-    kept = sum(1 for match in pending if _kept_score(db, match, entry["id"]))
+    pending = withdraw_matches(db, tournament, entry)
+    kept = sum(1 for _, score in pending if score)
     return {"substitute": False, "walkovers": len(pending) - kept, "kept": kept, "table": table}
 
 
@@ -1124,6 +1156,127 @@ def withdraw_running(db, tournament, entry, reason):
             else:
                 _record_walkover(db, tournament, match, entry["id"])
                 result["walkovers"].append(match["id"])
+    db.execute("UPDATE tournaments SET updated_at = ? WHERE id = ?", (now(), tournament["id"]))
+    return result
+
+
+# --- Volta de quem desistiu ---------------------------------------------------
+#
+# O organizador traz de volta (Gerenciar > Participantes) quem desistiu, enquanto
+# o campeonato está na mesma fase da desistência:
+#   - os jogos que viraram WO por ele voltam a ficar por jogar, com o W$ e o XP
+#     estornados; contra um adversário que também desistiu, o WO passa a ser dele;
+#   - o placar já reportado que a desistência confirmou (_kept_score) continua valendo;
+#   - se a vaga dele no mata-mata foi para o suplente, ela volta para ele;
+#   - ganha os jogos contra quem entrou enquanto ele estava fora (late_join).
+# No mata-mata, só até o jogo seguinte ser disputado: o adversário que passou pelo
+# WO (ou o suplente) ainda não jogou.
+
+def _spot_holder(db, entry):
+    """Quem está com a vaga que era dele no mata-mata: o suplente (ou o suplente
+    do suplente, se aquele também desistiu)."""
+    holder, seen = entry["replaced_by_entry_id"], {entry["id"]}
+    while holder and holder not in seen:
+        seen.add(holder)
+        after = db.execute("SELECT replaced_by_entry_id FROM tournament_entries WHERE id = ?", (holder,)).fetchone()
+        if after is None or not after[0]:
+            break
+        holder = after[0]
+    return holder
+
+
+def _next_ties(db, tie):
+    """Os confrontos que receberam o vencedor e o perdedor deste (o que passa
+    direto - is_bye - leva também ao seguinte)."""
+    found, queue = [], [tie["next_tie_id"], tie["loser_next_tie_id"]]
+    while queue:
+        target = queue.pop()
+        if target:
+            found.append(_tie(db, target))
+            if found[-1]["is_bye"]:
+                queue.append(found[-1]["next_tie_id"])
+    return found
+
+
+def return_error(db, tournament, entry):
+    """Por que quem desistiu não pode voltar agora (texto), ou None se pode."""
+    if entry is None or not entry["withdrawn_at"]:
+        return "Este jogador não desistiu do campeonato."
+    if tournament["status"] != "running":
+        return "O campeonato não está mais em andamento."
+    lead = play_entry(db, entry)
+    stages = stages_of(db, tournament["id"])
+    stage = stages[-1] if stages else None
+    changed = "O campeonato já mudou de fase depois da desistência."
+    if stage is None or stage["status"] != "running" or entry["withdrawn_at"] < stage["created_at"]:
+        return changed
+    if stage["kind"] != "knockout":
+        member = db.execute("SELECT 1 FROM tournament_group_members gm JOIN tournament_groups g ON g.id = gm.group_id "
+                            "WHERE g.stage_id = ? AND gm.entry_id = ?", (stage["id"], lead["id"])).fetchone()
+        return None if member else changed
+    holder = _spot_holder(db, lead) or lead["id"]
+    if not db.execute("SELECT 1 FROM tournament_ties WHERE stage_id = ? AND ? IN (entry_a, entry_b)",
+                      (stage["id"], holder)).fetchone():
+        return changed
+    if holder != lead["id"]:
+        if db.execute(f"SELECT 1 FROM tournament_matches m WHERE m.stage_id = ? AND {_PLAYED} "
+                      "AND ? IN (m.home_entry_id, m.away_entry_id)", (stage["id"], holder)).fetchone():
+            return f"O suplente {_username(db, holder)} já jogou no mata-mata com a vaga dele."
+        return None
+    for tie in db.execute("SELECT DISTINCT t.* FROM tournament_ties t JOIN tournament_matches m ON m.tie_id = t.id "
+                          "WHERE t.stage_id = ? AND m.walkover_entry_id = ?", (stage["id"], lead["id"])).fetchall():
+        for target in _next_ties(db, tie):
+            # (O WO dele mesmo no confronto seguinte - a disputa de 3º - sai junto.)
+            if db.execute(f"SELECT 1 FROM tournament_matches m WHERE m.tie_id = ? AND {_PLAYED} "
+                          "AND m.walkover_entry_id IS NOT ?", (target["id"], lead["id"])).fetchone():
+                return "O confronto seguinte ao do WO dele já tem jogo disputado."
+    return None
+
+
+def return_to_running(db, tournament, entry):
+    """Quem desistiu volta ao campeonato (as regras acima). Devolve {"entry": a
+    inscrição que joga, "matches": [jogos que voltaram a ficar por jogar, e os
+    novos], "substitute": inscrição do suplente que devolveu a vaga, ou None}."""
+    error = return_error(db, tournament, entry)
+    if error:
+        raise TournamentError("Não dá para o jogador voltar: " + error)
+    lead, ids = _withdraw_unit(db, entry)
+    stage = stages_of(db, tournament["id"])[-1]
+    holder = _spot_holder(db, lead)
+    for entry_id in ids:
+        db.execute("UPDATE tournament_entries SET withdrawn_at = NULL, withdraw_reason = '', "
+                   "replaced_by_entry_id = NULL WHERE id = ?", (entry_id,))
+    result = {"entry": lead["id"], "matches": [], "substitute": holder}
+    if holder:
+        for table, columns in (("tournament_ties", ("entry_a", "entry_b", "winner_entry_id")),
+                               ("tournament_matches", ("home_entry_id", "away_entry_id"))):
+            for column in columns:
+                db.execute(f"UPDATE {table} SET {column} = ? WHERE stage_id = ? AND {column} = ?",
+                           (lead["id"], stage["id"], holder))
+        result["matches"] = [row["id"] for row in _pending_matches(db, tournament, lead["id"])]
+    else:
+        # Da última rodada para a primeira: o WO na disputa de 3º sai antes do da semifinal que levou a ela.
+        reopened = [row[0] for row in db.execute(
+            "SELECT id FROM tournament_matches WHERE stage_id = ? AND walkover_entry_id = ? "
+            "ORDER BY round DESC, leg DESC, id DESC", (stage["id"], lead["id"]))]
+        for match_id in reopened:
+            clear_result(db, tournament, match_id)
+            db.execute("UPDATE tournament_matches SET interrupted = 0, home_team_name = '', home_team_id = NULL, "
+                       "away_team_name = '', away_team_id = NULL WHERE id = ?", (match_id,))
+            db.execute("INSERT INTO match_reports (match_id, action, comment, created_at) VALUES (?, 'clear', ?, ?)",
+                       (match_id, f"{_username(db, lead['id'])} voltou ao campeonato: o WO não vale mais."[:500], now()))
+        if stage["kind"] in ("league", "groups"):
+            reopened += _missing_matches(db, stage, lead["id"])
+        for match_id in sorted(reopened):
+            # (O jogo pode ter saído com o confronto seguinte, desfeito.)
+            match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
+            if match is None or match["status"] == "confirmed":
+                continue
+            other = match["away_entry_id"] if match["home_entry_id"] == lead["id"] else match["home_entry_id"]
+            if _withdrawn(db, other):
+                _record_walkover(db, tournament, match, other)
+            else:
+                result["matches"].append(match_id)
     db.execute("UPDATE tournaments SET updated_at = ? WHERE id = ?", (now(), tournament["id"]))
     return result
 

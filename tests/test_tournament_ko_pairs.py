@@ -229,6 +229,19 @@ class KoPairsStoreTest(unittest.TestCase):
         row = self.db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match["id"],)).fetchone()
         self.assertEqual((row["status"], row["walkover_entry_id"]), ("confirmed", match["home_entry_id"]))
 
+    def test_return_in_the_knockout_brings_the_pair_back(self):
+        tid = self.start()
+        self.play(tid)
+        store.advance(self.db, self.t(tid))
+        self.db.commit()
+        mate = self.db.execute("SELECT * FROM tournament_entries WHERE pair_entry_id IS NOT NULL").fetchone()
+        result = store.withdraw_running(self.db, self.t(tid), mate, "Mudei de horário no trabalho.")
+        again = self.db.execute("SELECT * FROM tournament_entries WHERE id = ?", (mate["id"],)).fetchone()
+        self.assertIsNone(store.return_error(self.db, self.t(tid), again))
+        back = store.return_to_running(self.db, self.t(tid), again)
+        self.assertEqual((back["entry"], back["matches"]), (mate["pair_entry_id"], sorted(result["walkovers"])))
+        self.assertEqual(store.withdrawn_ids(self.db, tid), set())
+
     def test_undo_advance_unpairs(self):
         tid = self.start()
         self.play(tid)

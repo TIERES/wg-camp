@@ -189,6 +189,18 @@
       {% elif withdraw.table %}<strong>No seu caso:</strong> todos os seus jogos desta fase já têm resultado. Você sai da classificação para a próxima fase e do pódio: a vaga fica com o próximo da tabela.
       {% else %}<strong>No seu caso:</strong> você está esperando o adversário do próximo confronto do mata-mata. Quando ele for definido, o jogo vira WO.{% endif %}
     </p>
+    {% if withdraw.games %}
+    <h3>Jogos que você vai perder ({{ withdraw.games|length }})</h3>
+    <ul class="withdraw-games" tabindex="0" aria-label="Jogos que você vai perder">
+      {% for g in withdraw.games %}
+      <li><small class="muted">Rodada {{ g.match.round }}{% if g.match.decider %} · Desempate{% endif %}</small>
+        <span class="match-line"><span class="home">{{ side_name(names, g.match, 'home') }}</span><span class="score"><strong>{{ g.score[0] }} x {{ g.score[1] }}</strong> {% if g.wo %}<small class="wo-mark">WO</small>{% else %}<small class="muted">reportado</small>{% endif %}</span><span class="away">{{ side_name(names, g.match, 'away') }}</span></span></li>
+      {% endfor %}
+    </ul>
+    <p class="withdraw-mine"><strong>Atenção:</strong> {{ 'esse resultado será considerado' if withdraw.games|length == 1 else 'cada um desses resultados será considerado' }} como <strong>derrota</strong> no seu status (V/E/D, histórico e ranking).</p>
+    {% elif not withdraw.substitute and not withdraw.table %}
+    <p class="withdraw-mine"><strong>Atenção:</strong> o WO do próximo confronto será considerado como <strong>derrota</strong> no seu status (V/E/D, histórico e ranking).</p>
+    {% endif %}
     <label>Motivo da desistência
       <textarea name="motivo" rows="4" minlength="{{ withdraw.reason_min }}" maxlength="{{ withdraw.reason_max }}" required placeholder="Conte o que aconteceu (horário, conexão, adversários, regras...)." aria-describedby="desistir-motivo-ajuda"></textarea>
     </label>

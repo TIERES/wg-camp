@@ -1264,6 +1264,7 @@ a.record-card:focus-visible { outline:none }
 .withdraw-cheer { display:grid; gap:.3rem; padding:.75rem .85rem; border-radius:8px; background:#064e3b; color:#d1fae5 } .withdraw-cheer strong { color:#6ee7b7; font-size:1.05rem }
 .withdraw-rules { margin:0; padding-left:1.2rem; display:grid; gap:.35rem; font-size:.92rem }
 .withdraw-mine { padding:.6rem .75rem; border-radius:6px; background:#1f2937; border-left:3px solid #f87171; font-size:.92rem }
+.withdraw-games { list-style:none; margin:0; padding:0; display:grid; gap:.4rem; max-height:16rem; overflow-y:auto } .withdraw-games li { padding:.4rem .6rem; border-radius:6px; background:#1f2937 } .withdraw-games .match-line { border-top:0; padding:.15rem 0 }
 .withdraw-help { display:flex; justify-content:space-between; gap:.75rem; font-size:.82rem } .withdraw-count { flex-shrink:0; font-variant-numeric:tabular-nums } .withdraw-count.short { color:#fca5a5 }
 .withdraw-word { text-transform:uppercase; letter-spacing:.08em; font-weight:700 } .withdraw-word::placeholder { letter-spacing:.08em; font-weight:400 }
 .withdraw-dialog button.danger:disabled { opacity:.45; cursor:not-allowed }
