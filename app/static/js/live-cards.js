@@ -148,15 +148,42 @@
       if (empty) empty.hidden = any;
       else if (section) section.hidden = !any;
     }
+    var asked = 0;
     function load() {
       // Janela aberta num card (o "Excluir" - live/_delete.html): recarregar a apagaria.
       if (box.querySelector('dialog[open]')) return;
+      var turn = ++asked;  // só vale a resposta do último pedido
       fetch(box.dataset.liveSrc, { credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.text() : null; })
-        .then(function (html) { if (html !== null) show(html.trim()); })
+        .then(function (html) { if (html !== null && turn === asked) show(html.trim()); })
         .catch(function () {});
     }
     if (!empty) load();  // na inicial/campeonato os cards vêm só pelo fetch
     setInterval(load, EVERY);
+    // Enviar às redes sociais (form[data-live-send] do card): sem sair da página - a
+    // resposta vira toast e os cards recarregam onde estavam (live._redirect_back).
+    box.addEventListener('submit', function (e) {
+      var form = e.target.closest('form[data-live-send]');
+      if (!form || !window.toast) return;
+      e.preventDefault();
+      var button = form.querySelector('button');
+      if (button.disabled) return;
+      var body = new FormData(form);
+      button.disabled = true;
+      fetch(form.action, { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+        .then(function (r) {
+          if (!r.ok || r.redirected) throw new Error('resposta');
+          return r.json();
+        })
+        .then(function (data) {
+          data.messages.forEach(function (m) { window.toast(m[1], m[0]); });
+          button.disabled = false;
+          load();
+        })
+        .catch(function () {
+          button.disabled = false;
+          window.toast('Não deu para enviar agora: confira a conexão e se você ainda está conectado na sua conta.', 'error');
+        });
+    });
   });
 })();

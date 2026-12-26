@@ -3,13 +3,13 @@
   <h1>Ao vivo</h1>
   {% if is_admin %}
   <span class="live-admin">
-    <a href="{{ url_for('live.admin_slots') }}">Times e jogo de cada ISO</a>
+    <a class="button secondary" href="{{ url_for('live.admin_slots') }}">Times e jogo de cada ISO</a>
     <form method="post" action="{{ url_for('live.clear_tests') }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Apagar partidas de teste</button></form>
   </span>
   {% endif %}
 </div>
 <p class="muted">As partidas jogadas no RetroArch TIERES, com o placar extraído direto do jogo, ficam armazenadas aqui. As partidas com status "Ao vivo" estão sendo transmitidas em tempo real e exibem as informações de Tempo de jogo, Gols, Assistências e Cartões. Ao final, é exibido todo o histórico de Chutes ao gol, Faltas, Cartões, Impedimentos e Escanteios. Caso esteja procurando uma partida, pode utilizar o filtro abaixo.</p>
-{% set filtered = filters.player or filters.player2 or filters.tournament_id or filters.kind or filters.tournament_query or filters.date_from or filters.date_to or filters.match_id or filters.iso_query or filters.interrupted %}
+{% set filtered = filters.player or filters.player2 or filters.tournament_id or filters.kind or filters.tournament_query or filters.date_from or filters.date_to or filters.match_id or filters.iso_query or filters.interrupted or filters.unsent %}
 {% if filters.match_id %}<p class="muted">Mostrando só a partida escolhida na tabela do campeonato.</p>
 <div class="card-actions section-actions"><a class="button" href="{{ url_for('live.index') }}">Ver todas</a></div>{% endif %}
 <section data-live-section>
@@ -17,7 +17,7 @@
   <p class="muted" data-live-empty {% if cards %}hidden{% endif %}>Nenhuma partida{% if filtered %} com esses filtros{% else %} ainda{% endif %}.</p>
 </section>
 {# No máximo 3 filtros por linha (.live-page-filters): Jogador 1, Jogador 2 e Campeonato; ISO, De e Até; e
-   "Partidas interrompidas". Com os dois jogadores, as partidas entre eles, em qualquer lado (live.list_cards). #}
+   "Partidas interrompidas" (e, para o administrador, as com erro no envio às redes). Com os dois jogadores, as partidas entre eles, em qualquer lado (live.list_cards). #}
 <form method="get" class="live-filters live-page-filters">
   {{ user_picker('jogador', 'Jogador 1', players, filters.player, field_id='live-jogador') }}
   {{ user_picker('jogador2', 'Jogador 2', players, filters.player2, field_id='live-jogador2') }}
@@ -39,8 +39,9 @@
   <label>De<input type="date" name="de" value="{{ filters.date_from }}"></label>
   <label>Até<input type="date" name="ate" value="{{ filters.date_to }}"></label>
   <label class="check live-filter-check"><input type="checkbox" name="interrompidas" value="1"{% if filters.interrupted %} checked{% endif %}> Partidas interrompidas</label>
+  {% if is_admin %}<label class="check live-filter-check" title="Partidas com erro no envio dos melhores momentos a alguma rede social, enquanto o vídeo está no site (48 h)"><input type="checkbox" name="nao_enviados" value="1"{% if filters.unsent %} checked{% endif %}> Somente não enviados para redes sociais</label>{% endif %}
   <div class="live-filter-actions"><a class="button secondary" href="{{ url_for('live.index') }}">Limpar filtro</a><button>Filtrar</button></div>
 </form>
-<script src="{{ url_for('static', filename='js/live-cards.js', v='20261211b') }}"></script>
+<script src="{{ url_for('static', filename='js/live-cards.js', v='20261226a') }}"></script>
 <script src="{{ url_for('static', filename='js/ac.js', v='20261113a') }}"></script>
 {% endblock %}

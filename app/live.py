@@ -36,7 +36,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, flash, get_flashed_messages, jsonify, redirect, render_template, request, session, url_for
 from markupsafe import Markup
 
 from .db import get_db, now
@@ -1734,7 +1734,7 @@ def iso_filter(db, text):
 
 def list_cards(db, tournament_id=None, kind=None, tournament_query="", only_live=False, recent_only=False, player="",
                date_from="", date_to="", match_id=None, iso_query="", interrupted=False, limit=CARDS_LIMIT,
-               count=False, player2="", pickable=False, iso_sql=None):
+               count=False, player2="", pickable=False, iso_sql=None, unsent=False):
     """As últimas partidas (ao vivo primeiro), com os filtros da página:
     tournament_id = os jogos daquele campeonato (o link "Ao vivo" da tabela);
     kind = Rankeado, Amistoso ou Partida livre (_KIND_WHERE); tournament_query =
@@ -1745,7 +1745,8 @@ def list_cards(db, tournament_id=None, kind=None, tournament_query="", only_live
     jogou a partida (o "Jogador 2": as partidas entre os dois, em qualquer
     lado); pickable = só as que o organizador pode escolher para um jogo de
     campeonato (_PICKABLE - o "Selecionar placar"); iso_sql = o SQL de uma ISO
-    (_iso_where - a do campeonato, tournament_iso_where)."""
+    (_iso_where - a do campeonato, tournament_iso_where); unsent = só as que
+    deram erro no envio a alguma rede social (social.unsent_where)."""
     reap(db)
     where, params = ["m.verified = 1"], []  # só com os dois jogadores logados (refresh)
     if only_live:
@@ -1773,6 +1774,11 @@ def list_cards(db, tournament_id=None, kind=None, tournament_query="", only_live
         params.extend(values)
     if interrupted:
         where.append("m.status = 'abandoned'")
+    if unsent:
+        from .social import unsent_where
+        sql, values = unsent_where()
+        where.append(sql)
+        params.extend(values)
     if pickable:
         where.append(_PICKABLE)
     if iso_sql:
@@ -3086,7 +3092,8 @@ def _filters():
     partidas de um, ou entre os dois, em qualquer lado. Campeonato
     (autocompletar): Rankeado, Amistoso ou Partida livre (stats.kind_filter),
     o nome de um campeonato ou o id dele (o link "Ao vivo" da tabela do
-    campeonato); interrompidas=1 = só as partidas interrompidas."""
+    campeonato); interrompidas=1 = só as partidas interrompidas; nao_enviados=1
+    (só o administrador) = só as com erro no envio a alguma rede social."""
     from .tournament.stats import kind_filter
     args = request.args
     championship = args.get("campeonato", "").strip()[:120]
@@ -3097,6 +3104,7 @@ def _filters():
             "tournament_query": championship if championship and not kind and not championship.isdigit() else "",
             "match_id": int(args["partida"]) if args.get("partida", "").isdigit() else None,
             "interrupted": args.get("interrompidas") == "1",
+            "unsent": args.get("nao_enviados") == "1" and _is_admin(),
             "date_from": args.get("de", ""), "date_to": args.get("ate", ""),
             "iso_query": args.get("iso", "").strip()[:120]}
 
@@ -3161,7 +3169,11 @@ def hide(live_id):
 def _redirect_back():
     """De volta à página do card: "voltar" do formulário (meus-jogos = Meus
     jogos) ou, sem ele (o card recarregado sozinho pela página não traz), a de
-    onde veio - só deste site; senão, o Ao vivo."""
+    onde veio - só deste site; senão, o Ao vivo. Pedido pelo JavaScript da
+    página (live-cards.js, os envios às redes), as mensagens vão em JSON e a
+    página fica onde está."""
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(messages=get_flashed_messages(with_categories=True))
     target = request.form.get("voltar") or ""
     if target == "meus-jogos":
         return redirect(url_for("tournaments.my_matches"))

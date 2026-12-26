@@ -311,9 +311,39 @@ class SocialTest(unittest.TestCase):
         row = self.highlights()[0]
         self.assertEqual((row["threads_status"], row["threads_error"]), ("failed", "o Threads recusou o vídeo: INVALID_DURATION"))
         self.assertIn("Enviar de novo ao Threads", self.cards(admin))
+        # O filtro "Somente não enviados" (só do administrador), na página e na recarga dos cards.
+        def filtered(client):
+            return ["Enviar de novo ao Threads" in client.get(url + "?nao_enviados=1").get_data(as_text=True)
+                    for url in ("/ao-vivo", "/ao-vivo/cards")]
+        self.assertEqual(filtered(admin), [True, True])
+        visitor = self.app.test_client()
+        self.assertNotIn("nao_enviados", visitor.get("/ao-vivo").get_data(as_text=True))
+        self.assertIn("live-card", visitor.get("/ao-vivo/cards?nao_enviados=1").get_data(as_text=True))  # ignorado
+
+        def update(**values):
+            with self.app.app_context():
+                db = get_db()
+                db.execute("UPDATE broadcast_highlights SET " + ", ".join(k + " = ?" for k in values), tuple(values.values()))
+                db.commit()
+
+        def listed():
+            return "live-card" in admin.get("/ao-vivo/cards?nao_enviados=1").get_data(as_text=True)
+        old, future = (datetime.now(timezone.utc) + timedelta(days=d) for d in (-1, 1))
+        update(threads_status="sending", threads_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat())
+        self.assertFalse(listed())
+        update(threads_at=old.replace(microsecond=0).isoformat())  # parado em "enviando": o card mostra como falha
+        self.assertTrue(listed())
+        update(threads_status="failed", expires_at=old.replace(microsecond=0).isoformat())  # sem o vídeo, não dá para reenviar
+        self.assertFalse(listed())
+        update(expires_at=future.replace(microsecond=0).isoformat())
+        self.assertTrue(listed())
+        # Pelo JavaScript da página: a mensagem em JSON, sem redirecionar (nem repetir na próxima página).
         self.threads.container_status = "FINISHED"
-        admin.post("/ao-vivo/%d/threads" % live_id, data={"csrf_token": CSRF})
+        reply = admin.post("/ao-vivo/%d/threads" % live_id, data={"csrf_token": CSRF}, headers={"X-Requested-With": "fetch"})
+        self.assertEqual((reply.status_code, reply.json["messages"][0][0]), (200, "success"))
+        self.assertNotIn(reply.json["messages"][0][1], admin.get("/ao-vivo").get_data(as_text=True))
         self.assertEqual(self.highlights()[0]["threads_status"], "sent")
+        self.assertFalse(listed())
 
 
     def connect_facebook(self, admin):

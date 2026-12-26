@@ -9,6 +9,7 @@ jogadores da partida são os nicks do card (live_matches.players_json), os usuá
 """
 import json
 import re
+from datetime import datetime, timezone
 
 from flask import Blueprint, flash, redirect, request, url_for
 
@@ -95,6 +96,21 @@ def with_players(caption, players, network):
         return caption
     lines = (caption or "").split("\n")
     return "\n".join(lines[:1] + [line] + lines[1:])
+
+
+def unsent_where():
+    """(SQL, parâmetros) sobre live_matches m: as partidas com os melhores momentos ainda no site
+    (dá para enviar de novo) e o envio a alguma rede com erro - ou parado em "enviando" há mais que
+    o STALE da rede, que o card também mostra como falha (status_view)."""
+    from . import facebook, instagram, threads, tiktok
+    modules = {"tiktok": tiktok, "instagram": instagram, "threads": threads, "facebook": facebook}
+    failed, params = [], [now()]
+    for network in NETWORKS:
+        failed.append(f"h.{network}_status = 'failed' OR (h.{network}_status = 'sending' AND h.{network}_at != '' "
+                      f"AND h.{network}_at < ?)")
+        params.append((datetime.now(timezone.utc) - modules[network].STALE).replace(microsecond=0).isoformat())
+    return ("EXISTS (SELECT 1 FROM broadcast_highlights h WHERE h.live_match_id = m.id AND h.stored_name != '' "
+            "AND h.expires_at > ? AND (" + " OR ".join(failed) + "))", params)
 
 
 @bp.post("/conta/redes")
