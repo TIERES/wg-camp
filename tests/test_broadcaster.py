@@ -898,7 +898,7 @@ class FakeTikTok:
     """O TikTok dos testes: responde cada chamada de app.tiktok._request e guarda todas."""
 
     def __init__(self, fail_reason=None):
-        self.calls, self.fail_reason = [], fail_reason
+        self.calls, self.fail_reason, self.scope = [], fail_reason, "user.info.basic,video.upload"
 
     def __call__(self, method, url, headers=None, body=None, timeout=120):
         path = url.replace("https://open.tiktokapis.com", "")
@@ -908,18 +908,15 @@ class FakeTikTok:
         if path == "/v2/oauth/token/":
             return 200, json.dumps({"access_token": "acesso-%d" % len(self.calls), "refresh_token": "renova",
                                     "expires_in": 86400, "refresh_expires_in": 31536000, "open_id": "abc",
-                                    "scope": "user.info.basic,video.publish"})
+                                    "scope": self.scope})
         if path.startswith("/v2/user/info/"):
             return 200, json.dumps({"data": {"user": {"display_name": "WE Camp"}}, "error": ok})
-        if path == "/v2/post/publish/creator_info/query/":
-            return 200, json.dumps({"data": {"privacy_level_options": ["SELF_ONLY"], "max_video_post_duration_sec": 600},
-                                    "error": ok})
-        if path == "/v2/post/publish/video/init/":
+        if path == "/v2/post/publish/inbox/video/init/":
             return 200, json.dumps({"data": {"publish_id": "v_pub_1", "upload_url": "https://upload.example/v"}, "error": ok})
         if method == "PUT":
             return 201, ""
         if path == "/v2/post/publish/status/fetch/":
-            data = {"status": "FAILED", "fail_reason": self.fail_reason} if self.fail_reason else {"status": "PUBLISH_COMPLETE"}
+            data = {"status": "FAILED", "fail_reason": self.fail_reason} if self.fail_reason else {"status": "SEND_TO_USER_INBOX"}
             return 200, json.dumps({"data": data, "error": ok})
         return 404, "{}"
 
@@ -984,19 +981,21 @@ class TikTokTest(unittest.TestCase):
         mp4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000
         self.fake.calls.clear()
         self.assertEqual(self.send_highlights(bid, mp4, goals=3, duration=95.4)[1], {"ok": 1})
-        self.assertEqual(self.fake.paths(), ["/v2/post/publish/creator_info/query/", "/v2/post/publish/video/init/",
-                                             "https://upload.example/v", "/v2/post/publish/status/fetch/"])
-        init = self.fake.calls[1][3]
-        self.assertEqual(init["source_info"], {"source": "FILE_UPLOAD", "video_size": len(mp4), "chunk_size": len(mp4),
-                                               "total_chunk_count": 1})
-        self.assertEqual(init["post_info"]["privacy_level"], "SELF_ONLY")
-        self.assertTrue(init["post_info"]["title"].startswith(
-            "Melhores momentos: TIERES x ANDERSHOW - Euro WE Camp - Final: Ida | WE Camp"))
-        put = self.fake.calls[2]
+        # Como rascunho (inbox), igual ao "Enviar ao meu TikTok" do jogador: sem post_info (o Direct Post
+        # de um app sem auditoria só publica em conta privada).
+        self.assertEqual(self.fake.paths(), ["/v2/post/publish/inbox/video/init/", "https://upload.example/v",
+                                             "/v2/post/publish/status/fetch/"])
+        init = self.fake.calls[0][3]
+        self.assertEqual(init, {"source_info": {"source": "FILE_UPLOAD", "video_size": len(mp4), "chunk_size": len(mp4),
+                                                "total_chunk_count": 1}})
+        put = self.fake.calls[1]
         self.assertEqual((put[2]["Content-Range"], put[3]), ("bytes 0-%d/%d" % (len(mp4) - 1, len(mp4)), mp4))
         row = self.highlights()[0]
         self.assertEqual((row["tiktok_status"], row["tiktok_publish_id"], row["tiktok_error"]), ("sent", "v_pub_1", ""))
-        self.assertIn("TikTok: enviado", self.cards(admin))
+        # A legenda continua pronta (Instagram, Threads, Facebook); no TikTok, ela vai no app.
+        self.assertTrue(row["tiktok_caption"].startswith(
+            "Melhores momentos: TIERES x ANDERSHOW - Euro WE Camp - Final: Ida | WE Camp"))
+        self.assertIn("TikTok: enviado como rascunho", self.cards(admin))
 
         # Um vídeo novo da mesma partida (a reprise) não vai de novo sozinho.
         self.fake.calls.clear()
@@ -1028,7 +1027,7 @@ class TikTokTest(unittest.TestCase):
         self.assertIn(b"grant_type=refresh_token", self.fake.calls[0][3])
         self.assertEqual(self.highlights()[0]["tiktok_status"], "sent")
         # Enviado: o card não oferece de novo, e o endereço recusa.
-        self.assertIn("TikTok: enviado", self.cards(admin))
+        self.assertIn("TikTok: enviado como rascunho", self.cards(admin))
         self.fake.calls.clear()
         admin.post("/ao-vivo/%d/tiktok" % live_id, data={"csrf_token": CSRF})
         self.assertEqual(self.fake.calls, [])
@@ -1036,7 +1035,7 @@ class TikTokTest(unittest.TestCase):
     def test_disconnected_or_automatic_off_sends_nothing(self):
         admin = self.admin()
         self.connect(admin)
-        admin.post("/admin/transmissoes/tiktok", data={"csrf_token": CSRF, "privacidade": "SELF_ONLY"})  # sem "auto"
+        admin.post("/admin/transmissoes/tiktok", data={"csrf_token": CSRF})  # sem "auto"
         bid = self.video()
         self.fake.calls.clear()
         self.send_highlights(bid, b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000, goals=1, duration=30)
@@ -1046,6 +1045,43 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual(self.fake.paths(), ["/v2/oauth/revoke/"])
         self.assertIn("Conectar a conta do TikTok", admin.get("/admin/transmissoes").get_data(as_text=True))
         self.assertNotIn("Enviar ao TikTok", self.cards(admin))
+
+    def test_the_account_connected_for_direct_post_must_reconnect(self):
+        admin = self.admin()
+        # Conectar sem a permissão do rascunho: recusado.
+        self.fake.scope = "user.info.basic,video.publish"
+        self.connect(admin)
+        self.assertIn("não deu a permissão de enviar vídeos (video.upload)",
+                      admin.get("/admin/transmissoes").get_data(as_text=True))
+        self.assertIn("Conectar a conta do TikTok", admin.get("/admin/transmissoes").get_data(as_text=True))
+        # A conta conectada antes da troca (só video.publish, como a de produção): não envia nada e pede para reconectar.
+        with self.app.app_context():
+            set_setting("tiktok", json.dumps({"access_token": "velho", "refresh_token": "renova", "expires_at": _ago(-3600),
+                                              "scope": "user.info.basic,video.publish", "name": "WE Camp", "auto": True,
+                                              "privacy": "SELF_ONLY", "privacy_options": ["SELF_ONLY"]}))
+        page = admin.get("/admin/transmissoes").get_data(as_text=True)
+        self.assertIn("Reconectar a conta do TikTok", page)
+        self.assertIn("Conta conectada: <strong>WE Camp</strong>", page)
+        bid = self.video()
+        self.fake.calls.clear()
+        self.send_highlights(bid, b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000, goals=1, duration=30)
+        self.assertEqual((self.fake.calls, self.highlights()[0]["tiktok_status"]), ([], ""))
+        self.assertNotIn("Enviar ao TikTok", self.cards(admin))
+        live_id = self.highlights()[0]["live_match_id"]
+        reply = admin.post("/ao-vivo/%d/tiktok" % live_id, data={"csrf_token": CSRF}, follow_redirects=True)
+        self.assertIn("Reconecte a conta do TikTok", reply.get_data(as_text=True))
+        self.assertEqual(self.fake.calls, [])
+        # Reconectada com video.upload: o botão volta, o envio é como rascunho e o "auto" foi mantido.
+        self.fake.scope = "user.info.basic,video.upload"
+        self.connect(admin)
+        page = admin.get("/admin/transmissoes").get_data(as_text=True)
+        self.assertNotIn("Reconectar a conta do TikTok", page)
+        self.assertIn('name="auto" value="1" checked', page)
+        self.assertIn("Enviar ao TikTok", self.cards(admin))
+        self.fake.calls.clear()
+        admin.post("/ao-vivo/%d/tiktok" % live_id, data={"csrf_token": CSRF})
+        self.assertEqual(self.fake.paths()[0], "/v2/post/publish/inbox/video/init/")
+        self.assertEqual(self.highlights()[0]["tiktok_status"], "sent")
 
     def test_chunks_follow_the_tiktok_rules(self):
         from app.tiktok import CHUNK, _chunks

@@ -1,29 +1,32 @@
-"""Os melhores momentos no TikTok (Content Posting API, "Direct Post").
+"""Os melhores momentos no TikTok (Content Posting API, envio como rascunho - "inbox").
 
 O administrador conecta a conta do WE Camp uma vez em Administração > Transmissões
 (Login Kit: /admin/transmissoes/tiktok/conectar -> TikTok -> .../retorno). O site
 guarda os tokens em site_settings "tiktok" e renova o de acesso (24 h) com o de
 renovação (1 ano). O app do TikTok (developers.tiktok.com, produto Content Posting
-API, escopos user.info.basic e video.publish, o retorno cadastrado como Redirect URI)
+API, escopos user.info.basic e video.upload, o retorno cadastrado como Redirect URI)
 vem das variáveis ARENA17_TIKTOK_CLIENT_KEY / ARENA17_TIKTOK_CLIENT_SECRET.
 
-Envio (send_highlight, numa thread - um vídeo de 60 MB segura a conexão por minutos):
-creator_info (as privacidades que a conta aceita e a duração máxima), init com
-FILE_UPLOAD em pedaços (5 a 64 MB; o último leva o resto), um PUT por pedaço e a
-consulta do status até PUBLISH_COMPLETE ou FAILED. Enquanto o app não passa na
-auditoria do TikTok, a única privacidade aceita é SELF_ONLY ("Somente eu").
+Envio (send_highlight e send_draft, numa thread - um vídeo de 60 MB segura a conexão por
+minutos): inbox/video/init com FILE_UPLOAD em pedaços (5 a 64 MB; o último leva o resto),
+um PUT por pedaço e a consulta do status até SEND_TO_USER_INBOX ou FAILED. O vídeo chega
+como rascunho na caixa de entrada do TikTok da conta (uma notificação no app); quem a usa
+coloca a legenda e publica por lá - público, sem depender da auditoria do "Direct Post"
+(video.publish), que sem ela só publica em conta privada
+(unaudited_client_can_only_post_to_private_accounts). O rascunho não leva legenda.
+
+A conta do WE Camp conectada antes (escopo video.publish) precisa ser reconectada: ready()
+é falso e a página mostra "Reconectar".
 
 Quando o broadcaster envia um vídeo novo ao site (broadcaster.api_highlights), ele vai
 sozinho ao TikTok se a conta está conectada e o envio automático ligado - uma vez por
 partida. No card, o administrador vê como foi e pode enviar de novo.
 
 O TikTok de cada jogador (Minha conta > Vincular TikTok, /conta/tiktok/vincular -> TikTok ->
-/conta/tiktok/retorno, cadastrado também como Redirect URI): escopos user.info.basic e
-video.upload, tokens em player_tiktok. No card de uma partida dele com melhores momentos,
-"Enviar ao meu TikTok" manda o vídeo como rascunho (inbox/video/init, FILE_UPLOAD em
-pedaços, o status até SEND_TO_USER_INBOX): o TikTok avisa o jogador, que edita e publica
-pelo próprio perfil - público, sem depender da auditoria do Direct Post. Cada envio fica em
-tiktok_drafts. Enquanto o app está no Sandbox, só as contas "target users" do app autorizam.
+/conta/tiktok/retorno, cadastrado também como Redirect URI): os mesmos escopos, tokens em
+player_tiktok. No card de uma partida dele com melhores momentos, "Enviar ao meu TikTok"
+manda o vídeo como rascunho, do mesmo jeito. Cada envio fica em tiktok_drafts. Enquanto o
+app está no Sandbox, só as contas "target users" do app autorizam.
 """
 import json
 import secrets
@@ -44,16 +47,13 @@ bp = Blueprint("tiktok", __name__)
 
 AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/"
 API = "https://open.tiktokapis.com"
-SCOPES = "user.info.basic,video.publish"
-PLAYER_SCOPES = "user.info.basic,video.upload"
+SCOPES = "user.info.basic,video.upload"  # a conta do WE Camp e a de cada jogador: envio como rascunho
 CHUNK = 10 * 1024 ** 2          # pedaços de 10 MB (o TikTok aceita de 5 a 64 MB)
 MIN_CHUNK = 5 * 1024 ** 2       # abaixo disso, um pedaço só
 STATUS_TRIES = 60               # a consulta do status: até 60 x 10 s
 STATUS_WAIT = 10
 STALE = timedelta(minutes=30)   # "enviando" mais velho que isso: o servidor reiniciou no meio
 CAPTION_MAX = 2200
-PRIVACY_LABELS = {"PUBLIC_TO_EVERYONE": "Público", "MUTUAL_FOLLOW_FRIENDS": "Amigos",
-                  "FOLLOWER_OF_CREATOR": "Seguidores", "SELF_ONLY": "Somente eu"}
 HASHTAGS = "#winningeleven #we2002 #pes #ps1 #wecamp"
 # Os arquivos de verificação do site (URL properties do app do TikTok, prefixo
 # https://we2002.wgs.dev.br/): /tiktok<código>.txt. Públicos por natureza.
@@ -71,8 +71,8 @@ def configured():
 
 
 def account():
-    """{access_token, refresh_token, expires_at, refresh_expires_at, open_id, name,
-    privacy, auto} - {} = não conectada."""
+    """{access_token, refresh_token, expires_at, refresh_expires_at, open_id, scope, name,
+    auto} - {} = não conectada."""
     try:
         data = json.loads(get_setting("tiktok", "") or "{}")
     except ValueError:
@@ -88,18 +88,28 @@ def connected():
     return bool(account().get("refresh_token"))
 
 
+def _can_upload(data):
+    """A conta deu a permissão do envio como rascunho (a conectada antes, só com video.publish, não)."""
+    return "video.upload" in (data.get("scope") or "")
+
+
+def ready():
+    """Conectada e com a permissão do rascunho: dá para enviar."""
+    data = account()
+    return bool(data.get("refresh_token")) and _can_upload(data)
+
+
 def auto_send():
     data = account()
-    return configured() and bool(data.get("refresh_token")) and data.get("auto", True)
+    return configured() and ready() and data.get("auto", True)
 
 
 def view():
     """A seção do TikTok em Administração > Transmissões."""
     data = account()
     return {"configured": configured(), "connected": bool(data.get("refresh_token")), "name": data.get("name") or "",
-            "auto": data.get("auto", True), "privacy": data.get("privacy", "SELF_ONLY"),
-            "privacy_options": data.get("privacy_options") or ["SELF_ONLY"], "labels": PRIVACY_LABELS,
-            "redirect_uri": _redirect_uri()}
+            "reconnect": bool(data.get("refresh_token")) and not _can_upload(data),
+            "auto": data.get("auto", True), "redirect_uri": _redirect_uri()}
 
 
 # --- HTTP -----------------------------------------------------------------------------
@@ -213,50 +223,46 @@ def _set(app, highlight_id, **values):
         db.commit()
 
 
+def _send_inbox(app, path, token_for, started):
+    """O envio como rascunho (a conta do WE Camp e a de cada jogador): init, os pedaços e o
+    status até SEND_TO_USER_INBOX. token_for() dá o token (no app_context, renovado se
+    preciso); started(publish_id) grava o publish_id antes dos pedaços."""
+    size = path.stat().st_size
+    chunk, count = _chunks(size)
+    with app.app_context():
+        init = _api("/v2/post/publish/inbox/video/init/", token_for(), {
+            "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk,
+                            "total_chunk_count": count}})
+    publish_id, upload_url = init.get("publish_id"), init.get("upload_url")
+    if not publish_id or not upload_url:
+        raise TikTokError("o TikTok não devolveu o endereço de envio")
+    started(publish_id)
+    _upload(path, size, chunk, count, upload_url)
+    with app.app_context():
+        for _ in range(STATUS_TRIES):
+            state = _api("/v2/post/publish/status/fetch/", token_for(), {"publish_id": publish_id})
+            if state.get("status") in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                return
+            if state.get("status") == "FAILED":
+                raise TikTokError("o TikTok recusou o vídeo: %s" % (state.get("fail_reason") or "sem motivo"))
+            time.sleep(STATUS_WAIT)
+    raise TikTokError("o TikTok não terminou de receber o vídeo em %d min" % (STATUS_TRIES * STATUS_WAIT // 60))
+
+
 def send_highlight(app, highlight_id):
-    """Envia o vídeo da linha highlight_id ao TikTok (thread). O resultado vai para as
-    colunas tiktok_* da linha: sent (com o publish_id) ou failed (com o erro)."""
+    """Manda o vídeo da linha highlight_id ao TikTok do WE Camp, como rascunho (thread). O
+    resultado vai para as colunas tiktok_* da linha: sent (com o publish_id) ou failed (com o erro)."""
     try:
         with app.app_context():
             row = get_db().execute("SELECT * FROM broadcast_highlights WHERE id = ?", (highlight_id,)).fetchone()
             if row is None or not row["stored_name"]:
                 return
+            if not _can_upload(account()):
+                raise TikTokError("reconecte a conta do TikTok em Administração > Transmissões: o envio como "
+                                  "rascunho precisa da permissão video.upload")
             path = Path(app.config["HIGHLIGHTS_DIR"]) / row["stored_name"]
-            size = path.stat().st_size
-            token = access_token()
-            data = account()
-            creator = _api("/v2/post/publish/creator_info/query/", token)
-            options = [o for o in creator.get("privacy_level_options") or [] if o in PRIVACY_LABELS] or ["SELF_ONLY"]
-            if options != data.get("privacy_options"):
-                data["privacy_options"] = options
-                _save(data)
-            privacy = data.get("privacy") if data.get("privacy") in options else (
-                "SELF_ONLY" if "SELF_ONLY" in options else options[0])
-            longest = creator.get("max_video_post_duration_sec")
-            if longest and row["duration"] and row["duration"] > longest:
-                raise TikTokError("o vídeo tem %d s e a conta aceita até %d s" % (row["duration"], longest))
-            chunk, count = _chunks(size)
-            init = _api("/v2/post/publish/video/init/", token, {
-                "post_info": {"title": row["tiktok_caption"] or caption("WE Camp", ""), "privacy_level": privacy,
-                              "disable_duet": False, "disable_comment": False, "disable_stitch": False,
-                              "video_cover_timestamp_ms": 1000},
-                "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk,
-                                "total_chunk_count": count}})
-            publish_id, upload_url = init.get("publish_id"), init.get("upload_url")
-            if not publish_id or not upload_url:
-                raise TikTokError("o TikTok não devolveu o endereço de envio")
-        _set(app, highlight_id, publish_id=publish_id)
-        _upload(path, size, chunk, count, upload_url)
-        with app.app_context():
-            for _ in range(STATUS_TRIES):
-                state = _api("/v2/post/publish/status/fetch/", access_token(), {"publish_id": publish_id})
-                if state.get("status") == "PUBLISH_COMPLETE":
-                    _set(app, highlight_id, status="sent", error="", at=now())
-                    return
-                if state.get("status") == "FAILED":
-                    raise TikTokError("o TikTok recusou o vídeo: %s" % (state.get("fail_reason") or "sem motivo"))
-                time.sleep(STATUS_WAIT)
-            raise TikTokError("o TikTok não terminou de processar o vídeo em %d min" % (STATUS_TRIES * STATUS_WAIT // 60))
+        _send_inbox(app, path, access_token, lambda publish_id: _set(app, highlight_id, publish_id=publish_id))
+        _set(app, highlight_id, status="sent", error="", at=now())
     except (TikTokError, OSError, ValueError) as error:
         _set(app, highlight_id, status="failed", error=str(error)[:500], at=now())
 
@@ -275,9 +281,10 @@ def status_view(row):
     status = row["tiktok_status"] or ""
     if status == "sending" and row["tiktok_at"] and datetime.fromisoformat(row["tiktok_at"]) < datetime.now(timezone.utc) - STALE:
         status = "failed"
-    label = {"sending": "enviando", "sent": "enviado", "failed": "falhou"}.get(status, "")
+    label = {"sending": "enviando", "sent": "enviado como rascunho", "failed": "falhou"}.get(status, "")
     return {"name": "TikTok", "status": status, "label": label, "error": row["tiktok_error"] if status == "failed" else "",
-            "can_send": status in ("", "failed") and configured() and connected(),
+            "can_send": status in ("", "failed") and configured() and ready(),
+            "hint": "Mandar os melhores momentos ao TikTok do WE Camp, como rascunho: edite e publique no app",
             "send_url": url_for("tiktok.send_now", live_id=row["live_match_id"]), "url": ""}
 
 
@@ -323,10 +330,9 @@ def callback():
         reply = _api("/v2/oauth/token/", None, form={
             "client_key": current_app.config["TIKTOK_CLIENT_KEY"], "client_secret": current_app.config["TIKTOK_CLIENT_SECRET"],
             "code": request.args["code"], "grant_type": "authorization_code", "redirect_uri": _redirect_uri()})
-        old = account()
-        data = _store_tokens({"auto": old.get("auto", True), "privacy": old.get("privacy", "SELF_ONLY")}, reply)
-        if "video.publish" not in (data.get("scope") or ""):
-            raise TikTokError("a conta não deu a permissão de publicar vídeos (video.publish)")
+        data = _store_tokens({"auto": account().get("auto", True)}, reply)
+        if not _can_upload(data):
+            raise TikTokError("a conta não deu a permissão de enviar vídeos (video.upload)")
         try:
             user = _api("/v2/user/info/?fields=open_id,display_name", data["access_token"], method="GET")
             data["name"] = (user.get("user") or {}).get("display_name") or ""
@@ -353,12 +359,10 @@ def settings_form():
                                                        "token": data["access_token"]})
             except TikTokError:
                 pass  # desconecta aqui mesmo assim
-        _save({"auto": data.get("auto", True), "privacy": data.get("privacy", "SELF_ONLY")})
+        _save({"auto": data.get("auto", True)})
         flash("Conta do TikTok desconectada.", "success")
     else:
         data["auto"] = request.form.get("auto") == "1"
-        if request.form.get("privacidade") in PRIVACY_LABELS:
-            data["privacy"] = request.form["privacidade"]
         _save(data)
         flash("Ajustes do TikTok salvos.", "success")
     get_db().commit()
@@ -368,7 +372,7 @@ def settings_form():
 @bp.post("/ao-vivo/<int:live_id>/tiktok")
 @login_required
 def send_now(live_id):
-    """Administrador, no card: envia (de novo) os melhores momentos ao TikTok."""
+    """Administrador, no card: manda (de novo) os melhores momentos ao TikTok do WE Camp, como rascunho."""
     from .live import _redirect_back
     validate_csrf()
     db = get_db()
@@ -378,11 +382,15 @@ def send_now(live_id):
         flash("Esta partida não tem melhores momentos para enviar.", "error")
     elif not (configured() and connected()):
         flash("Conecte a conta do TikTok em Administração > Transmissões.", "error")
+    elif not ready():
+        flash("Reconecte a conta do TikTok em Administração > Transmissões: o envio agora é como rascunho e precisa "
+              "de uma permissão nova.", "error")
     elif status_view(row)["status"] in ("sending", "sent"):
         flash("Os melhores momentos já foram (ou estão sendo) enviados ao TikTok.", "error")
     else:
         start_send(db, row["id"])
-        flash("Enviando os melhores momentos ao TikTok: leva alguns minutos.", "success")
+        flash("Enviando os melhores momentos ao TikTok como rascunho: em alguns minutos chega uma notificação no "
+              "app para editar e publicar.", "success")
     return _redirect_back()
 
 
@@ -426,37 +434,21 @@ def _set_draft(app, highlight_id, player_id, **values):
 
 def send_draft(app, highlight_id, player_id):
     """Manda o vídeo da linha highlight_id ao TikTok do jogador, como rascunho (thread)."""
+    def token_for():
+        db = get_db()
+        token = player_token(db, player_id)
+        db.commit()
+        return token
+
     try:
         with app.app_context():
-            db = get_db()
-            row = db.execute("SELECT * FROM broadcast_highlights WHERE id = ?", (highlight_id,)).fetchone()
+            row = get_db().execute("SELECT * FROM broadcast_highlights WHERE id = ?", (highlight_id,)).fetchone()
             if row is None or not row["stored_name"]:
                 raise TikTokError("o vídeo não está mais no site")
             path = Path(app.config["HIGHLIGHTS_DIR"]) / row["stored_name"]
-            size = path.stat().st_size
-            token = player_token(db, player_id)
-            db.commit()
-            chunk, count = _chunks(size)
-            init = _api("/v2/post/publish/inbox/video/init/", token, {
-                "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk,
-                                "total_chunk_count": count}})
-            publish_id, upload_url = init.get("publish_id"), init.get("upload_url")
-            if not publish_id or not upload_url:
-                raise TikTokError("o TikTok não devolveu o endereço de envio")
-        _set_draft(app, highlight_id, player_id, publish_id=publish_id)
-        _upload(path, size, chunk, count, upload_url)
-        with app.app_context():
-            for _ in range(STATUS_TRIES):
-                db = get_db()
-                state = _api("/v2/post/publish/status/fetch/", player_token(db, player_id), {"publish_id": publish_id})
-                db.commit()
-                if state.get("status") in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
-                    _set_draft(app, highlight_id, player_id, status="sent", error="", at=now())
-                    return
-                if state.get("status") == "FAILED":
-                    raise TikTokError("o TikTok recusou o vídeo: %s" % (state.get("fail_reason") or "sem motivo"))
-                time.sleep(STATUS_WAIT)
-            raise TikTokError("o TikTok não terminou de receber o vídeo em %d min" % (STATUS_TRIES * STATUS_WAIT // 60))
+        _send_inbox(app, path, token_for,
+                    lambda publish_id: _set_draft(app, highlight_id, player_id, publish_id=publish_id))
+        _set_draft(app, highlight_id, player_id, status="sent", error="", at=now())
     except (TikTokError, OSError, ValueError) as error:
         _set_draft(app, highlight_id, player_id, status="failed", error=str(error)[:500], at=now())
 
@@ -521,7 +513,7 @@ def link_account():
     state = secrets.token_urlsafe(24)
     session["tiktok_player_state"] = state
     return redirect(AUTHORIZE_URL + "?" + urllib.parse.urlencode({
-        "client_key": current_app.config["TIKTOK_CLIENT_KEY"], "scope": PLAYER_SCOPES, "response_type": "code",
+        "client_key": current_app.config["TIKTOK_CLIENT_KEY"], "scope": SCOPES, "response_type": "code",
         "redirect_uri": _player_redirect_uri(), "state": state}))
 
 

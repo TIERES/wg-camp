@@ -510,7 +510,7 @@ class PlayerTikTokTest(unittest.TestCase):
         cards = self.cards(tieres)
         self.assertIn("TikTok: rascunho no seu TikTok", cards)
         self.assertNotIn("Enviar ao meu TikTok", cards)
-        # A conta do WE Camp (Direct Post) não foi usada.
+        # A conta do WE Camp (a do administrador) não foi usada.
         self.assertEqual(self.highlights()[0]["tiktok_status"], "")
 
         # Outro jogador não vincula o mesmo TikTok.

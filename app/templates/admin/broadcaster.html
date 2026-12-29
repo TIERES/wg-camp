@@ -88,24 +88,31 @@
 <h2>TikTok</h2>
 {# Os melhores momentos no TikTok (app/tiktok.py). #}
 {% if not tiktok.configured %}
-<p class="bc-hint"><small>Falta o app do TikTok no servidor: crie em developers.tiktok.com (Login Kit e Content Posting API, escopos user.info.basic e video.publish, Redirect URI <code>{{ tiktok.redirect_uri }}</code>) e coloque ARENA17_TIKTOK_CLIENT_KEY e ARENA17_TIKTOK_CLIENT_SECRET no ambiente do site.</small></p>
+<p class="bc-hint"><small>Falta o app do TikTok no servidor: crie em developers.tiktok.com (Login Kit e Content Posting API, escopos user.info.basic e video.upload, Redirect URI <code>{{ tiktok.redirect_uri }}</code>) e coloque ARENA17_TIKTOK_CLIENT_KEY e ARENA17_TIKTOK_CLIENT_SECRET no ambiente do site.</small></p>
 {% elif not tiktok.connected %}
 <form method="post" action="{{ url_for('tiktok.connect') }}" class="bc-row">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button>Conectar a conta do TikTok</button>
 </form>
-<p class="bc-hint"><small>Entre com a conta onde os melhores momentos serão publicados. O site guarda a autorização e a renova sozinho.</small></p>
+<p class="bc-hint"><small>Entre com a conta do WE Camp no TikTok. Os melhores momentos chegam nela como rascunho; o site guarda a autorização e a renova sozinho.</small></p>
 {% else %}
+{% if tiktok.reconnect %}
+{# A conta conectada antes da troca para o rascunho (app/tiktok.py, ready): só tinha a permissão video.publish. #}
+<form method="post" action="{{ url_for('tiktok.connect') }}" class="bc-row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button>Reconectar a conta do TikTok</button>
+</form>
+<p class="bc-hint"><small>O envio ao TikTok agora é como rascunho e precisa de uma permissão nova: reconecte a conta. Até lá, nada é enviado.</small></p>
+{% endif %}
 <form method="post" action="{{ url_for('tiktok.settings_form') }}" class="bc-settings">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <p>Conta conectada{% if tiktok.name %}: <strong>{{ tiktok.name }}</strong>{% endif %}.</p>
-  <label class="check"><input type="checkbox" name="auto" value="1"{% if tiktok.auto %} checked{% endif %}> Publicar os melhores momentos sozinho, assim que o vídeo ficar pronto</label>
+  <label class="check"><input type="checkbox" name="auto" value="1"{% if tiktok.auto %} checked{% endif %}> Mandar os melhores momentos sozinho, assim que o vídeo ficar pronto</label>
   <div class="bc-row">
-    <label>Quem vê<select name="privacidade">{% for key in tiktok.privacy_options %}<option value="{{ key }}"{% if tiktok.privacy == key %} selected{% endif %}>{{ tiktok.labels[key] }}</option>{% endfor %}</select></label>
     <button class="secondary">Salvar</button>
     <button class="secondary" name="acao" value="desconectar">Desconectar</button>
   </div>
-  <p class="bc-hint"><small>Enquanto o app não passar na auditoria do TikTok, os vídeos só podem sair como "Somente eu". As opções aparecem depois do primeiro envio.</small></p>
+  <p class="bc-hint"><small>O vídeo chega como rascunho na caixa de entrada do TikTok da conta (uma notificação no app): coloque a legenda e publique por lá. Assim ele sai público, sem depender da auditoria do TikTok.</small></p>
 </form>
 {% endif %}
 
