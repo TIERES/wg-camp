@@ -123,6 +123,21 @@ class KnockoutTest(unittest.TestCase):
         pairs = engine.seeded_pairs(list("ABCDEF"))
         self.assertEqual(pairs, [("A", None), ("D", "E"), ("B", None), ("C", "F")])
 
+    def test_seeded_pairs_avoid_the_same_group(self):
+        """Mata-mata depois dos grupos pela campanha (grupos em ida e volta): o melhor 1º pegaria o pior
+        2º, e com 2 grupos os dois podem ser do mesmo grupo - aí o cruzamento vira 1º A x 2º B."""
+        groups = {"A1": "A", "A2": "A", "B1": "B", "B2": "B"}
+        # O caso do LWS Winning Eleven 3: danilomhatos (1º A) e Luizlc (1º B), TIERES (2º B) e Ricardo_Naka (2º A).
+        self.assertEqual(engine.seeded_pairs(["A1", "B1", "B2", "A2"]), [("A1", "A2"), ("B1", "B2")])
+        self.assertEqual(engine.seeded_pairs(["A1", "B1", "B2", "A2"], groups), [("A1", "B2"), ("B1", "A2")])
+        self.assertEqual(engine.seeded_pairs(["A1", "B1", "A2", "B2"], groups), [("A1", "B2"), ("B1", "A2")])
+        # Quem passa direto continua sendo os melhores; o resto desvia do próprio grupo.
+        self.assertEqual(engine.seeded_pairs(list("ABCDEF"), {"A": 0, "B": 1, "C": 0, "D": 1, "E": 1, "F": 0}),
+                         [("A", None), ("D", "F"), ("B", None), ("C", "E")])
+        # Sem como evitar (todos do mesmo grupo): a ordem de sempre.
+        self.assertEqual(engine.seeded_pairs(list("ABCDEF"), dict.fromkeys("ABCDEF", 0)),
+                         engine.seeded_pairs(list("ABCDEF")))
+
     def test_ucl_playoff_shape(self):
         # 24 classificados (8 direto + 16 no playoff): 9 x 24 ... 16 x 17.
         pairs = engine.seeded_pairs(list(range(1, 25)))

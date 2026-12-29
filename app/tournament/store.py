@@ -2144,7 +2144,8 @@ def advance(db, tournament):
             pairs = engine.repechage_pairs(seeded, group_of)
             if pairs:
                 return pairs
-        return engine.seeded_pairs(seeded)
+        # Depois dos grupos (group_of), sem confronto entre gente do mesmo grupo na 1ª rodada quando dá.
+        return engine.seeded_pairs(seeded, group_of)
     if stage["kind"] == "swiss":
         table = tables[0][1]
         seeded = [row["entry_id"] for row in table[:config["direct"] * 3]]
@@ -2168,8 +2169,10 @@ def advance(db, tournament):
         else:
             # Classificados ordenados por colocação no grupo e depois campanha
             # (estilo Libertadores: 1ºs contra 2ºs, melhor campanha decide em casa;
-            # depois os cartões, como na tabela). Com 3 por grupo numa chave de 3/4,
-            # 1ºs x 3ºs e os 2ºs na repescagem, sem cruzar gente do mesmo grupo.
+            # depois os cartões, como na tabela), sem confronto entre gente do mesmo
+            # grupo na 1ª rodada (engine.seeded_pairs com group_of): com 2 grupos, 1º A
+            # x 2º B e 1º B x 2º A. Com 3 por grupo numa chave de 3/4, 1ºs x 3ºs e os
+            # 2ºs na repescagem, também sem cruzar gente do mesmo grupo.
             ranked = sorted((row["position"], -row["points"], -row["goal_diff"], -row["goals_for"], -row["won"],
                              row["discipline"], index, row["entry_id"])
                             for index, (_, table) in enumerate(tables) for row in table[:qualifiers])

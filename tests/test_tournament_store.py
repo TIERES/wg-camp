@@ -262,6 +262,27 @@ class TournamentStoreTest(unittest.TestCase):
             self.assertEqual(len(store.stages_of(self.db, tid)), 2)
         self.assertEqual(crossed, [True, False])
 
+    def test_two_leg_groups_knockout_never_pairs_the_same_group(self):
+        """Grupos em ida e volta (mata-mata pela campanha): 2 grupos e 2 classificados, a 1ª rodada
+        sempre 1º de um grupo x 2º do outro - nunca dois do mesmo grupo (o LWS Winning Eleven 3 saiu
+        1º A x 2º A e 1º B x 2º B)."""
+        for _ in range(6):
+            tid = self.tournament("world_cup", 8, groups=2, qualifiers=2, group_legs=2)
+            stage = self.play_stage(tid)
+            group_of, place = {}, {}
+            for index, (_, table) in enumerate(store.group_tables(self.db, stage["id"])):
+                for position, row in enumerate(table[:2], 1):
+                    group_of[row["entry_id"]], place[row["entry_id"]] = index, position
+            store.advance(self.db, self.t(tid))
+            self.db.commit()
+            ties = self.db.execute(
+                "SELECT t.entry_a, t.entry_b FROM tournament_ties t JOIN tournament_stages s ON s.id = t.stage_id "
+                "WHERE s.tournament_id = ? AND s.kind = 'knockout' AND t.round = 1", (tid,)).fetchall()
+            self.assertEqual(len(ties), 2)
+            for a, b in ties:
+                self.assertNotEqual(group_of[a], group_of[b])
+                self.assertEqual(sorted((place[a], place[b])), [1, 2])
+
     def test_ucl_league_phase_then_playoff(self):
         tid = self.tournament("ucl", 16, pots=4, per_pot=1, direct=4)
         counts = self.db.execute("SELECT home_entry_id, away_entry_id FROM tournament_matches").fetchall()

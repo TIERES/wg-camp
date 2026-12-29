@@ -303,13 +303,28 @@ def seed_positions(size):
     return order
 
 
-def seeded_pairs(seeded):
+def seeded_pairs(seeded, group_of=None):
     """Confrontos da primeira rodada, na ordem da chave, a partir da lista do
     melhor para o pior. Quem sobra quando não é potência de 2 enfrenta None
-    (passa direto) - sempre os melhores colocados."""
+    (passa direto) - sempre os melhores colocados.
+
+    Cada cabeça de chave (a metade de cima da chave, do melhor para o pior)
+    pega o pior da metade de baixo ainda livre: 1º x último, 2º x penúltimo...
+    Com group_of ({inscrição: grupo} - o mata-mata depois dos grupos), ninguém
+    enfrenta alguém do mesmo grupo na primeira rodada quando dá: o cabeça pula
+    para o pior adversário de outro grupo (com 2 grupos e 2 classificados, 1º A
+    x 2º B e 1º B x 2º A)."""
     size = bracket_size(max(len(seeded), 2))
-    slots = [seeded[s - 1] if s <= len(seeded) else None for s in seed_positions(size)]
-    return [(slots[i], slots[i + 1]) for i in range(0, size, 2)]
+    by_seed = [seeded[s - 1] if s <= len(seeded) else None for s in range(1, size + 1)]
+    heads, rest = by_seed[:size // 2], by_seed[size // 2:][::-1]  # rest: do pior para o melhor
+    groups = group_of or {}
+
+    def clash(head, other):
+        return other is not None and groups.get(head) is not None and groups.get(head) == groups.get(other)
+    # Pelos índices de rest: as vagas vazias (None) são várias e cada uma só serve a um cabeça.
+    chosen = _match_in_order(heads, range(len(rest)), lambda i, c: not clash(heads[i], rest[c])) if groups else None
+    rivals = [rest[c] for c in chosen] if chosen else rest
+    return [(heads[s - 1], rivals[s - 1]) for s in seed_positions(size // 2)]
 
 
 def _match_in_order(heads, candidates, allowed, limit=100000):
