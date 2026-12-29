@@ -246,10 +246,18 @@
 <section class="my-pending">
   <h2>Seus jogos pendentes</h2>
   <ul class="mm-legend talk-legend"><li class="pl-invite">Jogos com convites enviados</li><li class="pl-none">Jogos sem convites</li></ul>
+  {# Um Ida/Volta só, embaixo da legenda, gira todos os cards de ida e volta (static/js/leg-flip.js - data-leg-all).
+     Abre na volta só se todos os cards abririam nela (a volta com placar ou a ida já confirmada - leg_flip). #}
+  {% set legs_all = namespace(any=false, back=true) %}
+  {% for th in my_threads %}{% set legs = th.matches|rejectattr('decider')|list %}{% if legs|length == 2 %}{% set legs_all.any = true %}{% if legs[1].status == 'scheduled' and legs[0].status != 'confirmed' %}{% set legs_all.back = false %}{% endif %}{% endif %}{% endfor %}
+  {% set legs_side = '1' if legs_all.back else '0' %}
+  {% if legs_all.any %}<div class="leg-toggle pending-legs" role="group" aria-label="Ida ou volta em todos os jogos pendentes" data-leg-all>
+    <button type="button" data-leg="0" aria-pressed="{{ 'false' if legs_all.back else 'true' }}">Ida</button><button type="button" data-leg="1" aria-pressed="{{ 'true' if legs_all.back else 'false' }}">Volta</button>
+  </div>{% endif %}
   <div class="pending-grid">
   {% for th in my_threads %}
   <div class="pending-talk{% if th.status != 'none' %} has-invite{% endif %}">
-    <div class="pending-games">{{ talk_games(th, names, t.slug, pending=true) }}</div>
+    <div class="pending-games">{{ talk_games(th, names, t.slug, pending=true, toggle=false, side=legs_side) }}</div>
     {% if th.active %}<div class="my-match-actions">{{ pending_talk_button(t.slug, th, invite_dialog='pconvite-' ~ th.key) }}</div>{% endif %}
   </div>
   {% endfor %}
@@ -441,7 +449,7 @@
 </div>
 </div>
 {% include 'tournaments/_credits.html' %}
-<script src="{{ url_for('static', filename='js/leg-flip.js', v='20261201') }}" defer></script>
+<script src="{{ url_for('static', filename='js/leg-flip.js', v='20261229a') }}" defer></script>
 {% if my_threads or talks %}<script src="{{ url_for('static', filename='js/talk.js', v='20261201b') }}" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/tab-nav.js', v='20261201b') }}" defer></script>
 {% if (t.status == 'registration' or invite) and t.team_mode == 'choose' %}

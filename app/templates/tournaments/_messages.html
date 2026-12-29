@@ -17,12 +17,13 @@
    volta, os botões Ida/Volta que giram o card (leg_flip, o padrão - abre na volta quando
    a ida já tem resultado; a ida mostra o placar); o desempate embaixo. pending (Seus
    jogos pendentes): as linhas de jogo da página (match_line) e só o desempate ainda sem
-   resultado; senão, as linhas da conversa (talk_game). #}
-{% macro talk_games(th, names, slug=none, pending=false) -%}
+   resultado; senão, as linhas da conversa (talk_game). toggle/side: os do leg_flip (Seus
+   jogos pendentes: um Ida/Volta só para todos os cards). #}
+{% macro talk_games(th, names, slug=none, pending=false, toggle=true, side=none) -%}
 {% set pool = th.open if pending else th.matches %}
 {% set legs = th.matches|rejectattr('decider')|list %}
 {% if legs|length == 2 %}
-{% call(leg) leg_flip([legs[0]], [legs[1]]) %}<div class="talk-games">{% if pending %}{{ match_line(legs[leg], names, slug) }}{% else %}{{ talk_game(legs[leg], names, '', slug) }}{% endif %}</div>{% endcall %}
+{% call(leg) leg_flip([legs[0]], [legs[1]], toggle=toggle, side=side) %}<div class="talk-games">{% if pending %}{{ match_line(legs[leg], names, slug) }}{% else %}{{ talk_game(legs[leg], names, '', slug) }}{% endif %}</div>{% endcall %}
 {% else %}<div class="talk-games">{% for m in pool|rejectattr('decider') %}{% if pending %}{{ match_line(m, names, slug) }}{% else %}{{ talk_game(m, names, th.labels[m.id], slug) }}{% endif %}{% endfor %}</div>{% endif %}
 {% for m in pool|selectattr('decider') %}<div class="talk-games">{% if pending %}<small class="talk-label">{{ th.labels[m.id] }}</small>{{ match_line(m, names, slug) }}{% else %}{{ talk_game(m, names, th.labels[m.id], slug) }}{% endif %}</div>{% endfor %}
 {%- endmacro %}

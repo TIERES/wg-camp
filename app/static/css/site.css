@@ -260,7 +260,7 @@ details.round summary { cursor:pointer; padding:.5rem 0; font-weight:700 }
 .match-filter { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.5rem 0 1rem; max-width:32rem } .match-filter .user-picker { flex:1 1 16rem }
 .match-filter-empty { margin:0 0 1rem } [data-match-filter-list] [hidden] { display:none !important }
 /* Gerenciar > Resultados: Time/Jogador 1 e 2 lado a lado (static/js/result-filter.js). */
-.result-filter { max-width:46rem; align-items:end } [data-result-filter-list] [hidden] { display:none !important }
+.result-filter { max-width:64rem; align-items:end } [data-result-filter-list] [hidden] { display:none !important }
 .entry-picker [role=option] .entry { flex:1; min-width:0 } .entry-picker [role=option] .crest { width:1.6rem; height:auto }
 .match-line { display:grid; grid-template-columns:1fr auto 1fr; gap:.5rem; align-items:center; padding:.5rem 0; border-top:1px solid #374151 }
 .match-line .home { text-align:right } .match-line .score { min-width:4.5rem; text-align:center }
@@ -1451,3 +1451,23 @@ header a.brand img { width:40px; height:40px; border-radius:9px; flex-shrink:0; 
 .intro.legal h2 { margin: 1.4rem 0 .4rem; font-size: 1.15rem; }
 .intro.legal ul { padding-left: 1.2rem; }
 .intro.legal li { margin: .3rem 0; }
+/* Gerenciar > Resultados num formulário só (static/js/result-batch.js): o jogo alterado e ainda não salvo
+   com o campo em verde, o que está só com um lado do placar em vermelho; o placar reportado ou contestado
+   no fundo do campo (placeholder) na cor dele; a barra do "Salvar placares" presa embaixo da tela enquanto
+   os resultados estão à mostra. */
+.result-form.dirty input[type=number] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }
+.result-form.incomplete input[type=number] { border-color:#dc2626; box-shadow:0 0 0 1px #dc2626 }
+.result-form input.score-reported::placeholder { color:#fb923c; opacity:.7 } .result-form input.score-disputed::placeholder { color:#f87171; opacity:.7 }
+.result-save-bar { position:sticky; bottom:0; z-index:5; flex-wrap:wrap; margin-top:1rem; padding:.6rem 0; background:var(--bg); border-top:1px solid #374151 }
+.result-save-bar [data-batch-status] { font-size:.85rem }
+/* Filtro "Partidas sem placar" (result-filter.js): ligado, no verde do Ida/Volta escolhido. */
+.filter-toggle small { color:inherit; opacity:.8; font-weight:400 }
+.filter-toggle[aria-pressed="true"] { background:var(--accent); color:#06281d }
+/* Empate em jogos restantes: a lista dos jogos que ficam 0 x 0, rolando dentro da janela. */
+.draw-dialog { width:min(36rem, calc(100vw - 2rem)) } .draw-dialog .form-dialog-body { display:grid }
+.draw-list { max-height:50vh; overflow:auto; padding-right:.25rem }
+.draw-list .round-title { margin:.6rem 0 .1rem } .draw-list .round-title:first-child { margin-top:0 }
+.draw-list .match-line { padding:.35rem 0 } .draw-list .match-line .home { text-align:right }
+.draw-note { display:block; margin:-.15rem 0 .25rem; text-align:center; color:#fdba74; font-size:.75rem }
+/* Seus jogos pendentes: o Ida/Volta único, embaixo da legenda, que gira todos os cards (leg-flip.js - data-leg-all). */
+.my-pending > .pending-legs { display:flex; width:max-content; margin:0 0 .6rem }

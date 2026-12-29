@@ -158,7 +158,7 @@
   </ol>
   {% else %}<p class="muted">Nada ainda.</p>{% endif %}
 </section>
-<script src="{{ url_for('static', filename='js/pens.js') }}"></script>
+<script src="{{ url_for('static', filename='js/pens.js', v='20261229a') }}"></script>
 {% if can_pick %}{{ pick_dialog() }}{% endif %}
 {% if round_teams %}<datalist id="round-team-list">{% for name in round_teams %}<option value="{{ name }}">{% endfor %}</datalist>{% endif %}
 {% endblock %}

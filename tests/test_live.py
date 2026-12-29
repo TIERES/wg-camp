@@ -3316,11 +3316,11 @@ class LiveMatchesTest(unittest.TestCase):
         admin = self.admin()
         pick_url = "/torneios/liga-1/partidas/%d/placares" % match_id
         page = admin.get("/torneios/liga-1/gerenciar").get_data(as_text=True)
-        # Sem card ligado: "Selecionar placar" antes do Salvar; "Detalhes" vira botão.
+        # Sem card ligado: "Selecionar placar" no jogo (o Salvar placares é um só, embaixo); "Detalhes" vira botão.
         self.assertIn('data-pick-score="%s"' % pick_url, page)
         self.assertIn('data-game="ANDERSHOW x TIERES"', page)
         self.assertNotIn('name="jogador1"', page)  # a janela já vem filtrada: sem campos de filtro
-        self.assertLess(page.index("Selecionar placar</button>"), page.index('value="salvar">Salvar</button>'))
+        self.assertLess(page.index("Selecionar placar</button>"), page.index("data-batch-save>Salvar placares</button>"))
         self.assertIn('<a class="button secondary" href="/torneios/liga-1/jogos/%d">Detalhes</a>' % match_id, page)
         self.assertIn('id="selecionar-placar"', page)
         self.assertIn("js/pick-score.js", page)

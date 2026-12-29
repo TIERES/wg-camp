@@ -2358,11 +2358,13 @@ def manage(slug):
                 for decider in item["deciders"]:
                     if store.needs_pens(db, decider):
                         decisive[decider["id"]] = (0, 0)
-    can_advance = can_finish = False
+    can_advance = can_finish = next_stage = False
     if current and tournament["status"] == "running":
         complete = store.stage_complete(db, current["stage"])
         next_stage = store.has_next_stage(tournament, current["stage"])
         can_advance, can_finish = complete and next_stage, complete and not next_stage
+    # Empate em jogos restantes (draw_remaining): os jogos sem resultado da fase de tabela atual.
+    draw_rest = _remaining_matches(db, tournament, current) if full else None
     # Reabrir as inscrições (store.reopen_registration): só sem nenhum jogo disputado.
     reopen_block = store.reopen_block(db, tournament) if tournament["status"] == "running" else None
     # Desfazer o mata-mata (store.undo_advance): gerado e sem nenhum jogo dele disputado.
@@ -2490,6 +2492,7 @@ def manage(slug):
                            current=current, stages=stages, names=_names(db, tournament), decisive=decisive,
                            auto_finish_at=notify.auto_finish_at(tournament),
                            can_advance=can_advance, can_finish=can_finish, is_admin=is_admin(), reopen_block=reopen_block,
+                           draw_rest=draw_rest, draw_next=next_stage,
                            undo_advance_from=undo_advance_from, status_labels=STATUS_LABELS, iso=iso_row, iso_uploading=iso.uploading(iso_row),
                            iso_source=iso_catalog.source_view(db, iso_row["source"]) if iso.chosen(iso_row) else None,
                            iso_options=iso_catalog.tournament_options(db, me, current_app,
@@ -3109,6 +3112,144 @@ def result(tournament, match_id):
             _run(save, tournament, "Resultado salvo.")
     notify.check_completion(db, tournament)
     return redirect(target)
+
+
+# --- Gerenciar > Resultados: os placares de todos os jogos da fase de uma vez ---
+
+_SCORE_KEYS = ("home_goals", "away_goals", "home_pens", "away_pens")
+
+
+def _batch_label(db, match):
+    return " x ".join(_match_nicks(db, match))
+
+
+@bp.post("/<slug>/resultados")
+@manager_required
+def results_batch(tournament):
+    """Salvar placares (manage.html): o formulário com todos os jogos da fase
+    (home_goals_<jogo>...). Grava só os jogos preenchidos e diferentes do que já
+    vale; em branco, o jogo fica como está (apagar é o Apagar de cada jogo). Na
+    ordem da fase (a ida antes da volta, o confronto antes do desempate) e cada
+    jogo à parte (SAVEPOINT): um placar recusado não impede os outros."""
+    db = get_db()
+    target = url_for("tournaments.manage", slug=tournament["slug"], _anchor="resultados")
+    user_id, organizer = _result_actor(db, tournament)
+    ids = {int(value) for value in request.form.getlist("jogo") if value.isdigit()}
+    rows = db.execute(
+        f"SELECT m.id FROM tournament_matches m JOIN tournament_stages s ON s.id = m.stage_id "
+        f"WHERE s.tournament_id = ? AND m.id IN ({','.join('?' * len(ids))}) ORDER BY s.seq, m.round, m.leg, m.id",
+        (tournament["id"], *ids)).fetchall() if ids else []
+    current = store.get_tournament(db, tournament["id"])
+    saved, errors = 0, []
+    for (match_id,) in rows:
+        # Lido de novo a cada jogo: o placar de um jogo pode criar ou apagar o desempate do confronto.
+        match = db.execute("SELECT * FROM tournament_matches WHERE id = ?", (match_id,)).fetchone()
+        if match is None:
+            continue
+        try:
+            score = tuple(_int_or_none(request.form.get(f"{key}_{match_id}")) for key in _SCORE_KEYS)
+        except TournamentError as error:
+            errors.append(f"{_batch_label(db, match)}: {error}")
+            continue
+        # Desempate no modo Pênaltis: o placar fica 0 x 0 (campos escondidos), só os pênaltis são digitados.
+        typed = score[2:] if match["decider"] == "pk" else score[:2]
+        if all(value is None for value in typed):
+            continue
+        if any(value is None for value in typed):
+            errors.append(f"{_batch_label(db, match)}: informe os dois lados do placar.")
+            continue
+        if match["status"] == "confirmed" and score[:2] == (match["home_goals"], match["away_goals"]) and (
+                f"home_pens_{match_id}" not in request.form
+                or score[2:] == (match["home_pens"], match["away_pens"])):
+            continue  # igual ao que já vale
+        db.execute("SAVEPOINT batch_result")
+        try:
+            reports.resolve(db, current, match_id, score, user_id=user_id, entry=organizer)
+        except (TournamentError, InsufficientFunds, ValueError) as error:
+            db.execute("ROLLBACK TO batch_result")
+            errors.append(f"{_batch_label(db, match)}: {error}")
+        else:
+            saved += 1
+        db.execute("RELEASE batch_result")
+    db.commit()
+    if saved:
+        flash(f"{saved} placar{'es' if saved != 1 else ''} salvo{'s' if saved != 1 else ''}.", "success")
+    if errors:
+        flash("Não foram salvos: " + " · ".join(errors), "error")
+    if not saved and not errors:
+        flash("Nenhum placar foi alterado.", "info")
+    notify.check_completion(db, tournament)
+    return redirect(target)
+
+
+def _remaining_matches(db, tournament, view):
+    """"Empate em jogos restantes": os jogos sem resultado confirmado da fase de
+    tabela atual (view: a última de _stage_views), por card de rodada - [{"label":
+    "Rodada 3 · Volta", "matches": [...]}] -, ou None fora dela (mata-mata, fase
+    encerrada, campeonato parado)."""
+    if (tournament["status"] != "running" or view is None or view["stage"]["kind"] == "knockout"
+            or view["stage"]["status"] != "running" or not view["round_cards"]):
+        return None
+    blocks = []
+    for rnd in view["round_cards"]:
+        parts = [(" · Ida", rnd["legs"][0]), (" · Volta", rnd["legs"][1])] if rnd["legs"] else [("", rnd["matches"])]
+        for suffix, matches in parts:
+            open_ = [m for m in matches if m["status"] != "confirmed"]
+            if open_:
+                blocks.append({"label": rnd["name"] + suffix, "matches": open_})
+    return blocks
+
+
+def _after_advance(db, tournament, done=""):
+    """Depois de gerar a próxima fase (store.advance): na Ordem dinâmica do
+    mata-mata, a chave em rascunho para conferir (os e-mails saem ao confirmar);
+    senão, os e-mails da fase nova. done: o que veio antes, no começo do aviso."""
+    updated = store.get_tournament(db, tournament["id"])
+    if store.arranging_stage(db, updated):
+        flash(done + "Mata-mata montado: confira as chaves, arraste os jogadores se quiser e confirme o chaveamento "
+              "para liberar os jogos.", "success")
+        return redirect(url_for("tournaments.manage", slug=tournament["slug"], _anchor="chaveamento"))
+    flash(done + "Próxima fase gerada.", "success")
+    notify.stage_started(db, updated)
+    return redirect(url_for("tournaments.manage", slug=tournament["slug"]))
+
+
+@bp.post("/<slug>/empate-restantes")
+@manager_required
+def draw_remaining(tournament):
+    """Empate em jogos restantes: 0 x 0 em todos os jogos sem resultado confirmado
+    da fase de tabela atual (os que a janela de confirmação mostrou, em "jogo") e o
+    fluxo segue - gera a próxima fase (store.advance) ou, na última, encerra o
+    campeonato e paga o prêmio (store.finish). Tudo numa transação: se a fase
+    seguinte ou o encerramento falhar, nenhum placar fica gravado."""
+    db = get_db()
+    back = url_for("tournaments.manage", slug=tournament["slug"])
+    stages = _stage_views(db, tournament)
+    blocks = _remaining_matches(db, tournament, stages[-1] if stages else None)
+    if not blocks:
+        flash("Não há jogos restantes para empatar nesta fase.", "error")
+        return redirect(back)
+    remaining = [m["id"] for block in blocks for m in block["matches"]]
+    asked = sorted(int(value) for value in request.form.getlist("jogo") if value.isdigit())
+    if asked != sorted(remaining):
+        flash("Os jogos restantes mudaram desde que a página foi aberta (alguém lançou um placar): "
+              "confira a lista de novo.", "error")
+        return redirect(back)
+    user_id, organizer = _result_actor(db, tournament)
+    next_stage = store.has_next_stage(tournament, stages[-1]["stage"])
+
+    def run(db, t):
+        for match_id in remaining:
+            reports.resolve(db, t, match_id, (0, 0, None, None), user_id=user_id, entry=organizer,
+                            comment="Empate em jogos restantes, definido no Gerenciar.")
+        (store.advance if next_stage else store.finish)(db, store.get_tournament(db, t["id"]))
+    if not _run(run, tournament, None):
+        return redirect(back)
+    done = f"{len(remaining)} jogo{'s' if len(remaining) != 1 else ''} empatado{'s' if len(remaining) != 1 else ''} em 0 x 0. "
+    if next_stage:
+        return _after_advance(db, tournament, done)
+    flash(done + "Campeonato encerrado e prêmio distribuído!", "success")
+    return redirect(url_for("tournaments.show", slug=tournament["slug"], aba="geral"))
 
 
 # --- "Selecionar placar": o card do Ao vivo de um jogo jogado sem a ligação automática ---
@@ -3776,15 +3917,7 @@ def _auto_confirm_reports():
 @manager_required
 def advance(tournament):
     if _run(store.advance, tournament, None):
-        db = get_db()
-        updated = store.get_tournament(db, tournament["id"])
-        if store.arranging_stage(db, updated):
-            # Ordem dinâmica do mata-mata: os e-mails dos jogos saem quando a chave for confirmada.
-            flash("Mata-mata montado: confira as chaves, arraste os jogadores se quiser e confirme o chaveamento "
-                  "para liberar os jogos.", "success")
-            return redirect(url_for("tournaments.manage", slug=tournament["slug"], _anchor="chaveamento"))
-        flash("Próxima fase gerada.", "success")
-        notify.stage_started(db, updated)
+        return _after_advance(get_db(), tournament)
     return redirect(url_for("tournaments.manage", slug=tournament["slug"]))
 
 

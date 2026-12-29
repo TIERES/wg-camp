@@ -193,14 +193,16 @@
 {# Botões Ida/Volta que giram entre duas listas de jogos (aba Jogos, Gerenciar).
    caller(0) desenha a ida e caller(1) a volta. Abre na volta quando ela já tem
    placar ou a ida está toda confirmada. title: o nome do card (a rodada), na
-   mesma linha dos botões. #}
-{% macro leg_flip(ida, volta, counts=false, title='') -%}
-{% set show_back = volta|rejectattr('status', 'eq', 'scheduled')|list or not ida|rejectattr('status', 'eq', 'confirmed')|list %}
+   mesma linha dos botões. toggle=false: sem os botões no card - um Ida/Volta só gira
+   todos os cards da seção ([data-leg-all], Seus jogos pendentes); side: o lado em que
+   o card abre ('0' ida, '1' volta), o mesmo de todos. #}
+{% macro leg_flip(ida, volta, counts=false, title='', toggle=true, side=none) -%}
+{% set show_back = (side == '1') if side is not none else (volta|rejectattr('status', 'eq', 'scheduled')|list or not ida|rejectattr('status', 'eq', 'confirmed')|list) %}
 <div class="leg-box">
   {% if title %}<div class="leg-head"><h4 class="round-title">{{ title }}</h4>{% endif %}
-  <div class="leg-toggle" role="group" aria-label="Escolher os jogos{% if title %} da {{ title }}{% endif %}">
+  {% if toggle %}<div class="leg-toggle" role="group" aria-label="Escolher os jogos{% if title %} da {{ title }}{% endif %}">
     <button type="button" data-leg="0" aria-pressed="{{ 'false' if show_back else 'true' }}">Ida{% if counts %} <small>({{ ida|selectattr('status', 'eq', 'confirmed')|list|length }}/{{ ida|length }})</small>{% endif %}</button><button type="button" data-leg="1" aria-pressed="{{ 'true' if show_back else 'false' }}">Volta{% if counts %} <small>({{ volta|selectattr('status', 'eq', 'confirmed')|list|length }}/{{ volta|length }})</small>{% endif %}</button>
-  </div>{% if title %}</div>{% endif %}
+  </div>{% endif %}{% if title %}</div>{% endif %}
   <div class="tie-flip{% if show_back %} flipped{% endif %}">
     <div class="leg-face front"{% if show_back %} inert{% endif %}>{{ caller(0) }}</div>
     <div class="leg-face back"{% if not show_back %} inert{% endif %}>{{ caller(1) }}</div>

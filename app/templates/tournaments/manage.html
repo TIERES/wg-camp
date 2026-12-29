@@ -2,26 +2,33 @@
 {# O inscrito: o jogador ou, na equipe de dupla completa, "A & B". #}
 {% macro who(e) %}{{ e.username }}{% if e.partner_username %} &amp; {{ e.partner_username }}{% endif %}{% endmacro %}
 {% macro who_avatars(e) %}{{ avatar_button(e.player_id, e.username) }}{% if e.partner_id %}{{ avatar_button(e.partner_id, e.partner_username) }}{% endif %}{% endmacro %}
-{# Formulários de resultado de uma lista de jogos (com ou sem Ida/Volta). #}
-{% macro result_forms(ms) %}{% for m in ms %}{% set shown = m if m.status == 'confirmed' else reported_score(m) %}
-    <form method="post" action="{{ url_for('tournaments.result', slug=t.slug, match_id=m.id) }}" class="result-form{% if m.status == 'confirmed' %} done{% endif %}" id="jogo-{{ m.id }}" data-entries="{{ m.home_entry_id }} {{ m.away_entry_id }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{# O valor de um campo de placar: o resultado confirmado; o placar reportado ou contestado fica só no fundo do
+   campo (placeholder), para o Salvar placares não confirmar sem querer - digitar é que define. #}
+{% macro score_value(m, rep, key) %}{% if m.status == 'confirmed' %}{% if m[key] is not none %} value="{{ m[key] }}"{% endif %}{% elif rep and rep[key] is not none %} placeholder="{{ rep[key] }}"{% endif %}{% endmacro %}
+{# As linhas de resultado de uma lista de jogos (com ou sem Ida/Volta), dentro do formulário de todos os jogos da
+   fase (form#placares - "Salvar placares", tournaments.results_batch): os campos levam o id do jogo
+   (home_goals_<jogo>...) e, em branco, o jogo fica como está. data-open: jogo sem resultado confirmado (o filtro
+   "Partidas sem placar"). Apagar / Liberar novo reporte é só daquele jogo: vai pelo form#apagar-jogo
+   (tournaments.result), fora do formulário dos placares - o Enter num placar nunca apaga nada. #}
+{% macro result_forms(ms) %}{% for m in ms %}{% set rep = reported_score(m) %}
+    <div class="result-form{% if m.status == 'confirmed' %} done{% endif %}" id="jogo-{{ m.id }}" data-entries="{{ m.home_entry_id }} {{ m.away_entry_id }}" data-open="{{ 0 if m.status == 'confirmed' else 1 }}">
+      <input type="hidden" name="jogo" value="{{ m.id }}">
       <span class="home">{{ side_name(names, m, 'home') }}</span>
       {% if m.decider == 'pk' %}{# Desempate só de pênaltis (modo Pênaltis do jogo): o placar fica 0 x 0. #}
-      <span class="goals pk-goals"><input type="hidden" name="home_goals" value="0"><input type="hidden" name="away_goals" value="0"><input type="number" name="home_pens" min="0" max="99" value="{{ shown.home_pens if shown and shown.home_pens is not none }}" required aria-label="Pênaltis do mandante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> x <input type="number" name="away_pens" min="0" max="99" value="{{ shown.away_pens if shown and shown.away_pens is not none }}" required aria-label="Pênaltis do visitante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> <small class="muted">pên.</small></span>
+      <span class="goals pk-goals"><input type="hidden" name="home_goals_{{ m.id }}" value="0"><input type="hidden" name="away_goals_{{ m.id }}" value="0"><input type="number" name="home_pens_{{ m.id }}" min="0" max="99"{{ score_value(m, rep, 'home_pens') }} aria-label="Pênaltis do mandante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> x <input type="number" name="away_pens_{{ m.id }}" min="0" max="99"{{ score_value(m, rep, 'away_pens') }} aria-label="Pênaltis do visitante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> <small class="muted">pên.</small></span>
       {% else %}
-      <span class="goals"><input type="number" name="home_goals" min="0" max="99" value="{{ shown.home_goals if shown and shown.home_goals is not none }}" required aria-label="Gols do mandante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> x <input type="number" name="away_goals" min="0" max="99" value="{{ shown.away_goals if shown and shown.away_goals is not none }}" required aria-label="Gols do visitante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"></span>
+      <span class="goals"><input type="number" name="home_goals_{{ m.id }}" min="0" max="99"{{ score_value(m, rep, 'home_goals') }} aria-label="Gols do mandante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"> x <input type="number" name="away_goals_{{ m.id }}" min="0" max="99"{{ score_value(m, rep, 'away_goals') }} aria-label="Gols do visitante" class="score-{{ m.status }}" title="{{ score_tips[m.status] }}"></span>
       {% endif %}
       <span class="away">{{ side_name(names, m, 'away') }}</span>
-      {% if m.id in decisive and m.decider != 'pk' %}<span class="pens" data-agg="{{ decisive[m.id]|join(',') }}">{{ 'Empate no agregado' if decisive[m.id] != (0, 0) else 'Empate' }}, pênaltis: <input type="number" name="home_pens" min="0" max="99" value="{{ m.home_pens if m.home_pens is not none }}" aria-label="Pênaltis mandante"> x <input type="number" name="away_pens" min="0" max="99" value="{{ m.away_pens if m.away_pens is not none }}" aria-label="Pênaltis visitante"></span>{% endif %}
-      {# Antes do Salvar: "Ver placar" (o card do jogo no Ao vivo - live.linked_cards) ou, sem ele,
-         "Selecionar placar" (a janela com os cards ainda sem jogo - _pick_dialog.html). #}
+      {% if m.id in decisive and m.decider != 'pk' %}<span class="pens" data-agg="{{ decisive[m.id]|join(',') }}">{{ 'Empate no agregado' if decisive[m.id] != (0, 0) else 'Empate' }}, pênaltis: <input type="number" name="home_pens_{{ m.id }}" min="0" max="99" value="{{ m.home_pens if m.home_pens is not none }}" aria-label="Pênaltis mandante"> x <input type="number" name="away_pens_{{ m.id }}" min="0" max="99" value="{{ m.away_pens if m.away_pens is not none }}" aria-label="Pênaltis visitante"></span>{% endif %}
+      {# "Ver placar" (o card do jogo no Ao vivo - live.linked_cards) ou, sem ele, "Selecionar placar" (a janela
+         com os cards ainda sem jogo - _pick_dialog.html). #}
       {% set card_url = live_cards.get(m.id) %}
       {% set view_card %}{% if card_url %}<a class="button secondary" href="{{ card_url }}" title="Ver o card desta partida no Ao vivo">Ver placar</a>{% endif %}{% endset %}
       <span class="result-buttons">
-        {{ view_card if card_url else pick_button(t.slug, m, entry_nicks[m.home_entry_id], entry_nicks[m.away_entry_id]) }}<button name="acao" value="salvar">{{ 'Corrigir' if m.status == 'confirmed' else 'Salvar' }}</button>{% if m.status == 'confirmed' %}<button name="acao" value="apagar" class="secondary btn-left" formnovalidate>Apagar</button>{% elif m.status in ('reported', 'disputed') %}<button name="acao" value="apagar" class="secondary btn-left" formnovalidate title="Descarta o placar enviado e deixa os jogadores reportarem de novo">Liberar novo reporte</button>{% endif %}
+        {{ view_card if card_url else pick_button(t.slug, m, entry_nicks[m.home_entry_id], entry_nicks[m.away_entry_id]) }}{% if m.status == 'confirmed' %}<button form="apagar-jogo" formaction="{{ url_for('tournaments.result', slug=t.slug, match_id=m.id) }}" name="acao" value="apagar" class="secondary btn-left">Apagar</button>{% elif m.status in ('reported', 'disputed') %}<button form="apagar-jogo" formaction="{{ url_for('tournaments.result', slug=t.slug, match_id=m.id) }}" name="acao" value="apagar" class="secondary btn-left" title="Descarta o placar enviado e deixa os jogadores reportarem de novo">Liberar novo reporte</button>{% endif %}
         {{ status_chip(m) }} <a class="button secondary" href="{{ url_for('tournaments.match', slug=t.slug, match_id=m.id) }}">Detalhes</a></span>
-    </form>
+    </div>
     {% endfor %}
 {% endmacro %}
 
@@ -92,6 +99,31 @@
       <p>A chave do mata-mata{{ ' em rascunho' if bracket_board }} é apagada e a {{ undo_advance_from }} volta a ficar completa, com a classificação e os resultados como estão. Para sortear de novo, use <em>Gerar próxima fase (mata-mata)</em>.</p>
       {% if not bracket_board %}<p>Os inscritos recebem um e-mail avisando que houve uma discordância no sorteio do mata-mata e que ele será refeito.</p>{% endif %}
     {% endcall %}
+  {% endif %}
+  {% if draw_rest %}{% set draw = namespace(count=0) %}{% for block in draw_rest %}{% set draw.count = draw.count + block.matches|length %}{% endfor %}
+    {# Empate em jogos restantes (tournaments.draw_remaining): a janela mostra os jogos que ficam 0 x 0; ao confirmar,
+       a fase é encerrada (próxima fase) ou o campeonato (prêmio). O "jogo" de cada um vai junto: se a lista mudou
+       (alguém lançou um placar), nada é gravado. #}
+    <button type="button" class="secondary" data-dialog="empate-restantes" aria-haspopup="dialog">Empate em jogos restantes ({{ draw.count }})</button>
+    <p class="muted">Coloca 0 x 0 nos {{ draw.count }} jogo{{ 's' if draw.count != 1 }} ainda sem resultado da fase ({{ current.stage.name }}). Você confere a lista antes; ao confirmar, {{ 'a fase é encerrada e o mata-mata é gerado' if draw_next else 'o campeonato é encerrado e o prêmio é pago' }}.</p>
+    <dialog class="form-dialog draw-dialog" id="empate-restantes" aria-labelledby="empate-restantes-titulo">
+      <form method="post" action="{{ url_for('tournaments.draw_remaining', slug=t.slug) }}" class="form-dialog-body">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h2 id="empate-restantes-titulo">Empate em jogos restantes</h2>
+        <p>{{ 'Estes ' ~ draw.count ~ ' jogos ficam' if draw.count != 1 else 'Este jogo fica' }} <strong>0 x 0</strong>:</p>
+        <div class="draw-list">
+        {% for block in draw_rest %}
+          <h3 class="round-title">{{ block.label }}</h3>
+          {% for m in block.matches %}{% set rep = reported_score(m) %}
+          <div class="match-line"><input type="hidden" name="jogo" value="{{ m.id }}"><span class="home">{{ side_name(names, m, 'home') }}</span><span class="score">0 x 0</span><span class="away">{{ side_name(names, m, 'away') }}</span></div>
+          {% if rep %}<small class="draw-note">Tinha um placar {{ 'contestado' if m.status == 'disputed' else 'reportado' }} ({{ rep.home_goals }} x {{ rep.away_goals }}), que é descartado.</small>{% endif %}
+          {% endfor %}
+        {% endfor %}
+        </div>
+        <p><strong>Ao confirmar:</strong> {% if draw_next %}a fase ({{ current.stage.name }}) é encerrada, com os resultados travados, e o mata-mata é gerado{% else %}o campeonato é encerrado e o prêmio é pago; depois disso nada mais muda{% endif %}.</p>
+        <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>{{ 'Confirmar e gerar o mata-mata' if draw_next else 'Confirmar e encerrar o campeonato' }}</button></div>
+      </form>
+    </dialog>
   {% endif %}
   {% if can_advance %}
     <form method="post" action="{{ url_for('tournaments.advance', slug=t.slug) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Gerar próxima fase (mata-mata)</button></form>
@@ -165,20 +197,25 @@
 {% endif %}
 
 {% if current and t.status == 'running' and not bracket_board %}
-<section>
+<section id="resultados">
   <h2>Resultados: {{ current.stage.name }}</h2>
-  <p class="muted">Os próprios jogadores reportam e confirmam os placares; aqui você pode definir ou corrigir qualquer um. Lance o placar do tempo normal. No mata-mata, se o confronto terminar empatado (no agregado, no caso de ida e volta), informe também os pênaltis do último jogo. Corrigir um placar já lançado estorna o W$ do resultado anterior.</p>
-  {# Filtro por Time/Jogador 1 e 2 (static/js/result-filter.js): só os jogos de quem foi escolhido - com os dois,
-     só os jogos entre eles -, sem recarregar; a escolha fica guardada na aba (volta depois do Salvar). #}
+  <p class="muted">Os próprios jogadores reportam e confirmam os placares; aqui você pode definir ou corrigir qualquer um. Digite os placares em todos os cards (ida e volta) e use <strong>Salvar placares</strong> uma vez só: jogo em branco fica como está. Lance o placar do tempo normal; no desempate com pênaltis, informe também os pênaltis. Um placar reportado ou contestado aparece apagado no campo: digite-o para confirmar. Corrigir um placar já lançado estorna o W$ do resultado anterior.</p>
+  {# Filtros (static/js/result-filter.js), sem recarregar: Time/Jogador 1 e 2 - só os jogos de quem foi escolhido,
+     com os dois só os jogos entre eles - e "Partidas sem placar" (os jogos sem resultado confirmado). A escolha
+     fica guardada na aba (volta depois do Salvar placares). #}
   {% set stage_entries = entries|selectattr('id', 'in', current.entry_ids)|list %}
-  {% if stage_entries|length > 2 %}
   <div class="match-filter result-filter" data-result-filter="{{ t.slug }}">
+    {% if stage_entries|length > 2 %}
     {{ entry_picker('filtro_1', stage_entries, names, label='Time/Jogador 1', field_id='filtro-jogador-1') }}
     {{ entry_picker('filtro_2', stage_entries, names, label='Time/Jogador 2', field_id='filtro-jogador-2') }}
+    {% endif %}
+    <button type="button" class="secondary filter-toggle" data-result-filter-open aria-pressed="false">Partidas sem placar <small data-count></small></button>
     <button type="button" class="secondary" data-result-filter-clear hidden>Limpar filtro</button>
   </div>
   <p class="muted match-filter-empty" data-result-filter-empty hidden>Nenhum jogo com esse filtro nesta fase.</p>
-  {% endif %}
+  {# Os placares de todos os jogos num formulário só (tournaments.results_batch, static/js/result-batch.js). #}
+  <form method="post" action="{{ url_for('tournaments.results_batch', slug=t.slug) }}" id="placares" class="result-batch" data-batch novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div data-result-filter-list>
   {% if current.round_cards %}
   {# Fase de tabela (pontos corridos, grupos, suíço): um card por rodada, até 3 por linha (2 e 1 nas
@@ -221,8 +258,17 @@
   {% endfor %}
   {% endif %}
   </div>
+  <div class="card-actions result-save-bar">
+    <button data-batch-save>Salvar placares</button>
+    <button type="button" class="secondary btn-left" data-batch-undo hidden>Desfazer alterações</button>
+    <span class="muted" data-batch-status role="status">Digite os placares nos cards e salve todos de uma vez.</span>
+  </div>
+  </form>
+  {# Apagar / Liberar novo reporte de um jogo (o formaction do botão leva o jogo). #}
+  <form method="post" id="apagar-jogo" hidden><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>
   {{ pick_dialog() }}
-  {% if stage_entries|length > 2 %}<script src="{{ url_for('static', filename='js/result-filter.js', v='20261222a') }}" defer></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/result-filter.js', v='20261229a') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/result-batch.js', v='20261229a') }}" defer></script>
 </section>
 {% endif %}
 
@@ -621,8 +667,8 @@
 <script src="{{ url_for('static', filename='js/steps.js', v='20261201') }}"></script>
 <script src="{{ url_for('static', filename='js/upload-progress.js', v='20261126a') }}"></script>
 <script src="{{ url_for('static', filename='js/archive-progress.js') }}"></script>
-<script src="{{ url_for('static', filename='js/pens.js') }}"></script>
-<script src="{{ url_for('static', filename='js/leg-flip.js', v='20261201') }}" defer></script>
+<script src="{{ url_for('static', filename='js/pens.js', v='20261229a') }}"></script>
+<script src="{{ url_for('static', filename='js/leg-flip.js', v='20261229a') }}" defer></script>
 {% if editing %}
 {% include 'tournaments/_tournament_fields_js.html' %}
 <script src="{{ url_for('static', filename='js/wcash-mask.js') }}"></script>
