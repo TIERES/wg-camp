@@ -17,6 +17,11 @@ gunicorn por minutos). Depois dos dois PUTs, espera o archive.org listar os
 dois com o MD5 do zip - só então a versão passa a ser a "última" da página
 (site_settings broadcast_package). A situação do envio fica em
 broadcast_package_upload (barra de progresso: static/js/archive-progress.js).
+
+A versão feita pela Jenkins não passa por aqui: ela vai para /updates/broadcaster/
+neste servidor (Caddy) e o wecamp-broadcaster-pacote (kaillera-client,
+jenkins/servidor) a leva ao archive.org. Enquanto isso o broadcast_package
+aponta para a cópia daqui e o broadcaster-envio.json existe (ver _pending).
 """
 import hashlib
 import json
@@ -69,6 +74,15 @@ def _busy(state):
     return datetime.now(timezone.utc) - datetime.fromisoformat(state["updated_at"]) < STALE
 
 
+def _pending():
+    """A versão da Jenkins que ainda espera o archive.org ({} se não há)."""
+    try:
+        state = json.loads((Path(current_app.instance_path) / "broadcaster-envio.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {"version": state.get("versao"), "since": state.get("desde"), "error": state.get("erro")}
+
+
 def configured():
     return bool(current_app.config.get("IA_ACCESS_KEY") and current_app.config.get("IA_SECRET_KEY"))
 
@@ -80,7 +94,7 @@ def info():
     return {"version": current.get("version"), "url": current.get("url"), "at": current.get("at"),
             "size_mb": round(current["size"] / 1048576) if current.get("size") else None,
             "latest_url": download_url(ITEM, LATEST_NAME), "folder_url": FOLDER_URL,
-            "busy": _busy(upload), "upload": upload, "configured": configured()}
+            "busy": _busy(upload), "upload": upload, "pending": _pending(), "configured": configured()}
 
 
 def status():
@@ -132,6 +146,9 @@ def start_upload(upload):
         return False, "As chaves do archive.org não estão configuradas neste servidor."
     if _busy(_load("broadcast_package_upload")):
         return False, "Já há um pacote sendo enviado para o archive.org. Espere ele terminar."
+    pending = _pending()
+    if pending:
+        return False, f"A versão {pending['version']} da Jenkins ainda está indo para o archive.org. Espere ela terminar."
     if not upload or not upload.filename:
         return False, "Selecione o zip do pacote."
     version = version_from_filename(upload.filename)

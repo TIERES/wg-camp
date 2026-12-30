@@ -54,14 +54,16 @@ def meta_header_value(value):
 
 
 def upload_file(identifier, file_path, access_key, secret_key, remote_name=None,
-                content_type="application/octet-stream", item_metadata=None, progress=None):
+                content_type="application/octet-stream", item_metadata=None, progress=None,
+                derive=True):
     """PUTs file_path into item `identifier` as `remote_name` (defaults to
     the local basename). With `item_metadata` ({"collection":..,
     "title":.., ...}) the item is created on first upload; without it the
     item must already exist, and its metadata is left untouched. Returns
     the file's direct download URL. Raises ArchiveOrgError on any non-2xx
     response or connection failure. `progress(sent, total)` follows the bytes
-    sent (see _ProgressReader)."""
+    sent (see _ProgressReader). `derive=False` skips the derivatives task (a zip
+    has none), one job less in the archive.org queue."""
     if not access_key or not secret_key:
         raise ArchiveOrgError("Chaves do archive.org não configuradas.")
 
@@ -74,6 +76,8 @@ def upload_file(identifier, file_path, access_key, secret_key, remote_name=None,
         "Content-Length": str(size),
         "Content-Type": content_type,
     }
+    if not derive:
+        headers["x-archive-queue-derive"] = "0"
     if item_metadata is not None:
         headers["x-archive-auto-make-bucket"] = "1"
         headers["x-archive-meta-mediatype"] = "data"
