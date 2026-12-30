@@ -105,7 +105,7 @@ class UpdatesTest(unittest.TestCase):
         self.assertNotIn(b"RetroArch-TIERES-light.zip", response.data)
 
     def test_retroarch_cards_follow_the_published_package(self):
-        # the release swaps the updater's manifest only after the zips are on archive.org
+        # the release swaps the updater's manifest only after the zips are on this server
         self._write_pacote_manifest("RetroArch-1.16.0.FFW.TIERES.0.20", "v.TIERES.0.42")
         page = self.app.test_client().get("/").data
         self.assertIn("Emulador RetroArch FFW TIERES 0.20".encode("utf-8"), page)
@@ -121,6 +121,32 @@ class UpdatesTest(unittest.TestCase):
         self.assertIn("Já tem o RetroArch FFW TIERES (0.1 a 0.19)?".encode("utf-8"), page)
         self.assertEqual(self._full_zip_links(page), [b"RetroArch-1.16.0.FFW.TIERES.0.20.zip",
                                                       b"RetroArch-1.16.0.FFW.TIERES.0.20.light.zip"])
+
+    def test_release_links_point_here_until_archive_org_confirms(self):
+        """Enquanto o pacote está no release-envio.json, os zips dele saem deste servidor."""
+        nome = "RetroArch-1.16.0.FFW.TIERES.0.20"
+        aqui = f'href="/updates/release/{nome}/{nome}.zip"'.encode()
+        archive = b'href="https://archive.org/download/one-two-iso/'
+        moderno = b"RetroArch-TIERES-Graficos-PC-Moderno.zip"
+        estado = Path(self.app.instance_path) / "release-envio.json"
+        estado.write_text(json.dumps({nome: {"publicado": False, "arquivos": [
+            {"nome": f"{nome}.zip"}, {"nome": f"{nome}.light.zip"}, {"nome": moderno.decode()}]}}), encoding="utf-8")
+        self.addCleanup(estado.unlink, missing_ok=True)
+        get = lambda: self.app.test_client().get("/").data  # noqa: E731
+        # ainda não publicado no atualizador: o card continua na versão anterior
+        self._write_pacote_manifest("RetroArch-1.16.0.FFW.TIERES.0.19", "v.TIERES.0.41")
+        self.assertNotIn(b"/updates/release/", get())
+        self._write_pacote_manifest(nome, "v.TIERES.0.42")
+        page = get()
+        self.assertIn(aqui, page)
+        self.assertIn(f'href="/updates/release/{nome}/'.encode() + moderno, page)
+        self.assertIn(archive + b"RetroArch-TIERES-Graficos-PC-Antigo.zip", page)
+        # confirmado (sem o pacote) ou arquivo estragado: archive.org
+        for texto in ("{}", "x", "[]", json.dumps({nome: None})):
+            estado.write_text(texto, encoding="utf-8")
+            page = get()
+            self.assertNotIn(b"/updates/release/", page)
+            self.assertIn(archive + nome.encode() + b".zip", page)
 
     def _set_package_news(self, valor):
         from app.db import set_setting

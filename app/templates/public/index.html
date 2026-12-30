@@ -23,7 +23,7 @@
       <p>Baixe o RetroArch FFW TIERES {{ pacote.versao }} completo, já configurado com o plugin Kaillera netplay {{ pacote.plugin }} (Memory Card Online, MultiTap, chamada de voz no Discord, placar ao vivo no WE Camp com cartões, estatísticas e pênaltis cobrança a cobrança, e contusões do Master League; cruz vermelha quando uma lesão tira o jogador de campo; Reconectar com até 3 pontos salvos por partida, escolhidos numa lista com a imagem e o minuto do jogo, retomada automática depois que os dois jogadores carregam e a opção de seguir pela timeline) para jogos online e acompanhamento de partidas ao vivo! Já vem com o gráfico PC Antigo (VGA onboard); se você tem placa de vídeo dedicada, instale o PC Moderno do Pack de Gráficos abaixo. Ideal para quem ainda não tem o RetroArch. Depois de instalado, ele se atualiza sozinho: quando sai uma versão nova, o Kaillera avisa ao abrir, baixa só o que mudou e reinicia o RetroArch.</p>
       {% endif %}
     </div>
-    <a class="button" href="https://archive.org/download/one-two-iso/{{ pacote.zip }}" rel="noopener noreferrer" target="_blank">Baixar RetroArch (x64)</a>
+    <a class="button" href="{{ pacote.zip_url }}" rel="noopener noreferrer" target="_blank">Baixar RetroArch (x64)</a>
   </section>
   {% if mostrar_atualizacao_manual %}
   <section class="emulator-download" aria-labelledby="emulator-light-title">
@@ -52,7 +52,7 @@
       <p><strong>Chamada de voz no Discord.</strong> <a href="{{ url_for('players.account') }}">Vincule seu Discord na sua conta do WE Camp</a> (você também entra no servidor Discord da WE Camp). No início de cada partida no Kaillera (Server ou P2P) com 2 ou mais jogadores vinculados, o WE Camp cria um canal de voz só para a sala: quem estiver no canal "Aguardando partida" entra sozinho; para os outros, o canal abre no Discord, é só clicar em "Entrar". Para ficar fora da chamada, desmarque "Participar da chamada de voz no Discord nas partidas" no botão "Conta WE Camp".</p>
       <p><strong>Jogue com quem está na mesma versão:</strong> com versões diferentes, o Kaillera avisa que a partida pode dessincronizar.</p>
     </div>
-    <a class="button" href="https://archive.org/download/one-two-iso/{{ pacote.light }}" rel="noopener noreferrer" target="_blank">Baixar atualização light (x64)</a>
+    <a class="button" href="{{ pacote.light_url }}" rel="noopener noreferrer" target="_blank">Baixar atualização light (x64)</a>
   </section>
   {% endif %}
   <section class="emulator-download" aria-labelledby="graphics-title">
@@ -61,8 +61,8 @@
       <p>Escolha o visual do PlayStation de acordo com o seu PC e extraia o zip dentro da pasta do RetroArch FFW TIERES (a mesma do retroarch.exe), substituindo os arquivos. <strong>PC Antigo (VGA onboard)</strong>: Resolução Aprimorada e imagem suavizada, sem filtros; é leve e já vem na versão completa. <strong>PC Moderno (VGA dedicada)</strong>: filtro SMAA + FSR, sem serrilhado, para quem tem placa de vídeo dedicada. Dá para trocar de um para o outro quando quiser, e a sincronia não muda: você joga online com quem usa o outro pack.</p>
     </div>
     <div class="button-stack">
-      <a class="button" href="https://archive.org/download/one-two-iso/RetroArch-TIERES-Graficos-PC-Antigo.zip" rel="noopener noreferrer" target="_blank">Baixar PC Antigo (VGA onboard)</a>
-      <a class="button" href="https://archive.org/download/one-two-iso/RetroArch-TIERES-Graficos-PC-Moderno.zip" rel="noopener noreferrer" target="_blank">Baixar PC Moderno (VGA dedicada)</a>
+      <a class="button" href="{{ pacote.graficos_url.antigo }}" rel="noopener noreferrer" target="_blank">Baixar PC Antigo (VGA onboard)</a>
+      <a class="button" href="{{ pacote.graficos_url.moderno }}" rel="noopener noreferrer" target="_blank">Baixar PC Moderno (VGA dedicada)</a>
     </div>
   </section>
   <section class="emulator-download" aria-labelledby="tutorial-title">

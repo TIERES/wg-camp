@@ -64,14 +64,30 @@ def manual_update_cards_visible():
 
 # Cards "Emulador RetroArch FFW TIERES" e "Atualização light": acompanham o pacote
 # publicado no atualizador (PACOTE_DIR/x64.txt, app/updates.py): a linha "pacote"
-# dá a versão e o nome dos zips no archive.org (<pacote>.zip e <pacote>.light.zip),
-# a linha "versao" o plugin que vai dentro deles. O release (job "release" da
-# Jenkins WE Camp) sobe os zips no archive.org e confere o link ANTES de trocar o
-# manifesto, então o card só muda quando o download novo já existe. Sem manifesto
+# dá a versão e o nome dos zips (<pacote>.zip e <pacote>.light.zip), a linha
+# "versao" o plugin que vai dentro deles. O release (job "release" da Jenkins WE
+# Camp) manda os zips para este servidor e confere o link ANTES de trocar o
+# manifesto, então o card só muda quando o download novo já existe. Os links
+# apontam para cá até o archive.org confirmar os zips (_release_files). Sem manifesto
 # (desenvolvimento, testes) ou com ele fora do formato, vale o último release.
 PACOTE_PADRAO = ("RetroArch-1.16.0.FFW.TIERES.0.19", "v.TIERES.0.41")
 _PACOTE_NOME = re.compile(r"RetroArch-1\.16\.0\.FFW\.TIERES\.(\d+)\.(\d+)")
 _PLUGIN_VERSAO = re.compile(r"v\.TIERES\.\d+\.\d+")
+
+
+ARCHIVE_URL = "https://archive.org/download/one-two-iso/"
+GRAPHICS = {"antigo": "RetroArch-TIERES-Graficos-PC-Antigo.zip", "moderno": "RetroArch-TIERES-Graficos-PC-Moderno.zip"}
+
+
+def _release_files(pacote):
+    """Os zips do pacote que ainda estão neste servidor, a caminho do archive.org: o
+    wecamp-release-zips (kaillera-client, jenkins/servidor) os tira do release-envio.json
+    quando o archive.org confirma."""
+    try:
+        estado = json.loads((Path(current_app.instance_path) / "release-envio.json").read_text(encoding="utf-8"))
+        return {arquivo["nome"] for arquivo in estado[pacote]["arquivos"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
 
 
 def published_package():
@@ -89,12 +105,18 @@ def published_package():
         nome, plugin = PACOTE_PADRAO
     maior, menor = (int(n) for n in _PACOTE_NOME.fullmatch(nome).groups())
     versao = f"{maior}.{menor}"
+    daqui = _release_files(nome)
+
+    def link(arquivo):
+        return (f"/updates/release/{nome}/" if arquivo in daqui else ARCHIVE_URL) + arquivo
+
     return {
         "versao": versao,
         "anterior": f"{maior}.{menor - 1}" if menor > 1 else None,
         "plugin": plugin,
-        "zip": f"{nome}.zip",
-        "light": f"{nome}.light.zip",
+        "zip_url": link(f"{nome}.zip"),
+        "light_url": link(f"{nome}.light.zip"),
+        "graficos_url": {pc: link(arquivo) for pc, arquivo in GRAPHICS.items()},
         "novidades": package_news(),
     }
 

@@ -41,9 +41,24 @@
     }
 }
 
+# Zips do release do RetroArch TIERES enquanto o archive.org não confirma o
+# envio (wecamp-release-servidor, no kaillera-client): limita a velocidade para
+# não atrapalhar as partidas, o que o Caddy não faz.
+(release_tieres) {
+    handle /updates/release/* {
+        uri strip_prefix /updates/release
+        reverse_proxy 127.0.0.1:8011 {
+            transport http {
+                keepalive off
+            }
+        }
+    }
+}
+
 we2002.wgs.dev.br {
     import pacote_tieres
     import pacote_broadcaster
+    import release_tieres
     handle {
         import gunicorn
     }
