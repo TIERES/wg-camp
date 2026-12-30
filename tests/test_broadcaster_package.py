@@ -117,6 +117,24 @@ class BroadcasterPackageTest(unittest.TestCase):
                          {"state": "error", "error": "archive.org retornou 503"})
         self.assertEqual(self.tmp_files(), [])
 
+    @mock.patch("app.broadcaster_package.upload_file")
+    @mock.patch("app.broadcaster_package.list_item_files", return_value={})
+    def test_jenkins_version_waiting_for_archive_org(self, listing, upload):
+        """A versão da Jenkins ainda no servidor: a página avisa e o envio à mão espera."""
+        state = Path(self.app.instance_path) / "broadcaster-envio.json"
+        state.write_text(json.dumps({"versao": "2026.12.30", "desde": "2026-12-30T01:00:00+00:00",
+                                     "erro": "archive.org retornou 503"}), encoding="utf-8")
+        self.addCleanup(state.unlink, missing_ok=True)
+        html = self.admin().get("/admin/transmissoes").get_data(as_text=True)
+        self.assertIn("A versão 2026.12.30 já está neste servidor", html)
+        self.assertIn("archive.org retornou 503", html)
+        self.assertNotIn('action="/admin/transmissoes/pacote"', html)
+        self.assertIn("A versão 2026.12.30 da Jenkins ainda está indo", self.send())
+        upload.assert_not_called()
+        state.unlink()
+        self.assertIn('action="/admin/transmissoes/pacote"',
+                      self.admin().get("/admin/transmissoes").get_data(as_text=True))
+
     def test_not_configured(self):
         self.app.config.update(IA_ACCESS_KEY="", IA_SECRET_KEY="")
         self.assertIn("chaves do archive.org não estão configuradas", self.send())

@@ -55,7 +55,7 @@
 <p class="bc-hint"><small>Para um broadcaster da lista, gera um token novo (o antigo deixa de valer). Em "Novo broadcaster...", cadastra outro PC.</small></p>
 
 <h3>Pacote do broadcaster</h3>
-<p class="muted">O zip com tudo que o PC do broadcaster precisa (RetroArch em modo broadcaster, DLL do Kaillera, core, FFmpeg, agente e vídeos). Para gerar uma versão nova, rode o <code>tools\broadcaster\atualizar-pacote.ps1</code> do kaillera-client (branch feature/wecamp-broadcaster): ele baixa a última versão, troca os arquivos compilados e cria o <code>WE-Camp-Broadcaster-&lt;versão&gt;.zip</code>. Enviado aqui, ele vai para o archive.org com o nome da versão (tirada do nome do zip) e também substitui o <code>broadcaster.zip</code> (a última versão).</p>
+<p class="muted">O zip com tudo que o PC do broadcaster precisa (RetroArch em modo broadcaster, DLL do Kaillera, core, FFmpeg, agente e vídeos). A Jenkins (job broadcaster) gera e publica as versões novas. Para gerar uma à mão, rode o <code>tools\broadcaster\atualizar-pacote.ps1</code> do kaillera-client (branch feature/wecamp-broadcaster): ele baixa a última versão, troca os arquivos compilados e cria o <code>WE-Camp-Broadcaster-&lt;versão&gt;.zip</code>. Enviado aqui, ele vai para o archive.org com o nome da versão (tirada do nome do zip) e também substitui o <code>broadcaster.zip</code> (a última versão).</p>
 <div class="bc-row">
   {% if package.version %}<span class="bc-text">Última versão: <strong>{{ package.version }}</strong> · enviada em {{ format_local(package.at, '%d/%m/%Y %H:%M') }}{% if package.size_mb %} · {{ package.size_mb }} MB{% endif %}</span>
   <a class="button" href="{{ package.url }}">Baixar a última versão</a>
@@ -63,7 +63,8 @@
   <a class="button" href="{{ package.latest_url }}">Baixar a última versão</a>{% endif %}
   <a class="button secondary" href="{{ package.folder_url }}" target="_blank" rel="noopener">Todas as versões</a>
 </div>
-{% if package.busy %}<div class="archive-progress" data-archive-status="{{ url_for('broadcaster.package_status') }}" data-done-text="Pacote do broadcaster enviado para o archive.org!"></div>
+{% if package.pending %}<p class="muted"><small>A versão {{ package.pending.version }} já está neste servidor (desde {{ format_local(package.pending.since, '%d/%m/%Y %H:%M') }}) e os broadcasters se atualizam daqui. Falta o archive.org confirmar o envio; depois disso a cópia daqui é excluída.{% if package.pending.error %} Última tentativa: {{ package.pending.error }}{% endif %}</small></p>
+{% elif package.busy %}<div class="archive-progress" data-archive-status="{{ url_for('broadcaster.package_status') }}" data-done-text="Pacote do broadcaster enviado para o archive.org!"></div>
 {% else %}
 {% if package.upload.state == 'error' %}<p class="error"><small>Último envio ({{ package.upload.version }}): {{ package.upload.error }}</small></p>{% endif %}
 <form method="post" action="{{ url_for('broadcaster.package_upload') }}" enctype="multipart/form-data" class="bc-row" data-upload="{{ config.MAX_CONTENT_LENGTH }}" data-upload-label="o pacote">

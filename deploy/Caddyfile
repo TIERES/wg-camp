@@ -28,8 +28,22 @@
     }
 }
 
+# Pacote do broadcaster publicado pela Jenkins (wecamp-broadcaster-pacote, no
+# kaillera-client). Os zips ficam aqui até o archive.org confirmar o envio; o
+# manifesto que os broadcasters leem fica sempre.
+(pacote_broadcaster) {
+    handle /updates/broadcaster/* {
+        uri strip_prefix /updates/broadcaster
+        root * /var/www/arena17/broadcaster
+        @manifesto path *.json
+        header @manifesto Cache-Control "no-cache"
+        file_server
+    }
+}
+
 we2002.wgs.dev.br {
     import pacote_tieres
+    import pacote_broadcaster
     handle {
         import gunicorn
     }
