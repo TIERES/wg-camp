@@ -3,7 +3,7 @@ por vários arquivos do jogo, comprimidos em blocos de 128 x 128 pontos."""
 import struct
 
 from . import lz
-from .pixels import quantize, to15
+from .pixels import quantize, read_png, to15, write_png
 
 MAX_TEAMS = 44
 # Folha que o navegador envia: os três tamanhos, já reduzidos por ele.
@@ -20,6 +20,15 @@ STADIUM_BROKEN = "BIN/GDC_BN.BIN"     # veio estragado na ISO base; vai o da ISO
 
 class FlagSpace(ValueError):
     """As bandeiras comprimidas não couberam no lugar das originais."""
+
+
+def picture(data):
+    """O desenho maior da folha (PNG) como uma imagem comum, 128 x 84: na folha os pontos são mais altos que
+    largos, e aqui a bandeira fica na proporção dela (3 x 2)."""
+    x0, y0, w, h = BIG
+    sheet = read_png(data, SHEET)[2]
+    rows = [[p for p in sheet[y * SHEET[0] + x0:y * SHEET[0] + x0 + w] for _ in range(2)] for y in range(y0, y0 + h)]
+    return write_png(w * 2, h * 3, [p for row in rows for _ in range(3) for p in row])
 
 
 def split(sheet, limit=15):

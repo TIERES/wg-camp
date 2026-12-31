@@ -1,0 +1,38 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import access_label, head with context %}
+{% block title %}{{ season.name }} · WE Camp{% endblock %}
+{% block content %}{{ head() }}
+<div class="page-title te-season-head">{% if season.image %}<img class="te-season-image" src="{{ image_url('torneio', season.image) }}" alt="">{% endif %}<div><h1>{{ season.name }}</h1>
+  <p class="te-season-meta"><span class="badge">{{ access_label(season) }}</span> Organizada por <strong>{{ organizer }}</strong> · {{ season.starts_on|date_br }} a {{ season.ends_on|date_br }} · Pontos corridos{{ ', ida e volta' if season.legs == 2 }}</p>
+  <p class="muted">Compre jogadores, desenhe a bandeira e os uniformes: no fim, todos os times entram na mesma ISO. Cada versão de um jogador (o Ronaldo de 1994, o de 2002) tem um dono só, e um time não pode ter duas versões do mesmo jogador.</p>
+  <p class="muted">As compras usam a sua Carteira W$, a mesma dos campeonatos.{% if season.status == 'open' and not mine %} O seu time começa com o elenco padrão da Master League{% if not returning and season.bonus %} e, na primeira vez em uma temporada de {{ organizer }}, você ganha {{ (season.bonus * 100)|wcash }} para comprar jogadores{% endif %}.{% if season.entry_fee %} A inscrição custa {{ (season.entry_fee * 100)|wcash }}.{% else %} A inscrição é grátis.{% endif %}{% endif %}</p>
+  <p class="muted">Quando o mercado fechar, os times completos vão para a ISO e disputam o campeonato.{% if season.entry_fee %} O prêmio é a soma das inscrições: {{ season.prize_split.replace(',', '% / ') }}% para o 1º, 2º e 3º.{% endif %}{% if season.scorer_prize %} O artilheiro e o líder de assistências também são premiados.{% endif %}</p>
+  <div class="card-actions">
+    {% if slug %}<a class="button" href="{{ url_for('tournaments.show', slug=slug) }}">Ver o campeonato</a>{% endif %}
+    {% if mine %}<a class="button{{ ' secondary' if slug }}" href="{{ url_for('team_editor.squad', season_id=season.id) }}">Meu time: {{ mine[0].name }}</a>
+    {% elif season.status != 'open' %}{% if not slug %}<span class="badge">Inscrições encerradas</span>{% endif %}
+    {% elif teams|length >= season.max_teams %}<span class="badge">Vagas preenchidas</span>
+    {% elif player and no_entry %}<span class="badge">{{ no_entry }}</span>
+    {% elif player %}<button type="button" data-dialog="participar">Participar</button>
+    {% else %}<a class="button" href="{{ url_for('players.login', next=url_for('team_editor.season_page', season_id=season.id)) }}">Entrar para participar</a>{% endif %}
+    {% if manager %}<a class="button secondary" href="{{ url_for('team_editor.manage', season_id=season.id) }}">Gerenciar</a>{% endif %}
+  </div>
+</div></div>
+<h2>Times ({{ teams|length }})</h2>
+{% if teams %}{% call carousel(track_cls='t-cards per-3', total=teams|length) %}{% for team, info, _roster in teams %}
+<article class="t-card no-side te-team">
+  <a class="t-link" href="{{ url_for('team_editor.squad', season_id=season.id) if player and team.player_id == player.id else url_for('team_editor.team_page', season_id=season.id, team_id=team.id) }}" aria-label="Ver o time {{ team.name }}"></a>
+  <div class="te-art">{% if team.flag %}<img class="te-flag" src="{{ url_for('team_editor.image', team_id=team.id, kind='flag', v=team.updated_at) }}" alt="Bandeira do {{ team.name }}">{% else %}<span class="te-flag empty"></span>{% endif %}
+    {% if team.home %}<canvas class="te-mini" data-kit="{{ url_for('team_editor.image', team_id=team.id, kind='home', v=team.updated_at) }}" width="64" height="62" aria-hidden="true"></canvas>{% endif %}</div>
+  <h3>{{ team.name }}</h3><p class="muted">{{ team.owner }} · {{ info.count }}{% if info.count <= slots %}/{{ slots }}{% endif %} jogadores</p>
+</article>{% endfor %}{% endcall %}
+{% else %}<p class="muted">Ninguém se inscreveu ainda.</p>{% endif %}
+{% if player and not mine and season.status == 'open' and not no_entry %}
+<dialog class="form-dialog" id="participar" aria-label="Participar da temporada"><form method="post" action="{{ url_for('team_editor.join', season_id=season.id) }}" class="form-dialog-body">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><h2>Participar</h2>
+  <label>Nome do time<input name="nome" maxlength="12" required autocomplete="off" class="te-upper"><small>Até 12 letras sem acento ou números. Dá para mudar depois.</small></label>
+  <p>O time começa com o elenco padrão da Master League{% if not returning and season.bonus %}, e você ganha {{ (season.bonus * 100)|wcash }} na sua Carteira W$ para comprar jogadores{% endif %}.</p>{% if season.entry_fee %}<p>A inscrição de {{ (season.entry_fee * 100)|wcash }} sai da sua Carteira W$.</p>{% endif %}
+  <label>Sigla<input name="sigla" minlength="3" maxlength="3" required autocomplete="off" class="te-upper"></label>
+  <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>Participar</button></div>
+</form></dialog>{% endif %}
+<script src="{{ url_for('static', filename='js/team-kit.js', v='20270104a') }}" defer></script>
+{% endblock %}

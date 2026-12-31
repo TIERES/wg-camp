@@ -16,22 +16,22 @@
   <symbol id="kick-4" viewBox="0 0 48 48"><path d="M4 26V6h40v20M14 6v20M24 6v20M34 6v20M4 16h40" stroke="#9ca3af" stroke-width="1" fill="none"/><path d="M4 26V6h40v20" stroke="#e5e7eb" stroke-width="2.5" fill="none"/><path d="M24 46a4 1.5 0 0 0 0-3a4 1.5 0 0 0 0 3" fill="#9ca3af"/><use href="#te-ball" x="24" y="38"/></symbol>
   <symbol id="kick-5" viewBox="0 0 48 48"><path d="M6 13q18 7 36 0v22q-18 7-36 0z" fill="#facc15" stroke="#a16207" stroke-width="1.5"/><path d="M6 17q18 7 36 0M6 31q18 7 36 0" stroke="#a16207" fill="none"/><path d="M28.5 23.500a5.5 5.5 0 1 0 0 6" stroke="#111827" stroke-width="3" fill="none" stroke-linecap="round"/></symbol>
 </defs></svg>
-<form method="post" class="te-plan" data-plan{% if season.status == 'open' %} data-save{% endif %}>
+<form method="post" class="te-plan{{ '' if editing else ' te-view' }}" data-plan{% if editing %} data-save{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h2>Cobradores</h2>
-  <p class="muted">Clique na cobrança e depois no titular que vai bater para comparar os dois e confirmar, ou arraste a cobrança até ele para trocar direto. O mesmo jogador pode ter várias, e o goleiro também pode cobrar. Clique e segure para ver os atributos. No celular, arraste pela alça ⠿.</p>
+  <p class="muted">{% if editing %}Clique na cobrança e depois no titular que vai bater para comparar os dois e confirmar, ou arraste a cobrança até ele para trocar direto. O mesmo jogador pode ter várias, e o goleiro também pode cobrar. Clique e segure para ver os atributos. No celular, arraste pela alça ⠿.{% else %}Clique num titular para ver os atributos.{% endif %}</p>
   <div class="te-kick-cols">
     <section><h3>Titulares</h3><ol class="te-lineup" data-starters></ol></section>
-    <section><h3>Cobranças</h3><ul class="te-kicks">{% for name, hint in rules.KICKERS_INFO %}<li data-drag data-kick="{{ loop.index0 }}"><button type="button" class="te-grip" data-grip aria-label="Escolher {{ name }}">⠿</button><svg aria-hidden="true"><use href="#kick-{{ loop.index0 }}"/></svg><span><strong>{{ name }}</strong><small>{{ hint }}</small></span><b data-taker></b></li>{% endfor %}</ul></section>
+    <section><h3>Cobranças</h3><ul class="te-kicks">{% for name, hint in rules.KICKERS_INFO %}<li{% if editing %} data-drag{% endif %} data-kick="{{ loop.index0 }}">{% if editing %}<button type="button" class="te-grip" data-grip aria-label="Escolher {{ name }}">⠿</button>{% else %}<i></i>{% endif %}<svg aria-hidden="true"><use href="#kick-{{ loop.index0 }}"/></svg><span><strong>{{ name }}</strong><small>{{ hint }}</small></span><b data-taker></b></li>{% endfor %}</ul></section>
   </div>
   <h2>Estratégias</h2>
-  <p class="muted">Arraste cada botão do controle até a estratégia que ele vai acionar, ou clique no botão e depois nela. Uma estratégia pode ter mais de um botão.</p>
-  <ul class="te-plans">{% for name in rules.STRATEGIES[1:] + rules.STRATEGIES[:1] %}{% set value = loop.index % rules.STRATEGIES|length %}<li data-drop data-strategy="{{ value }}" tabindex="0" role="button"{% if not value %} class="none"{% endif %}><span>{{ name }}{% if not value %}<small>Botão sem estratégia</small>{% endif %}</span><span data-holder></span></li>{% endfor %}</ul>
-  <div hidden data-pads>{% for name in rules.BUTTON_NAMES %}<button type="button" class="te-pad" data-drag data-grip data-pad="{{ loop.index0 }}" title="{{ name }}" aria-label="Botão {{ name }}">{{ pad(loop.index0) }}</button>{% endfor %}</div>
-  <p class="muted">{% if season.status == 'open' %}As mudanças são salvas sozinhas.{% else %}As edições estão encerradas: o que você mudar aqui não é salvo.{% endif %}</p>
+  {% if editing %}<p class="muted">Arraste cada botão do controle até a estratégia que ele vai acionar, ou clique no botão e depois nela. Uma estratégia pode ter mais de um botão.</p>{% endif %}
+  <ul class="te-plans">{% for name in rules.STRATEGIES[1:] + rules.STRATEGIES[:1] %}{% set value = loop.index % rules.STRATEGIES|length %}<li{% if editing %} data-drop tabindex="0" role="button"{% endif %} data-strategy="{{ value }}"{% if not value %} class="none"{% endif %}><span>{{ name }}{% if not value %}<small>Botão sem estratégia</small>{% endif %}</span><span data-holder></span></li>{% endfor %}</ul>
+  <div hidden data-pads>{% for name in rules.BUTTON_NAMES %}<button type="button" class="te-pad"{% if editing %} data-drag data-grip{% else %} disabled{% endif %} data-pad="{{ loop.index0 }}" title="{{ name }}" aria-label="Botão {{ name }}">{{ pad(loop.index0) }}</button>{% endfor %}</div>
+  {% if editing %}<p class="muted">As mudanças são salvas sozinhas.</p>{% endif %}
   <script type="application/json" data-values>{{ data|tojson }}</script>
 </form>
-<script src="{{ url_for('static', filename='js/team-drag.js', v='20270101f') }}" defer></script>
-<script src="{{ url_for('static', filename='js/team-plan.js', v='20270101b') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-drag.js', v='20270104a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-plan.js', v='20270104a') }}" defer></script>
 {% endif %}
 {% endblock %}

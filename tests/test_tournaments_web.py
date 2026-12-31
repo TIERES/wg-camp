@@ -320,10 +320,8 @@ class TournamentsWebTest(unittest.TestCase):
 
     def test_admin_wallet_adjust_and_nav_balance(self):
         admin = self.client(admin=True)
-        admin.post("/admin/torneios/carteira", data={"csrf_token": CSRF, "username": "jog1", "amount": "5,50",
-                                                     "direction": "credito", "note": "Teste"})
-        admin.post("/admin/torneios/carteira", data={"csrf_token": CSRF, "username": "jog1", "amount": "5,50",
-                                                     "direction": "credito", "note": "Teste"})
+        for _ in range(2):
+            admin.post(f"/admin/jogadores/{self.players[1]}/saldo", data={"csrf_token": CSRF, "valor": "5,50", "tipo": "credito", "motivo": "Teste"})
         self.assertEqual(self.query("SELECT wallet_cents FROM players WHERE id = ?", self.players[1])[0][0], 101100)
         page = self.client(self.players[1]).get("/conta/").data.decode()
         self.assertIn("W$1.011,00", page)

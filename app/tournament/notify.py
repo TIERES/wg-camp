@@ -379,8 +379,8 @@ def empty_wallets(db):
         for admin in admin_emails(db):
             messages.append((admin, f"Jogador sem saldo W$: {p['username']}", (
                 f"O jogador {p['username']} ({p['email']}) ficou sem saldo W$ (W$0,00) depois de um débito por "
-                "derrota.\n\nPara creditar um novo valor, use o ajuste de saldo em Campeonatos: administração:\n"
-                f"{external_url('tournaments_admin.admin_home')}\n")))
+                "derrota.\n\nPara creditar um novo valor, use o botão Ajustar W$ dele em Jogadores cadastrados:\n"
+                f"{external_url('admin.players_list', nome=p['username'])}\n")))
     if messages:
         db.commit()
         _deliver(messages)

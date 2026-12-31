@@ -57,6 +57,24 @@
     piece(4, 48, 12, 18, 11.5, 47, 7, 14); piece(4, 48, 12, 18, 25.5, 47, 7, 14);                  // meião
   }
 
+  // Frente, costas e goleiro lado a lado, com o número na cor dele.
+  function paint(canvas, sheet, number) {
+    var g = canvas.getContext('2d'), k = 4;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    ['Frente', 'Costas', 'Goleiro'].forEach(function (label, n) {
+      var x = 26 + n * 190;
+      mannequin(g, sheet, x, 40, k, n === 1, n === 2);
+      g.fillStyle = number; g.textAlign = 'center'; g.font = '800 ' + (n === 1 ? 56 : 18) + 'px system-ui,sans-serif';
+      if (n === 1) g.fillText('10', x + 22 * k, 40 + 20 * k);
+      else if (n === 0) g.fillText('10', x + 28 * k, 40 + 39 * k);
+      g.fillStyle = '#9ca3af'; g.font = '14px system-ui,sans-serif'; g.fillText(label, x + 22 * k, 20);
+    });
+  }
+
+  // O time de outra pessoa: os uniformes como foram salvos.
+  document.querySelectorAll('canvas[data-kit-view]').forEach(function (canvas) {
+    image(canvas.dataset.kitView).then(function (img) { if (img) paint(canvas, img, canvas.dataset.number); });
+  });
   // Cards da temporada: só a camisa titular de frente.
   document.querySelectorAll('canvas[data-kit]').forEach(function (canvas) {
     image(canvas.dataset.kit).then(function (img) { if (img) mannequin(canvas.getContext('2d'), img, 10, 0, 1, false, false); });
@@ -120,16 +138,7 @@
   }
 
   function preview(sheet) {
-    var canvas = form.querySelector('[data-preview]'), g = canvas.getContext('2d'), k = 4;
-    g.clearRect(0, 0, canvas.width, canvas.height);
-    ['Frente', 'Costas', 'Goleiro'].forEach(function (label, n) {
-      var x = 26 + n * 190;
-      mannequin(g, sheet, x, 40, k, n === 1, n === 2);
-      g.fillStyle = design[side].number; g.textAlign = 'center'; g.font = '800 ' + (n === 1 ? 56 : 18) + 'px system-ui,sans-serif';
-      if (n === 1) g.fillText('10', x + 22 * k, 40 + 20 * k);
-      else if (n === 0) g.fillText('10', x + 28 * k, 40 + 39 * k);
-      g.fillStyle = '#9ca3af'; g.font = '14px system-ui,sans-serif'; g.fillText(label, x + 22 * k, 20);
-    });
+    paint(form.querySelector('[data-preview]'), sheet, design[side].number);
     var open = form.querySelector('[data-sheet]').getContext('2d');
     open.clearRect(0, 0, W, H); open.drawImage(sheet, 0, 0);
   }

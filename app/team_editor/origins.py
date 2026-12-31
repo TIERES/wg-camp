@@ -33,6 +33,8 @@ FIXED = {
                54: "Estrelas (anos 2000)", 55: "Estrelas (europeus)", 56: "Inter Miami 2025", 58: "Al-Nassr 2024",
                59: "River Plate 2025", 60: "Boca Juniors 2025", 61: "Estrelas (todos os tempos)", 62: "Lendas (anos 2000)"},
 }
+# As mesmas ISOs enviadas por um organizador: MD5 -> chave de FIXED.
+KNOWN = {"834c90952dba3530270e567c2ef1f1eb": "lendas", "10f55a2e1acd3bf9a4cefab0e97a62bc": "europa", "3b818820fcc76e976b2842276da97345": "brasil"}
 WORDS = {"America": "América", "Atl.Madrid": "Atlético de Madrid", "Atletico": "Atlético", "Alaves": "Alavés", "Avai": "Avaí",
          "Ceara": "Ceará", "Confianca": "Confiança", "Correa": "Corrêa", "Coruna": "Coruña", "Criciuma": "Criciúma", "Cuiaba": "Cuiabá",
          "Ferroviaria": "Ferroviária", "Goias": "Goiás", "Gremio": "Grêmio", "Malaga": "Málaga", "Nautico": "Náutico",
@@ -54,15 +56,16 @@ def _wide(raw):
     return " ".join("".join(chr(ord(c) - 0xFEE0) if 0xFF01 <= ord(c) <= 0xFF5E else c for c in text).split())
 
 
-def labels(disc, source):
-    """O time e o ano de cada uma das 95 posições ('' = posição de apoio, sem time próprio)."""
+def labels(disc, source, legends=False):
+    """O time e o ano de cada uma das 95 posições ('' = posição de apoio, sem time próprio). source: a chave
+    de FIXED, quando a ISO é uma das conhecidas (KNOWN). legends: seleções com o ano no nome ("BRA1994")."""
     data, out = disc.file("SELECT.BIN"), []
     for team, (wide, normal) in enumerate(zip(_names(data, _WIDE), _names(data, _NORMAL))):
         name = _wide(wide)
         year = re.match(r"([A-Z]+)(\d{4})$", normal.decode("latin-1").strip())
         if team in FIXED.get(source, {}):
             name = FIXED[source][team]
-        elif source == "lendas":
+        elif legends:
             name = f"{COUNTRIES.get(year[1], year[1])} {year[2]}" if year else name
         elif name.upper().startswith("LINK"):
             name = ""
@@ -72,10 +75,10 @@ def labels(disc, source):
     return out
 
 
-def places(disc, source):
+def places(disc, source, legends=False):
     """{(bloco, vaga) ou número do exclusivo: [times]}. O do bloco é do time do bloco; quando o bloco é
     de apoio, e nos exclusivos, vale o clube que usa o jogador."""
-    names, start, number, out = labels(disc, source), {}, 0, {}
+    names, start, number, out = labels(disc, source, legends), {}, 0, {}
     for team, count in _EXCLUSIVES.items():
         start[team] = number
         number += count

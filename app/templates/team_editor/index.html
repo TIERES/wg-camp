@@ -1,37 +1,14 @@
-{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import head with context %}
-{% block title %}Temporada · WE Camp{% endblock %}
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import access_label, head with context %}
+{% block title %}Temporadas · WE Camp{% endblock %}
 {% block content %}{{ head() }}
-{% if not season %}
-<h1>Temporada</h1><p class="muted">Nenhuma temporada aberta no momento.</p>
-{% else %}
-<div class="page-title"><h1>{{ season.name }}</h1>
-  <p class="muted">Compre jogadores, desenhe a bandeira e os uniformes: no fim, todos os times entram na mesma ISO. Cada versão de um jogador (o Ronaldo de 1994, o de 2002) tem um dono só, e um time não pode ter duas versões do mesmo jogador.</p>
-  <p class="muted">As compras usam a sua Carteira W$, a mesma dos campeonatos.{% if season.status == 'open' and not mine %}{% if not returning %}{% if season.bonus %} Na primeira participação, a inscrição é grátis e você ganha {{ (season.bonus * 100)|wcash }} para montar o elenco.{% else %} A primeira participação é grátis.{% endif %}{% elif season.entry_fee %} A inscrição custa {{ (season.entry_fee * 100)|wcash }}.{% else %} A inscrição é grátis.{% endif %}{% endif %}</p>
-  <div class="card-actions">
-    {% if mine %}<a class="button" href="{{ url_for('team_editor.squad', season_id=season.id) }}">Meu time: {{ mine[0].name }}</a>
-    {% elif season.status != 'open' %}<span class="badge">Inscrições encerradas</span>
-    {% elif teams|length >= season.max_teams %}<span class="badge">Vagas preenchidas</span>
-    {% elif player %}<button type="button" data-dialog="participar">Participar</button>
-    {% else %}<a class="button" href="{{ url_for('players.login', next=url_for('team_editor.index')) }}">Entrar para participar</a>{% endif %}
-  </div>
-</div>
-<h2>Times ({{ teams|length }} de {{ season.max_teams }})</h2>
-{% if teams %}{% call carousel(track_cls='t-cards per-3', total=teams|length) %}{% for team, info, roster in teams %}
-<article class="t-card no-side te-team">
-  <div class="te-art">{% if team.flag %}<img class="te-flag" src="{{ url_for('team_editor.image', team_id=team.id, kind='flag', v=team.updated_at) }}" alt="Bandeira do {{ team.name }}">{% else %}<span class="te-flag empty"></span>{% endif %}
-    {% if team.home %}<canvas class="te-mini" data-kit="{{ url_for('team_editor.image', team_id=team.id, kind='home', v=team.updated_at) }}" width="64" height="62" aria-hidden="true"></canvas>{% endif %}</div>
-  <h3>{{ team.name }}</h3><p class="muted">{{ team.owner }} · {{ info.count }}{% if info.count <= slots %}/{{ slots }}{% endif %} jogadores</p>
-  <p class="te-stars">{% for p in roster[:5] %}<span>{{ p.name }}</span>{% endfor %}</p>
-</article>{% endfor %}{% endcall %}
-{% else %}<p class="muted">Ninguém se inscreveu ainda.</p>{% endif %}
-{% if player and not mine and season.status == 'open' %}
-<dialog class="form-dialog" id="participar" aria-label="Participar da temporada"><form method="post" action="{{ url_for('team_editor.join', season_id=season.id) }}" class="form-dialog-body">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><h2>Participar</h2>
-  <label>Nome do time<input name="nome" maxlength="12" required autocomplete="off" class="te-upper"><small>Até 12 letras sem acento ou números. Dá para mudar depois.</small></label>
-  {% if returning and season.entry_fee %}<p>A inscrição de {{ (season.entry_fee * 100)|wcash }} sai da sua Carteira W$.</p>{% elif not returning and season.bonus %}<p>Você ganha {{ (season.bonus * 100)|wcash }} na sua Carteira W$.</p>{% endif %}
-  <label>Sigla<input name="sigla" minlength="3" maxlength="3" required autocomplete="off" class="te-upper"></label>
-  <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>Participar</button></div>
-</form></dialog>{% endif %}
-<script src="{{ url_for('static', filename='js/team-kit.js', v='20261230a') }}" defer></script>
-{% endif %}
+<div class="page-title"><h1>Temporadas</h1><p class="muted">Compre jogadores, monte o seu time e jogue o campeonato com ele.</p>
+{% if permit %}<div class="card-actions"><a class="button" href="{{ url_for('team_editor.mine') }}">Minhas temporadas</a></div>{% endif %}</div>
+{% if seasons %}{% call carousel(track_cls='t-cards per-3', total=seasons|length) %}{% for s in seasons %}<article class="t-card no-side te-season-card">
+  {% if s.image %}<img class="te-season-image" src="{{ image_url('torneio', s.image) }}" alt="">{% endif %}
+  <p class="te-season-meta"><span class="badge">{{ 'Aberta' if s.status == 'open' else ('Em campeonato' if s.slug else 'Encerrada') }}</span> <span class="badge">{{ access_label(s) }}</span></p>
+  <h3>{{ s.name }}</h3>
+  <p class="muted">{{ s.organizer }} · {{ s.teams }} time{{ 's' if s.teams != 1 }} · {{ s.starts_on|date_br }} a {{ s.ends_on|date_br }}</p>
+  {% if s.my_team %}<p>Seu time: <strong>{{ s.my_team }}</strong></p>{% elif s.invited and s.status == 'open' %}<p><strong>Você foi convidado</strong></p>{% endif %}
+  <div class="t-foot"><a class="button" href="{{ url_for('team_editor.season_page', season_id=s.id) }}">Abrir</a></div></article>{% endfor %}{% endcall %}
+{% else %}<p class="muted">Nenhuma temporada aberta no momento.</p>{% endif %}
 {% endblock %}

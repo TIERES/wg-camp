@@ -1,13 +1,16 @@
 {% extends 'base.html' %}{% from 'team_editor/_macros.html' import head, team_head with context %}
 {% block title %}{{ team.name }} · Uniformes{% endblock %}
 {% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
-<form method="post" enctype="multipart/form-data" class="te-editor" data-kit-editor data-name="{{ team.abbr }}">
+{% if visitor %}{% if team.home and team.away %}<div class="te-both">{% for key, label in (('home', 'Uniforme 1'), ('away', 'Uniforme 2')) %}<section class="te-preview"><h2>{{ label }}</h2>
+<canvas data-preview data-kit-view="{{ url_for('team_editor.image', team_id=team.id, kind=key, v=team.updated_at) }}" data-number="{{ design[key].number }}" width="610" height="300" role="img" aria-label="{{ label }} de frente, de costas e do goleiro"></canvas></section>{% endfor %}</div>
+{% else %}<p>Este time ainda não tem uniformes.</p>{% endif %}
+{% else %}<form method="post" enctype="multipart/form-data" class="te-editor" data-kit-editor data-name="{{ team.abbr }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="desenho"><input type="file" name="uniforme1" hidden tabindex="-1" aria-hidden="true"><input type="file" name="uniforme2" hidden tabindex="-1" aria-hidden="true">
   <div class="te-fields">
     <div class="te-switch" role="group" aria-label="Uniforme"><button type="button" data-side="home" aria-pressed="true">Uniforme 1</button><button type="button" data-side="away" aria-pressed="false">Uniforme 2</button></div>
     <div class="te-switch" role="group" aria-label="Modo"><button type="button" data-mode="simple" aria-pressed="true">Simples</button><button type="button" data-mode="advanced" aria-pressed="false">Avançado</button></div>
-    <div data-panel="simple">
+    <div data-panel="simple"{% if not editing %} inert{% endif %}>
       <label>Desenho da camisa<select data-field="pattern"></select></label>
       <div class="te-colors">{% for key, label in (('shirt', 'Camisa'), ('shirt2', 'Camisa 2'), ('sleeve', 'Mangas'), ('collar', 'Gola'), ('shorts', 'Calção'), ('socks', 'Meião'), ('keeper', 'Goleiro')) %}<label>{{ label }}<input type="color" data-field="{{ key }}"></label>{% endfor %}</div>
       <fieldset><legend>Imagem na camisa</legend>
@@ -15,7 +18,7 @@
         <label>Onde<select data-field="place"><option value="chest">No peito</option><option value="print">Camisa inteira, frente e costas</option></select></label>
         <button type="button" class="secondary te-small" data-image-clear hidden>Remover imagem</button></fieldset>
     </div>
-    <div data-panel="advanced" hidden>
+    <div data-panel="advanced" hidden{% if not editing %} inert{% endif %}>
       <ol class="te-steps"><li>Baixe o molde: é a camisa aberta, com o que está na tela agora.<div class="card-actions"><button type="button" class="secondary te-small" data-template>Baixar molde</button><button type="button" class="secondary te-small" data-guide>Baixar guia das partes</button></div></li>
       <li>Pinte no seu programa de imagem, sem mudar o tamanho nem a proporção, e salve em PNG.</li>
       <li>Envie o molde pintado.<input type="file" accept="image/png" data-painted aria-label="Enviar o molde pintado"></li></ol>
@@ -23,12 +26,12 @@
       <p class="muted" data-painted-note>Nenhum molde enviado: vale o uniforme do modo simples.</p>
       <button type="button" class="secondary te-small" data-painted-clear hidden>Remover molde</button>
     </div>
-    <div class="te-colors"><label>Número<input type="color" data-field="number"></label></div>
+    <div class="te-colors"{% if not editing %} inert{% endif %}><label>Número<input type="color" data-field="number"></label></div>
   </div>
   <div class="te-preview"><h2 data-title>Uniforme 1</h2><canvas data-preview width="610" height="300" role="img" aria-label="Uniforme de frente, de costas e do goleiro"></canvas>
     <details><summary>Ver a camisa aberta</summary><canvas data-sheet width="128" height="256"></canvas></details></div>
-  {% if season.status == 'open' %}<div class="card-actions"><button data-save disabled>Salvar uniformes</button></div>{% endif %}
+  {% if editing %}<div class="card-actions"><button data-save disabled>Salvar uniformes</button></div>{% endif %}
   <script type="application/json" data-design>{{ design|tojson }}</script><script type="application/json" data-flag>{{ flag_design|tojson }}</script>
-</form>
-<script src="{{ url_for('static', filename='js/team-kit.js', v='20261230a') }}" data-map="{{ url_for('team_editor.kit_map') }}" defer></script>
+</form>{% endif %}
+<script src="{{ url_for('static', filename='js/team-kit.js', v='20270104a') }}" data-map="{{ url_for('team_editor.kit_map') }}" defer></script>
 {% endblock %}

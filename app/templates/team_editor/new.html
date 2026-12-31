@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% from 'tournaments/_invite_picker.html' import invite_picker %}{% from 'team_editor/_macros.html' import head, season_fields with context %}
+{% block title %}Nova temporada · WE Camp{% endblock %}
+{% block content %}{{ head() }}
+<h1>Nova temporada</h1>
+{% if old and old.teams %}<p class="notice">{% if old.teams == 1 %}O time{% else %}Os {{ old.teams }} times{% endif %} da {{ old.name }} {{ 'passa' if old.teams == 1 else 'passam' }} para a nova, com nome, bandeira, uniformes e elenco. Cada dono tem {{ old.renew_days }} dias para renovar os contratos e recebe um e-mail. Quem veio paga a inscrição da nova para poder jogar.</p>{% endif %}
+<form method="post" class="form" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{{ season_fields(form if form else {'volta': 1}, max_fee, splits, access_modes) }}
+<fieldset id="convidar"><legend>Convites <small class="muted">(opcional)</small></legend>{{ invite_picker(candidates, selected=invited) }}</fieldset>
+<div class="card-actions"><a class="button secondary btn-left" href="{{ url_for('team_editor.mine') }}">Voltar</a><button>Criar temporada</button></div></form>
+<script src="{{ url_for('static', filename='js/image-resize.js', v='20261129a') }}" defer></script>
+{% endblock %}

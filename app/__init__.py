@@ -191,7 +191,7 @@ def create_app(test_config=None):
     from .tournament.announce import bp as announce_bp  # aviso de campeonato liberado
     app.register_blueprint(announce_bp)
     app.jinja_env.filters["wcash"] = format_cents
-    from .team_editor.pages import admin_bp as editor_admin_bp, bp as editor_bp  # temporada: monte seu time
+    from .team_editor.organizer import admin_bp as editor_admin_bp, bp as editor_bp  # temporada: monte seu time
     app.register_blueprint(editor_bp)
     app.register_blueprint(editor_admin_bp)
 

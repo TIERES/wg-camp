@@ -3,6 +3,7 @@
 /* A folha da bandeira tem os três tamanhos: aqui aparece só o maior (64 x 28 no alto), na proporção de uma bandeira. */
 .te-flag { width:84px; height:56px; object-fit:none; object-position:0 0; border-radius:4px; flex:none }
 img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin-bottom:-32px }
+.te-flag-mini { display:inline-block; width:1.5rem; height:1rem; overflow:hidden; border-radius:2px; vertical-align:-.17rem } .te-flag-mini img { display:block; width:1.5rem; height:1.571rem }
 .te-flag.empty { display:inline-block; border:2px dashed #4b5563 }
 .te-status { list-style:none; display:flex; flex-wrap:wrap; gap:.4rem; padding:0; margin:.75rem 0 }
 .te-status li { padding:.2rem .65rem; border-radius:999px; background:#78350f; color:#fde68a; font-size:.85rem }
@@ -11,7 +12,7 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 .te-upper { text-transform:uppercase }
 .te-players form { display:block; margin:0 } .te-players .name { text-align:left; position:sticky; left:0; background:var(--card); z-index:1 }
 .te-players .name small { display:block } .te-players .te-first td { border-top:2px solid #4b5563 }
-.te-skills .s7 { color:#fca5a5; font-weight:700 } .te-skills .s6 { color:#fde68a; font-weight:700 } .te-skills .s0,.te-skills .s1,.te-skills .s2 { color:#6b7280 }
+:is(.te-skills,.te-versus) .s7 { color:#fca5a5; font-weight:700 } :is(.te-skills,.te-versus) .s6 { color:#fde68a; font-weight:700 } :is(.te-skills,.te-versus) :is(.s0,.s1,.s2) { color:#6b7280 }
 .te-pos { display:inline-block; min-width:2.6rem; padding:.05rem .35rem; border-radius:4px; font-size:.75rem; font-weight:700; background:#1e3a8a; color:#bfdbfe }
 .te-pos.p0 { background:#78350f; color:#fde68a } .te-pos.p3,.te-pos.p4,.te-pos.p5 { background:#064e3b; color:#a7f3d0 } .te-pos.p6,.te-pos.p7 { background:#7f1d1d; color:#fecaca }
 .te-filters { align-items:center } .te-filters > input { flex:1 1 9rem; min-width:0 }
@@ -29,7 +30,7 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 .te-steps { margin:0; padding-left:1.2rem; display:grid; gap:.75rem } .te-steps .card-actions { margin-top:.4rem; flex-wrap:wrap } .te-steps input { display:block; margin-top:.4rem }
 .te-legend { display:flex; flex-wrap:wrap; gap:.3rem .8rem; font-size:.85rem; margin:0 } .te-legend span { display:inline-flex; align-items:center; gap:.3rem } .te-legend i { width:.8rem; height:.8rem; border-radius:2px }
 .te-art { display:flex; justify-content:space-between; align-items:flex-start; min-height:64px } .te-mini { width:96px; height:93px; image-rendering:pixelated }
-.te-team h3 { margin:.3rem 0 0 } .te-team p { margin:0 } .te-stars { display:flex; flex-wrap:wrap; gap:.3rem } .te-stars span { background:#111827; border-radius:4px; padding:.05rem .4rem; font-size:.8rem }
+.te-team h3 { margin:.3rem 0 0 } .te-team p { margin:0 }
 .te-iso progress { width:min(100%,20rem) }
 @media (max-width:760px) { .te-editor { grid-template-columns:minmax(0,1fr) } .te-filters > *, .te-filters select { flex:1 1 100%; width:100% } }
 /* Elenco e mercado: um carrossel de cards por grupo de posições. */
@@ -39,6 +40,7 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 .te-player dl, .te-player dd { margin:0 } .te-player form { display:block; margin:0 } .te-player form button { width:100% }
 .te-body { display:grid; grid-template-columns:repeat(3,auto); justify-content:space-between; gap:.5rem; padding:.45rem 0; border-block:1px solid #374151 } .te-body dt { color:#9ca3af; font-size:.75rem } .te-body dd { font-weight:600; font-size:.9rem }
 .te-skills { display:grid; grid:repeat(8,auto) / auto-flow minmax(0,1fr); column-gap:1.1rem; font-size:.82rem; line-height:1.55 } .te-skills div { display:flex; justify-content:space-between; gap:.4rem } .te-skills dt { color:#cbd5e1; white-space:nowrap } .te-skills dd { font-weight:700; font-variant-numeric:tabular-nums }
+.te-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem } .te-pair button, .te-wide { width:100% }
 /* Vendas, leilões e sorteio. */
 .te-deal { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.3rem .8rem; padding:.5rem .6rem; border-radius:6px; background:#111827 } .te-deal dt { color:#9ca3af; font-size:.75rem } .te-deal dd { font-weight:700; font-size:.9rem }
 .te-why { position:relative; display:block; cursor:not-allowed; border-radius:6px } .te-why button { pointer-events:none }
@@ -97,3 +99,28 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 @media (max-width:560px) { .te-token { font-size:.62rem } .te-token { transform:translate(-50%,-.6rem) } .te-token i { width:1.2rem; height:1.2rem; font-size:.6rem } }
 .te-from { margin:-.45rem 0 0; color:#93c5fd; font-size:.85rem; font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } small.te-from { display:block; margin:0; white-space:normal }
 .te-contract { display:grid; gap:.45rem } .te-contract button { width:100% } .te-contract > .te-small, .te-player a.te-small { width:100%; text-align:center } .te-due { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem 1rem } .te-due p { margin:0; flex:1 1 16rem } .te-due form { margin:0 }
+.te-season-head { display:flex; gap:1rem; align-items:flex-start } .te-season-head > div { min-width:0 }
+.te-season-image { width:6rem; aspect-ratio:4/5; object-fit:cover; border-radius:8px; flex:none }
+.te-season-card { align-items:flex-start } .te-season-card h3, .te-season-card p { margin:.3rem 0 0 } .te-season-card .t-foot { width:100% }
+.te-season-meta { color:#9ca3af; margin:.3rem 0 }
+.te-isos { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr)); gap:1rem } .te-isos h3, .te-isos p { margin:.2rem 0; overflow-wrap:anywhere }
+.form .check small { display:block } .form .form-row { align-items:start }
+.te-config { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1.1rem 1rem; align-items:start } .te-config small { display:block; margin-top:.25rem; color:#9ca3af; font-weight:400; line-height:1.35 }
+@media (max-width:900px) { .te-config { grid-template-columns:repeat(2,minmax(0,1fr)) } } @media (max-width:560px) { .te-config { grid-template-columns:minmax(0,1fr) } }
+.te-editor [inert] { opacity:.45 }
+/* Só para ver (.te-view): edições encerradas, ou o time de outra pessoa. */
+.te-view :is(.te-token,.te-token.p0,.te-man) { cursor:pointer; touch-action:auto } .te-view .te-man { padding-left:.6rem } .te-view .te-kicks li, .te-view .te-pad { cursor:default } .te-view .te-kicks li:hover { border-color:#4b5563 } .te-view .te-pad:disabled { opacity:1 } .te-view .te-token:focus-visible i { outline:3px solid #fde68a }
+.te-view .te-man:focus-visible { outline:2px solid var(--accent); outline-offset:1px } .te-compare-bar button:only-child { grid-column:1 / -1 }
+.te-both { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr)); gap:1rem } .te-both canvas { display:block }
+/* Homônimos: os cards da comparação, embaixo da tela, da direita para a esquerda (team-namesakes.js: 6, 4 ou 2). */
+.te-namesakes tbody tr { cursor:pointer } .te-namesakes tbody tr:hover td { background:#273244 } .te-namesakes tr.te-on td { background:#1e3a5f } .te-open { padding:0; min-height:0; background:none; color:inherit; font:inherit; text-align:left }
+.te-versus-tray { --n:2; position:fixed; left:0; right:0; bottom:0; z-index:50; display:flex; flex-direction:row-reverse; align-items:flex-end; gap:.5rem; padding:.5rem; pointer-events:none } .te-versus-tray.out { transform:translateX(100%); opacity:0; transition:transform .18s ease-in, opacity .18s }
+.te-versus { width:min(15rem, calc((100% - (var(--n) - 1) * .5rem) / var(--n))); max-height:68dvh; overflow:auto; padding:.55rem .7rem; background:#16302f; border:2px solid #cbd5e1; border-radius:6px; box-shadow:0 8px 24px #000a; font-size:.8rem; line-height:1.3; pointer-events:auto; animation:te-versus-in .2s ease-out }
+.te-versus header { display:flex; align-items:center; gap:.4rem; border:0; padding:0; margin:0 } .te-versus header strong { color:#a7f3d0; white-space:nowrap } .te-versus h3 { margin:.25rem 0 0; font-size:1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .te-versus .te-from { margin:0 0 .3rem; font-size:.75rem }
+.te-versus-close { margin-left:auto; width:1.7rem; height:1.7rem; min-height:0; padding:0; background:#374151; color:#fff; font-size:1.1rem; line-height:1 }
+.te-versus dl, .te-versus dd { margin:0 } .te-versus dl div { display:flex; justify-content:space-between; gap:.3rem } .te-versus dl div:nth-child(2) { padding-bottom:.25rem; margin-bottom:.25rem; border-bottom:1px solid #475569 } .te-versus dt { color:#cbd5e1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .te-versus dd { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap }
+@keyframes te-versus-in { from { transform:translateX(100vw) } } @media (min-width:700px) { .te-versus-tray { --n:4 } } @media (min-width:1200px) { .te-versus-tray { --n:6 } } @media (prefers-reduced-motion:reduce) { .te-versus { animation:none } .te-versus-tray.out { transition:none } }
+/* Filtro do mercado: 3, 2 ou 1 campo por linha, o nome mais largo; os botões ficam na linha deles. */
+.te-market-filter { display:grid; grid-template-columns:minmax(0,1fr); gap:.6rem; margin:1rem 0 } .te-market-filter > * { width:100%; min-width:0; margin:0 } .te-market-filter .card-actions { grid-column:1 / -1; flex-wrap:nowrap }
+@media (min-width:560px) { .te-market-filter { grid-template-columns:repeat(12,minmax(0,1fr)) } .te-market-filter > * { grid-column:span 6 } .te-market-filter > [name=nome] { grid-column:span 7 } .te-market-filter > [name=posicao] { grid-column:span 5 } }
+@media (min-width:900px) { .te-market-filter > * { grid-column:span 4 } .te-market-filter > [name=nome] { grid-column:span 6 } .te-market-filter > :is([name=posicao],[name=origem]) { grid-column:span 3 } }

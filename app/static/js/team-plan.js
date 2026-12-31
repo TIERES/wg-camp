@@ -2,7 +2,7 @@
 (function () {
   var form = document.querySelector('[data-plan]');
   if (!form) return;
-  var data = JSON.parse(form.querySelector('[data-values]').textContent), now = data.current;
+  var data = JSON.parse(form.querySelector('[data-values]').textContent), now = data.current, view = !('save' in form.dataset);      // view: só para ver
   var eleven = now.lineup.slice(0, 11), takers = now.kickers.map(function (slot) { return eleven[slot]; });
   var buttons = now.buttons.slice(), byId = {}, list = form.querySelector('[data-starters]');
   var kicks = form.querySelectorAll('[data-kick]'), pads = form.querySelectorAll('[data-pad]');
@@ -27,7 +27,8 @@
   }
   eleven.forEach(function (id, slot) {
     var row = el('li', 'te-man');
-    row.dataset.drop = ''; row.dataset.hold = ''; row.dataset.id = id;
+    if (!view) row.dataset.drop = '';
+    row.dataset.hold = ''; row.dataset.id = id;
     row.tabIndex = 0; row.setAttribute('role', 'button');
     row.append(...label(slot), el('span', 'te-duties')); list.append(row);
   });
@@ -46,7 +47,7 @@
     changed();
   }
   teamDrag(form, {
-    data: data,
+    data: data, view: view,
     fits: function (item, target) { return 'pad' in item.dataset === 'strategy' in target.dataset; },
     can: function (item, target) {
       // Cada coisa no seu lugar: cobrança em jogador, botão em estratégia.

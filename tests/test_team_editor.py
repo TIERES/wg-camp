@@ -1,23 +1,34 @@
 """Temporada: mercado com um dono por versão do jogador, identidade do time, administração e o motor da ISO."""
+import hashlib
 import io
 import json
 import random
 import struct
 import tempfile
 import unittest
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from app import mailer, wallet
 from app.db import get_db, init_db, now
-from app.team_editor import catalog, contracts, flags, formation, kit, lz, origins, pixels, store, trade
+from app.team_editor import catalog, chd, contracts, flags, formation, kit, lz, market, origins, pixels, starters, store, trade
 from tests.test_tournament_store import add_player, make_app
 
 CSRF = "test-csrf"
 
 
+def details(name, **changes):
+    """Os dados de uma temporada (store.DETAILS)."""
+    return {"name": name, "image": None, "starts_on": "2027-01-10", "ends_on": "2027-02-10", "access": "public", "legs": 1,
+            "entry_fee": 0, "prize_split": "70,20,10", "scorer_prize": 0, **changes}
+
+
 def add_catalog(db, name, position=6, price=40, source="lendas", key=None, attr=None, teams=""):
+    """Um jogador no mercado do primeiro cadastrado, que é o organizador nos testes."""
     attr = attr or f"{random.randrange(1 << 88):024x}"
+    db.execute("INSERT OR IGNORE INTO editor_sources (key, organizer_id, name, created_at, updated_at) SELECT ?, MIN(id), ?, ?, ? FROM players", (source, source.title(), now(), now()))
     done = db.execute("INSERT INTO editor_players (source, name, search, person_key, position, skills, attr, price, teams) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (source, name, catalog.normal(name), key or catalog.normal(name),
                                                           position, json.dumps([3] * 16), attr, price, teams))
@@ -123,9 +134,54 @@ class EngineTest(unittest.TestCase):
         words = struct.unpack("<4I", patch[formation.NUMBERS_LBA, formation.NUMBERS + 32])
         self.assertEqual([(w >> 5 * i & 31) + 1 for w in words for i in range(6)][:23], whole["numbers"])
 
+    def test_chd_keeps_what_did_not_change(self):
+        """tests/data/mini.chd: estes 38 blocos pelo chdman 0.257, com blocos zerados e repetidos."""
+        rnd, size = random.Random(7), 8 * 2352
+        blocks = [bytes(size)] * 30 + [bytes(rnd.choice(b"WECAMP") for _ in range(size // 16)) * 16 for _ in range(4)] + [bytes(size)] * 3
+        blocks.append(blocks[31])
+        sample = Path(__file__).with_name("data") / "mini.chd"
+        new = [bytes([n]) * 2352 for n in (1, 2)]
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "novo.chd"
+            # Um setor no primeiro bloco (os outros zerados apontavam para ele) e um no original de um repetido.
+            chd.write(b"".join(blocks), sample, target, {3: new[0], 31 * 8: new[1]})
+            blocks[0] = blocks[0][:3 * 2352] + new[0] + blocks[0][4 * 2352:]
+            blocks[31] = new[1] + blocks[31][2352:]
+            raw = [b"".join(block[i:i + 2352] + bytes(96) for i in range(0, size, 2352)) for block in blocks]
+            with chd.Base(sample) as before, chd.Base(target) as after:
+                self.assertEqual([entry[3] for entry in after.hunks], [chd._crc(block) for block in raw])
+                for number, (old, entry) in enumerate(zip(before.hunks, after.hunks)):
+                    blob = after.at(entry[1], entry[2])
+                    if number in (0, 31):
+                        self.assertEqual(entry[0], after.zlib)
+                        self.assertEqual(zlib.decompress(blob[3:3 + int.from_bytes(blob[1:3], "big")], -15), blocks[number])
+                    else:
+                        self.assertEqual((entry[0], blob), (old[0], before.at(old[1], old[2])))
+                self.assertEqual(len({entry[1] for entry in after.hunks}), 7)      # os repetidos são gravados uma vez só
+                self.assertEqual(after.at(64, 20), hashlib.sha1(b"".join(raw)).digest())
+            # Sem mudança nenhuma sai a mesma assinatura do chdman; com outra ISO, nada sai.
+            chd.write(b"".join(blocks[2:3] * 30 + [blocks[30], blocks[37]] + blocks[32:]), sample, target, {})
+            self.assertEqual(target.read_bytes()[64:104], sample.read_bytes()[64:104])
+            for other in (b"".join(blocks), b"".join(blocks[1:])):
+                with self.assertRaisesRegex(chd.ChdError, "mesma ISO"):
+                    chd.write(other, sample, target, {})
+            for bad in (b"", b"MComprHD" + bytes(200), sample.read_bytes()[:-20]):
+                (Path(folder) / "ruim.chd").write_bytes(bad)
+                with self.assertRaises(chd.ChdError):
+                    chd.Base(Path(folder) / "ruim.chd")
+
     def test_origin_names(self):
         self.assertEqual(origins._wide("Ｓａｏ".encode("shift_jis") + b"\x82\x80" + "Ｐａｕｌｏ".encode("shift_jis") + b"\x82\x80"), "Sao Paulo")
         self.assertEqual(sum(origins._EXCLUSIVES.values()), catalog.EXCLUSIVE)
+
+    def test_price_range(self):
+        def cost(position, level):
+            return catalog.price({"position": position, "skills": [level] * 16})
+        self.assertEqual((cost(6, 0), cost(6, 7)), (3, 50))      # só do meia-atacante para a frente se chega ao teto
+        self.assertEqual((catalog.MIN_PRICE, catalog.MAX_PRICE), (3, 50))
+        for position in range(8):
+            for level in range(8):
+                self.assertTrue(3 <= cost(position, level) <= 50)
 
     def test_namesakes(self):
         def one(name, price, level, position=6, height=180):
@@ -133,13 +189,13 @@ class EngineTest(unittest.TestCase):
         data = {"lendas": [one("Zico", 90, 7), one("Zico", 70, 4)],
                 "brasil": [one("Silva", 60, 6), one("Silva", 20, 2, height=170), one("Zico", 50, 5), one("Silva", 59, 6)],
                 "europa": [one("Silva", 40, 4)]}
-        catalog.person_keys(data)
+        catalog.person_keys(data, ("lendas",))
         self.assertEqual({p["key"] for p in data["lendas"]} | {data["brasil"][2]["key"]}, {"zico"})
         self.assertEqual([p["key"] for p in data["brasil"]], ["silva", "silva#brasil2", "zico", "silva"])
         self.assertEqual(data["europa"][0]["key"], "silva")
         # Mesma altura e pé, em posição próxima: a mesma pessoa, por mais que as habilidades mudem.
         data = {"brasil": [one("Endrick", 99, 7), one("Endrick", 30, 1), one("Endrick", 25, 1, position=0), one("Endrick", 20, 4, height=190)]}
-        catalog.person_keys(data)
+        catalog.person_keys(data, ())
         self.assertEqual([p["key"] for p in data["brasil"]], ["endrick", "endrick", "endrick#brasil3", "endrick#brasil4"])
 
 
@@ -155,7 +211,12 @@ class SeasonTest(unittest.TestCase):
         self.players = [add_player(self.db, f"jog{i}") for i in range(3)]
         self.db.execute("INSERT INTO users (username, password_hash, created_at, updated_at) VALUES ('adm', 'x', ?, ?)", (now(), now()))
         self.db.commit()
-        self.season = store.create_season(self.db, "Temporada 1", 2)[0]
+        self.default_squad = starters.PLAYERS
+        patch = mock.patch.object(starters, "PLAYERS", ())      # os testes montam o elenco do zero
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.season = store.create_season(self.db, self.players[0], details("Temporada 1"))[0]
+        store.update_season(self.db, self.season, max_teams=2)
         for i, name in enumerate(("LOBOS", "RAIO FC")):
             store.join(self.db, self.season, self.players[i], name, name[:3])
         self.one, self.two = (store.team_of(self.db, self.season, p) for p in self.players[:2])
@@ -225,14 +286,52 @@ class SeasonTest(unittest.TestCase):
         trade.bid(self.db, self.two, trade.listings(self.db, self.season)[0]["listing_id"], 5)
         self.fails(r"ganhando o leilão de uma variante de Ronaldo: Ronaldo \(Brasil 1994\)", trade.buy, self.two, ids[1])
         # Homônimos: unir criaria duas versões no mesmo time quando o leilão terminasse.
-        store.separate(self.db, ids[2])
+        store.separate(self.db, ids[2], self.players[0])
         trade.buy(self.db, self.two, ids[2])
-        self.fails("um time já tem duas", store.unite, ids[2])
+        self.fails("um time já tem duas", store.unite, ids[2], self.players[0])
         self.db.execute("UPDATE editor_listings SET ends_at = '2020-01-01T00:00:00+00:00'")
         self.db.commit()
         trade.settle(self.db, self.season)
         self.assertEqual(self.owner(ids[0]), self.two["id"])
         trade.buy(self.db, self.one, ids[1])      # quem vendeu pode comprar outra versão
+
+    def test_new_team_starts_with_the_default_squad(self):
+        store.update_season(self.db, self.season, "open", max_teams=4)
+        with mock.patch.object(starters, "PLAYERS", self.default_squad):
+            fourth = add_player(self.db, "quarto")
+            self.db.commit()
+            store.join(self.db, self.season, self.players[2], "TITAS", "TIT")
+            store.join(self.db, self.season, fourth, "QUARTO", "QUA")
+        three, four = (self.db.execute("SELECT * FROM editor_teams WHERE name = ?", (name,)).fetchone() for name in ("TITAS", "QUARTO"))
+        self.money(200, self.players[2])
+        squad = store.squad(self.db, three["id"])
+        self.assertEqual({p["name"] for p in squad}, {name for name, _attr in self.default_squad})
+        self.assertEqual([p["name"] for p in squad if p["position"] == 0], ["Ivanov", "Zamepov", "Kelsen"])
+        self.assertEqual({p["id"] for p in squad}, {p["id"] for p in store.squad(self.db, four["id"])})      # cada time tem os seus
+        info = store.summary(self.db, three, squad)
+        self.assertEqual((info["signed"], info["steps"]["squad"], info["spent"], info["left"]), (23, True, 0, 200))
+        ids = {p["name"]: p["id"] for p in squad}
+        for sale in (lambda *a: trade.offer(*a, "fixed", 10), lambda *a: trade.offer(*a, "auction", 10), trade.quick_sell):
+            self.fails("só dispensados", sale, three, ids["Castoro"])
+        self.fails("não tem contrato a renovar", contracts.renew, three, ids["Castoro"])
+        trade.buy(self.db, three, add_catalog(self.db, "Miranda", price=5))              # o de verdade é outra pessoa
+        trade.buy(self.db, three, add_catalog(self.db, "Zico", price=5))
+        self.fails("dispense um", trade.buy, three, add_catalog(self.db, "Rai", price=5))
+        client, url = self.client(self.players[2]), f"/temporada/{self.season}/contrato/dispensar"
+        page = client.get(f"/temporada/{self.season}/elenco").get_data(as_text=True)
+        self.assertEqual((page.count('data-dialog="dispensar-inicial"'), page.count('data-dialog="vender"')), (23, 2))
+        self.assertNotIn("Elenco inicial", client.get(f"/temporada/{self.season}/mercado?situacao=todos").get_data(as_text=True))
+        client.post(url, data={"csrf_token": CSRF, "jogador": ids["Kelsen"]})
+        self.assertIn("Kelsen saiu do seu elenco.", client.get(f"/temporada/{self.season}/elenco").get_data(as_text=True))
+        self.assertEqual((len(store.squad(self.db, three["id"])), len(store.squad(self.db, four["id"]))), (24, 23))
+        client.post(url, data={"csrf_token": CSRF, "jogador": next(p["id"] for p in store.squad(self.db, three["id"]) if p["name"] == "Zico")})
+        self.assertEqual(len(store.squad(self.db, three["id"])), 24)      # comprado e com contrato: não se dispensa
+        self.assertEqual(len(formation.resolve({}, store.roster(store.squad(self.db, four["id"])))["lineup"]), 23)
+        # Na temporada seguinte o time vem com eles, sem contrato a renovar; quem foi comprado tem.
+        store.update_season(self.db, self.season, "closed")
+        new = store.create_season(self.db, self.players[0], details("Temporada 2"))[0]
+        rows = store.squad(self.db, store.team_of(self.db, new, self.players[2])["id"])
+        self.assertEqual((sum(p["starter"] for p in rows), {p["name"] for p in rows if p["pending"]}), (22, {"Miranda", "Zico"}))
 
     def test_draw_skips_people_the_team_has(self):
         for year in (1994, 1998, 2002):
@@ -241,11 +340,11 @@ class SeasonTest(unittest.TestCase):
         for i in range(4):
             add_catalog(self.db, f"Comum{i}", price=10)
         store.update_season(self.db, self.season, "open", max_teams=2, elite_percent=50)
-        self.db.execute("INSERT INTO editor_squad SELECT ?, person_key, ?, id, ?, price, 0 FROM editor_players WHERE teams = 'Brasil 1994'",
+        self.db.execute("INSERT INTO editor_squad SELECT ?, person_key, ?, id, ?, price, 0, 0 FROM editor_players WHERE teams = 'Brasil 1994'",
                         (self.season, self.one["id"], now()))
         self.db.commit()
         self.assertEqual(trade.draw(self.db, self.one), 1)      # só o Zico
-        self.assertEqual(trade.draw(self.db, self.two), 1)      # uma versão do Ronaldo por sorteio
+        self.assertEqual(trade.draw(self.db, self.two), 2)      # o Zico também, e uma versão só do Ronaldo
 
     def test_budget_squad_size_and_keepers(self):
         self.fails("Saldo insuficiente", trade.buy, self.one, add_catalog(self.db, "Caro", price=201))
@@ -274,9 +373,77 @@ class SeasonTest(unittest.TestCase):
 
     def test_closed_season_blocks_changes(self):
         player = add_catalog(self.db, "Zico")
+        client, base = self.client(self.players[0]), f"/temporada/{self.season}/"
+        pages = [(client.get(base + path).get_data(as_text=True), button) for path, button in (("bandeira", "Salvar nome e bandeira"), ("uniformes", "Salvar uniformes"))]
+        self.assertTrue(all(button in page and " inert" not in page for page, button in pages))
         store.update_season(self.db, self.season, "closed", max_teams=2)
+        for path in ("bandeira", "uniformes"):
+            page = client.get(base + path).get_data(as_text=True)
+            self.assertIn("edições desta temporada estão encerradas", page)
+            self.assertIn(" inert", page)
         self.fails("encerradas", trade.buy, self.one, player)
         self.fails("encerradas", store.rename, self.one, "OUTRO", "OUT")
+
+    def test_nothing_changes_after_closing(self):
+        """Todas as ações das abas do time, pelo site: depois de encerrar, nenhuma muda o banco."""
+        ids = self.full(self.one, self.players[0])
+        free, client, base = add_catalog(self.db, "Livre", price=2), self.client(self.players[0]), f"/temporada/{self.season}/"
+        trade.offer(self.db, self.one, ids[5], "fixed", 9)
+        sale = trade.listings(self.db, self.season)[0]["listing_id"]
+        for path in ("formacao", "estrategia"):
+            page = client.get(base + path).get_data(as_text=True)
+            self.assertIn("data-save", page)
+            self.assertNotIn("te-view", page)
+        store.update_season(self.db, self.season, "closed")
+        self.money(900, self.players[0])
+        tables = ("editor_teams", "editor_squad", "editor_listings", "editor_deals", "editor_draws", "wallet_entries")
+
+        def state():
+            return [[tuple(row) for row in self.db.execute(f"SELECT * FROM {table}")] for table in tables]
+        before, design = state(), json.dumps({"home": {"number": "#ffffff"}, "away": {"number": "#ffffff"}})
+        forms = {"comprar": {"jogador": free}, "sortear": {}, "formacao": {"formacao": "{}"}, "estrategia": {"estrategia": "{}"},
+                 "vender": {"jogador": ids[6], "tipo": "fixa", "valor": 5}, "vender?rapida": {"jogador": ids[6], "tipo": "rapida"},
+                 f"negocios/{sale}/comprar": {"valor": 9}, f"negocios/{sale}/lance": {"valor": 9}, f"negocios/{sale}/cancelar": {},
+                 **{f"contrato/{action}": {"jogador": ids[6]} for action in ("inscricao", "renovar", "renovar-todos", "vender", "dispensar")}}
+        for path, values in forms.items():
+            sent = client.post(base + path, data={"csrf_token": CSRF, **values}, follow_redirects=True)
+            self.assertIn("encerradas", sent.get_json()["error"] if sent.is_json else sent.get_data(as_text=True), path)
+        client.post(base + "bandeira", data={"csrf_token": CSRF, "nome": "OUTRO", "sigla": "OUT", "desenho": "{}", "bandeira": (io.BytesIO(png(flags.SHEET)), "f.png")})
+        client.post(base + "uniformes", data={"csrf_token": CSRF, "desenho": design, "uniforme1": (io.BytesIO(png(kit.SIZE)), "a.png"),
+                                              "uniforme2": (io.BytesIO(png(kit.SIZE)), "b.png")})
+        self.assertEqual(state(), before)
+        buttons = ("data-save", "data-drag", "data-drop", "data-reset", "data-renumber", "data-dialog=\"vender\"", "data-dialog=\"sortear\"", "Comprar", "Salvar")
+        for path in ("elenco", "formacao", "estrategia", "mercado", "negocios", "bandeira", "uniformes"):
+            page = client.get(base + path).get_data(as_text=True)
+            self.assertEqual([b for b in buttons if b in page.split("<h1>")[1]], [], path)
+
+    def test_visit_another_team(self):
+        ids = self.full(self.one, self.players[0])
+        trade.offer(self.db, self.one, ids[5], "fixed", 9)
+        self.db.execute("UPDATE editor_teams SET home = x'01', away = x'01', kit_design = ? WHERE id = ?",
+                        (json.dumps({"home": {"number": "#ffffff", "image": "data:segredo"}, "away": {"number": "#101010"}}), self.one["id"]))
+        self.db.commit()
+        base, visit = f"/temporada/{self.season}", f"/temporada/{self.season}/time/{self.one['id']}/"
+        season = self.client(self.players[1]).get(base).get_data(as_text=True)
+        self.assertIn(f'href="{visit}"', season)
+        self.assertIn(f'href="{base}/elenco" aria-label="Ver o time RAIO FC"', season)
+        self.assertNotIn(">A5<", season)                       # sem nomes de jogadores no card
+        for client in (self.client(self.players[1]), self.client(self.players[2]), self.client()):
+            for path, text in (("", "te-player"), ("elenco", "Venda fixa"), ("formacao", "te-view"), ("uniformes", 'data-number="#101010"')):
+                page = client.get(visit + path).get_data(as_text=True).split("<h1>")[1]
+                self.assertIn(text, page, path)
+                self.assertIn("Time de <strong>jog0</strong> · 23 jogadores", page)
+                for hidden in ("<form method=\"post\" enctype", "data-save", "data-drag", "data-dialog=\"vender\"", "Cancelar", "segredo", "Saldo", "contrato"):
+                    self.assertNotIn(hidden, page, path)
+            for path in ("estrategia", "mercado", "bandeira"):
+                self.assertEqual(client.get(visit + path).status_code, 404)
+        own = self.client(self.players[0])
+        self.assertEqual([own.get(visit + path).location for path in ("", "formacao")], [base + "/elenco", base + "/formacao"])
+        self.assertEqual(self.client().get(f"{base}/time/999/").status_code, 404)
+        empty = self.client(self.players[0]).get(f"{base}/time/{self.two['id']}/")
+        self.assertIn("ainda não tem jogadores", empty.get_data(as_text=True))
+        for path in ("formacao", "uniformes"):
+            self.assertIn("Este time ainda não tem", own.get(f"{base}/time/{self.two['id']}/{path}").get_data(as_text=True))
 
     def test_formation_page(self):
         client, page = self.client(self.players[0]), f"/temporada/{self.season}/formacao"
@@ -493,7 +660,7 @@ class SeasonTest(unittest.TestCase):
             trade.buy(self.db, self.one, i)
         self.assertNotIn("já tem 25 jogadores. Venda", page())
         trade.buy(self.db, self.one, ids[24])
-        self.assertIn('data-tip="Seu elenco já tem 25 jogadores. Venda um antes de comprar outro."', page())
+        self.assertIn('data-tip="Seu elenco já tem 25 jogadores. Venda ou dispense um antes de comprar outro."', page())
         trade.offer(self.db, self.one, ids[24], "fixed", 9)
         html = page()
         self.assertIn('comprar outro. Quem está à venda conta até ser vendido."', html)
@@ -569,24 +736,49 @@ class SeasonTest(unittest.TestCase):
         self.assertIn("Fora da ISO", page)
         self.assertIn("<strong>25</strong> jogadores · 23 na ISO", page)
 
-    def test_outbid_mail(self):
+    def test_auction_mails(self):
         store.update_season(self.db, self.season, "open", max_teams=3)
         store.join(self.db, self.season, self.players[2], "TITAS", "TIT")
         zico = add_catalog(self.db, "Zico", price=50)
         trade.buy(self.db, self.one, zico)
         trade.offer(self.db, self.one, zico, "auction", 60)
         path = f"/temporada/{self.season}/negocios/{trade.listings(self.db, self.season)[0]['listing_id']}/lance"
-        box = mailer.outbox()
+        box, negocios = mailer.outbox(), f"/temporada/{self.season}/negocios"
         self.client(self.players[1]).post(path, data={"csrf_token": CSRF, "valor": 60})
-        self.assertEqual(len(box), 0)                    # primeiro lance: ninguém foi coberto
+        self.mail(box, self.players[0], "Seu leilão de Zico recebeu o primeiro lance", "RAIO FC deu W$ 60", "não pode mais ser cancelado", negocios)
         self.client(self.players[2]).post(path, data={"csrf_token": CSRF, "valor": 60})
         self.assertEqual(len(box), 0)                    # lance recusado
-        self.client(self.players[2]).post(path, data={"csrf_token": CSRF, "valor": 75})
-        self.assertEqual(len(box), 1)
-        to = self.db.execute("SELECT email FROM players WHERE id = ?", (self.players[1],)).fetchone()[0]
-        self.assertEqual((box[0]["To"], box[0]["Subject"]), (to, "Seu lance por Zico foi coberto"))
-        text = box[0].get_body(("plain",)).get_content()
-        for part in ("TITAS deu W$ 75", "seu lance de W$ 60", f"/temporada/{self.season}/negocios"):
+        self.client(self.players[2]).post(path, data={"csrf_token": CSRF, "valor": 75})      # o vendedor só sabe do primeiro
+        self.mail(box, self.players[1], "Seu lance por Zico foi coberto", "TITAS deu W$ 75", "seu lance de W$ 60", negocios)
+        self.client().get(f"/temporada/{self.season}")
+        self.assertEqual(len(box), 0)                    # ainda não terminou
+        self.db.execute("UPDATE editor_listings SET ends_at = '2020-01-01T00:00:00+00:00'")
+        self.db.commit()
+        self.client().get(f"/temporada/{self.season}")      # quem abre a página não precisa ser dos times
+        self.mail(box, self.players[0], "Zico foi vendido por W$ 75", "TITAS ficou com Zico", "no leilão", negocios, left=1)
+        self.mail(box, self.players[2], "Você ganhou o leilão de Zico", "é do TITAS por W$ 75", f"/temporada/{self.season}/elenco")
+        self.client().get(f"/temporada/{self.season}")
+        self.assertEqual(len(box), 0)                    # uma vez só
+
+    def test_fixed_sale_mail(self):
+        zico = add_catalog(self.db, "Zico", price=50)
+        trade.buy(self.db, self.one, zico)
+        trade.offer(self.db, self.one, zico, "fixed", 80)
+        path = f"/temporada/{self.season}/negocios/{trade.listings(self.db, self.season)[0]['listing_id']}/comprar"
+        box = mailer.outbox()
+        self.client(self.players[1]).post(path, data={"csrf_token": CSRF, "valor": 10})
+        self.assertEqual(len(box), 0)                    # o preço não era esse: nada foi vendido
+        self.client(self.players[1]).post(path, data={"csrf_token": CSRF, "valor": 80})
+        self.mail(box, self.players[0], "Zico foi vendido por W$ 80", "RAIO FC ficou com Zico", "na venda fixa", f"/temporada/{self.season}/negocios")
+        self.assertEqual(self.owner(zico), self.two["id"])
+
+    def mail(self, box, player, subject, *parts, left=0):
+        """O próximo e-mail da caixa é para player, com esse assunto e esses trechos; depois dele sobram left."""
+        message = box.pop(0)
+        to = self.db.execute("SELECT email FROM players WHERE id = ?", (player,)).fetchone()[0]
+        self.assertEqual((message["To"], message["Subject"], len(box)), (to, subject, left))
+        text = message.get_body(("plain",)).get_content()
+        for part in parts:
             self.assertIn(part, text)
 
     def test_auction(self):
@@ -659,36 +851,44 @@ class SeasonTest(unittest.TestCase):
                 ids[position, i] = add_catalog(self.db, f"P{position}N{i}", position=position, price=10 + i)
         limits = trade.cutoffs(self.db, store.season(self.db, self.season))
         self.assertEqual(limits, {p: 46 for p in range(8)})                         # 10% de 40 = os 4 mais caros
-        self.fails("só entra à venda por sorteio", trade.buy, self.one, ids[6, 36])
+        self.fails("só quem o sorteia", trade.buy, self.one, ids[6, 36])
         trade.buy(self.db, self.two, ids[6, 35])
         self.assertEqual(trade.draw(self.db, self.one), 10)
-        first = trade.released(self.db, self.season)
+        first = trade.released(self.db, self.one)
         rows = self.db.execute(f"SELECT * FROM editor_players WHERE id IN ({','.join(map(str, first))})").fetchall()
         self.assertEqual(len(rows), 10)
         self.assertTrue(all(r["price"] >= 46 for r in rows))
         self.assertEqual({r["position"] for r in rows}, set(range(8)))              # todas as posições
-        self.assertEqual(trade.draw(self.db, self.two), 10)                         # o do outro time soma, sem repetir
-        both = trade.released(self.db, self.season)
-        self.assertEqual(len(both), 20)
+        self.assertEqual(trade.draw(self.db, self.two), 10)
+        other = trade.released(self.db, self.two)
+        self.assertEqual(trade.released(self.db, self.one), first)                  # um não mexe no do outro
         line = next(r for r in rows if r["position"])
-        trade.buy(self.db, self.two, line["id"])                                    # qualquer time compra
+        self.db.execute("DELETE FROM editor_releases WHERE catalog_id = ? AND draw_id = (SELECT id FROM editor_draws WHERE team_id = ?)", (line["id"], self.two["id"]))
+        self.db.commit()
+        self.fails("só quem o sorteia", trade.buy, self.two, line["id"])            # cada um compra só os seus
+        self.db.execute("INSERT INTO editor_releases SELECT id, ? FROM editor_draws WHERE team_id = ?", (line["id"], self.two["id"]))
+        self.db.commit()
+        trade.buy(self.db, self.two, line["id"])                                    # os dois sortearam: leva o primeiro
+        self.fails("já é do RAIO FC", trade.buy, self.one, line["id"])
         page = self.client(self.players[0]).get(f"/temporada/{self.season}/mercado").get_data(as_text=True)
         self.assertIn("2 de 3 sorteios restantes", page)
-        self.assertIn('Sorteados à venda <span class="badge">19</span>', page)
+        self.assertIn('Seus sorteados <span class="badge">9</span>', page)
         trade.draw(self.db, self.one)
-        now_free = trade.released(self.db, self.season)
-        self.assertTrue(both - first <= now_free)                                   # os do outro time ficam
-        self.assertFalse(first & now_free)
+        self.assertFalse(first & trade.released(self.db, self.one))                 # troca os que tinha
+        self.assertEqual(trade.released(self.db, self.two), other | {line["id"]})
         sent = self.client(self.players[0]).post(f"/temporada/{self.season}/sortear", data={"csrf_token": CSRF}, follow_redirects=True)
         self.assertIn("Sorteio feito", sent.get_data(as_text=True))
         self.fails("já usou os 3", trade.draw, self.one)
+        store.update_season(self.db, self.season, draws=4, draw_size=2)             # os dois números são ajustáveis
+        self.assertEqual(trade.draw(self.db, self.one), 2)
+        self.fails("já usou os 4", trade.draw, self.one)
         store.update_season(self.db, self.season, "open", max_teams=2, elite_percent=0)
         self.assertEqual(trade.cutoffs(self.db, store.season(self.db, self.season)), {})
         self.fails("Alto nível", store.update_season, self.season, "open", max_teams=2, elite_percent=51)
 
     def test_draw_without_players_is_not_spent(self):
         self.fails("não foi gasto", trade.draw, self.one)
-        self.assertEqual(trade.draws_left(self.db, self.one), 3)
+        self.assertEqual(trade.draws_left(self.db, store.season(self.db, self.season), self.one), 3)
 
     def test_deal_routes(self):
         zico = add_catalog(self.db, "Zico", price=50)
@@ -709,6 +909,13 @@ class SeasonTest(unittest.TestCase):
         self.assertIn("<strong>W$ 61</strong> em lances", buyer.get(base + "negocios").get_data(as_text=True))
         self.assertEqual(buyer.post(base + f"negocios/{sale}/outro", data={"csrf_token": CSRF}).status_code, 404)
         self.assertIn("em leilão", buyer.get(base + "mercado?situacao=donos").get_data(as_text=True))
+        # A bandeira do dono aparece junto do nome dele, quando já existe.
+        mini = f'te-flag-mini"><img src="/temporada/time/{self.one["id"]}/flag.png'
+        self.assertNotIn(mini, buyer.get(base + "negocios").get_data(as_text=True))
+        self.db.execute("UPDATE editor_teams SET flag = ? WHERE id = ?", (png(flags.SHEET), self.one["id"]))
+        self.db.commit()
+        for path in ("negocios", "mercado?situacao=donos"):
+            self.assertIn(mini, buyer.get(base + path).get_data(as_text=True), path)
 
     def test_pages_and_access(self):
         zico = add_catalog(self.db, "Zico", price=50)
@@ -717,7 +924,7 @@ class SeasonTest(unittest.TestCase):
         page, client = f"/temporada/{self.season}/", self.client(self.players[0])
         for path in ("elenco", "formacao", "estrategia", "mercado", "negocios", "bandeira", "uniformes"):
             self.assertEqual(client.get(page + path).status_code, 200, path)
-            self.assertEqual(self.client(self.players[2]).get(page + path).location, "/temporada/")
+            self.assertEqual(self.client(self.players[2]).get(page + path).location, f"/temporada/{self.season}")
             self.assertIn("/conta/entrar", self.client().get(page + path).location)
         self.assertNotIn("Goleirao", client.get(page + "mercado?nome=zíco").get_data(as_text=True))
         for order in ("nome", "barato", "VEL", "x"):
@@ -733,22 +940,46 @@ class SeasonTest(unittest.TestCase):
         zico = add_catalog(self.db, "Zico", price=50)
         other = add_catalog(self.db, "Zico", price=30, source="brasil")
         trade.buy(self.db, self.one, zico)
-        base, client = "/admin/temporadas/", self.client(admin=True)
-        for path in ("", str(self.season), "homonimos?nome=zico"):
-            self.assertEqual(client.get(base + path).status_code, 200, path)
-            self.assertEqual(self.client(self.players[0]).get(base + path).status_code, 302)
-        store.separate(self.db, other)
+        client, manage = self.client(admin=True), f"/temporada/{self.season}/gerenciar"
+        home = client.get("/admin/temporadas/").get_data(as_text=True)
+        self.assertIn(manage, home)
+        self.assertNotIn("Nova temporada", home)
+        self.assertEqual(self.client(self.players[0]).get("/admin/temporadas/").status_code, 302)
+        for path in ("nova", f"{self.season}/gerar", str(self.season)):      # a administração não cria nem gera mais
+            self.assertEqual(client.post("/admin/temporadas/" + path, data={"csrf_token": CSRF}).status_code, 404, path)
+        boss = self.players[0]
+        store.separate(self.db, other, boss)
         trade.buy(self.db, self.one, other)
-        self.fails("um time já tem duas", store.unite, other)
+        self.fails("um time já tem duas", store.unite, other, boss)
         self.db.execute("UPDATE editor_squad SET team_id = ? WHERE catalog_id = ?", (self.two["id"], other))
         self.db.commit()
-        store.unite(self.db, other)      # em times diferentes, pode
-        html = client.post(base + f"{self.season}/gerar", data={"csrf_token": CSRF}, follow_redirects=True).get_data(as_text=True)
-        self.assertIn("pelo menos 2 times completos", html)
-        client.post(base + f"{self.season}/time/{self.one['id']}/remover", data={"csrf_token": CSRF})
+        store.unite(self.db, other, boss)      # em times diferentes, pode
+        market.allow(self.db, boss, True, 1, None)
+        page = self.client(boss).get("/temporada/homonimos?nome=zico").get_data(as_text=True)
+        data = json.loads(page.split("data-namesakes>")[1].split("</script>")[0])
+        self.assertEqual(set(data["players"]), {str(zico), str(other)})
+        self.assertEqual((len(data["players"][str(zico)]["skills"]), data["players"][str(other)]["price"]), (16, 30))
+        self.assertIn(f'data-namesake="{zico}" data-group="zico"', page)
+        client.post(f"/temporada/{self.season}/time/{self.one['id']}/remover", data={"csrf_token": CSRF})
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM editor_squad").fetchone()[0], 1)
-        self.assertEqual(client.get(base + f"{self.season}/iso").status_code, 404)
-        self.fails("Encerre a temporada", store.create_season, "Outra", 4)
+        self.fails("Encerre a temporada", store.create_season, boss, details("Outra"))
+
+    def test_settings(self):
+        admin, boss = self.client(admin=True), self.client(self.players[0])
+        manage, url = f"/temporada/{self.season}/gerenciar", f"/admin/temporadas/{self.season}/configuracoes"
+        self.assertIn('id="configuracoes"', admin.get(manage).get_data(as_text=True))
+        self.assertNotIn('id="configuracoes"', boss.get(manage).get_data(as_text=True))      # só a administração
+        values = {"csrf_token": CSRF, "max_teams": 5, "elite_percent": 0, "draws": 2, "draw_size": 5, "bonus": 100, "renew_percent": 15, "discount_percent": 25,
+                  "quick_percent": 60, "renew_days": 9, "situacao": "closed"}
+        self.assertEqual(boss.post(url, data=values).status_code, 302)
+        self.assertEqual(store.season(self.db, self.season)["max_teams"], 2)
+        self.assertIn("Vagas: de 2 a 44.", admin.post(url, data={**values, "max_teams": 1}, follow_redirects=True).get_data(as_text=True))
+        self.assertEqual(admin.post(url, data=values).location, manage)
+        season = store.season(self.db, self.season)
+        self.assertEqual([season[k] for k in (*(k for k, *_r in store.RULES), "status")], [5, 0, 2, 5, 100, 15, 25, 60, 9, "closed"])
+        del values["situacao"]                                                 # sem o campo, fica como está
+        admin.post(url, data=values)
+        self.assertEqual(store.season(self.db, self.season)["status"], "closed")
 
     # --- Carteira e contratos ---------------------------------------------------
 
@@ -758,8 +989,8 @@ class SeasonTest(unittest.TestCase):
         return [trade.buy(self.db, team, add_catalog(self.db, f"{prefix}{i}", position=0 if i < 2 else 6, price=price))["id"] for i in range(23)]
 
     def next_season(self, **changes):
-        store.update_season(self.db, self.season, "closed", **changes)
-        new = store.create_season(self.db, "Temporada 2", 3)[0]
+        store.update_season(self.db, self.season, "closed")
+        new = store.create_season(self.db, self.players[0], details("Temporada 2", **changes))[0]
         return new, *(store.team_of(self.db, new, p) for p in self.players[:2])
 
     def late(self, season):
@@ -767,13 +998,15 @@ class SeasonTest(unittest.TestCase):
         self.db.commit()
 
     def test_first_participation_gives_money_once(self):
-        store.update_season(self.db, self.season, "open", max_teams=3, bonus=300, entry_fee=50)
+        store.update_season(self.db, self.season, "open", max_teams=3, bonus=300)
+        self.db.execute("UPDATE editor_seasons SET entry_fee = 50")
+        self.db.commit()
         page = self.client(self.players[2]).get("/temporada/").get_data(as_text=True)
         self.assertIn("você ganha W$300,00", page)
         sent = self.client(self.players[2]).post(f"/temporada/{self.season}/participar", follow_redirects=True,
                                                  data={"csrf_token": CSRF, "nome": "TITAS", "sigla": "TIT"}).get_data(as_text=True)
         self.assertIn("Você ganhou W$300,00", sent)
-        self.assertEqual(wallet.balance(self.db, self.players[2]), 50000)
+        self.assertEqual(wallet.balance(self.db, self.players[2]), 45000)      # ganha a ajuda e paga a inscrição
         store.remove_team(self.db, self.season, store.team_of(self.db, self.season, self.players[2])["id"])
         self.assertEqual(wallet.balance(self.db, self.players[2]), 50000)
         self.assertIn("A inscrição custa W$50,00", self.client(self.players[2]).get("/temporada/").get_data(as_text=True))
@@ -809,14 +1042,17 @@ class SeasonTest(unittest.TestCase):
         ids = self.full(self.one, self.players[0], price=9)
         self.money(20, self.players[0])
         box = mailer.outbox()
-        store.update_season(self.db, self.season, "closed", renew_percent=20, max_teams=2)
-        admin = self.client(admin=True)
-        self.assertIn("finaliza a Temporada 1", admin.get("/admin/temporadas/").get_data(as_text=True))
-        made = admin.post("/admin/temporadas/nova", data={"csrf_token": CSRF, "nome": "Temporada 2", "vagas": 3}, follow_redirects=True).get_data(as_text=True)
+        store.update_season(self.db, self.season, "closed", quick_percent=70, max_teams=2)
+        market.allow(self.db, self.players[0], True, 1, None)
+        boss = self.client(self.players[0])
+        self.assertIn("Os 2 times da Temporada 1 passam para a nova", boss.get("/temporada/nova").get_data(as_text=True))
+        made = boss.post("/temporada/nova", follow_redirects=True, data={
+            "csrf_token": CSRF, "nome": "Temporada 2", "inicio": "2027-03-01", "fim": "2027-04-01", "acesso": "public", "premio": "70,20,10"}).get_data(as_text=True)
         self.assertIn("2 times vieram da anterior", made)
         self.assertEqual(len(box), 1)      # o outro não tem jogadores
         self.assertIn("W$41,40", box[0].get_body(("plain",)).get_content())
         new = self.db.execute("SELECT MAX(id) FROM editor_seasons").fetchone()[0]
+        self.assertEqual([store.season(self.db, new)[k] for k in ("quick_percent", "max_teams")], [70, 44])      # as configurações vêm, menos as vagas
         team = store.team_of(self.db, new, self.players[0])
         self.assertEqual((team["name"], team["abbr"], team["fee_due"]), ("LOBOS", "LOB", 0))
         info = store.summary(self.db, team, store.squad(self.db, team["id"]))
@@ -842,7 +1078,7 @@ class SeasonTest(unittest.TestCase):
         self.money(100, self.players[0])
         self.assertIn("21 contratos renovados por W$37,80", post("renovar-todos"))
         self.assertEqual(wallet.balance(self.db, self.players[0]), 6220)
-        self.assertEqual(self.client(admin=True).get(f"/admin/temporadas/{new}").status_code, 200)
+        self.assertEqual(self.client(admin=True).get(f"/temporada/{new}/gerenciar").status_code, 200)
 
     def test_contract_sale_with_discount_and_deadline(self):
         zico = add_catalog(self.db, "Zico", price=50)
@@ -900,13 +1136,12 @@ class SeasonTest(unittest.TestCase):
         contracts.renew(self.db, one, zico)
         self.assertEqual(wallet.balance(self.db, self.players[0]), 300)
 
-    def test_free_renewal_and_small_season(self):
+    def test_free_renewal(self):
         trade.buy(self.db, self.one, add_catalog(self.db, "Zico", price=10))
         store.update_season(self.db, self.season, "open", max_teams=3)
         store.join(self.db, self.season, self.players[2], "TITAS", "TIT")
         store.update_season(self.db, self.season, "closed", renew_percent=0)
-        self.fails("abra pelo menos 3", store.create_season, "Temporada 2", 2)
-        new = store.create_season(self.db, "Temporada 2", 3)[0]
+        new = store.create_season(self.db, self.players[0], details("Temporada 2"))[0]
         self.assertEqual(self.db.execute("SELECT pending FROM editor_squad WHERE season_id = ?", (new,)).fetchone()[0], 0)
 
     def test_old_wallet_table_accepts_the_season(self):

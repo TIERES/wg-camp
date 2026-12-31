@@ -80,11 +80,12 @@ def sell(db, team, catalog_id):
 
 
 def release(db, team, catalog_id):
-    """Dispensa na hora: volta ao mercado, de graça."""
+    """Dispensa na hora, de graça: volta ao mercado. O do elenco inicial também se dispensa, com ou sem prazo, e some."""
     with exclusive(db):
         season = editable(db, team["season_id"])
-        player = _pending(db, team, catalog_id)
-        _unlist(db, season["id"], catalog_id)
+        player = next((p for p in squad(db, team["id"]) if p["id"] == catalog_id and p["starter"]), None) or _pending(db, team, catalog_id)
+        if not player["starter"]:
+            _unlist(db, season["id"], catalog_id)
         db.execute("DELETE FROM editor_squad WHERE team_id = ? AND catalog_id = ?", (team["id"], catalog_id))
         db.execute("UPDATE editor_teams SET updated_at = ? WHERE id = ?", (now(), team["id"]))
         return player
@@ -114,6 +115,6 @@ def carry(db, old_id, new_id, sign):
                          "fee_due, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (new_id, *(team[k] for k in ("player_id", "name", "abbr", "flag", "flag_design", "home", "away", "kit_design", "tactics")),
                           season["entry_fee"] * 100, now(), now())).lastrowid
-        db.execute("INSERT INTO editor_squad (season_id, person_key, team_id, catalog_id, bought_at, paid, pending) "
-                   "SELECT ?, person_key, ?, catalog_id, bought_at, paid, ? FROM editor_squad WHERE team_id = ?",
+        db.execute("INSERT INTO editor_squad (season_id, person_key, team_id, catalog_id, bought_at, paid, starter, pending) "
+                   "SELECT ?, person_key, ?, catalog_id, bought_at, paid, starter, CASE WHEN starter THEN 0 ELSE ? END FROM editor_squad WHERE team_id = ?",
                    (new_id, new, 0 if sign else 1, team["id"]))

@@ -3,7 +3,7 @@ import hashlib
 import struct
 from pathlib import Path
 
-from . import flags, formation, kit
+from . import chd, flags, formation, kit
 from .disc import NAMES_BASE, SKILLS_BASE, SLOTS, Disc, Patch, name_offset, price_raw, skills_offset
 from .pixels import read_png
 
@@ -144,8 +144,9 @@ def _texture(team, template, cache):
     return tex, menu_home + menu_away
 
 
-def build(base_iso, target, teams, cache, stadium=None, progress=lambda percent, text: None):
-    """teams: [{name, abbr, flag, home, away (PNG), home_number, away_number (r, g, b),
+def build(base_iso, base_chd, target, teams, cache, stadium=None, progress=lambda percent, text: None):
+    """Grava target (.chd). base_chd: a ISO base convertida pelo chdman (chd.py).
+    teams: [{name, abbr, flag, home, away (PNG), home_number, away_number (r, g, b),
     tactics: formation.resolve(), com os 23 jogadores {name, attr (hex), price}}]."""
     if not MIN_TEAMS <= len(teams) <= flags.MAX_TEAMS:
         raise ValueError(f"A ISO precisa de {MIN_TEAMS} a {flags.MAX_TEAMS} times completos.")
@@ -172,7 +173,7 @@ def build(base_iso, target, teams, cache, stadium=None, progress=lambda percent,
                 # 15 = o corpo da camisa em cada uma das duas paletas do menu
                 formation.write(patch, t, team["tactics"], [struct.unpack_from("<H", menu, at + 30)[0] for at in (0, 32)])
             progress(82, "Gravando a ISO")
-            patch.save(partial, lambda done, total: progress(82 + 17 * done // total, "Gravando a ISO"))
+            chd.write(disc.m, base_chd, partial, patch.changes(), lambda done, total: progress(82 + 17 * done // total, "Gravando a ISO"))
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)

@@ -10,7 +10,6 @@ Regras dos formatos em app/tournament/ (engine/formats/store).
 import hashlib
 import json
 import re
-import secrets
 import sqlite3
 import time
 from datetime import date, datetime
@@ -36,7 +35,7 @@ from .tournament import (changes, editors, engine, formats, free, friendly, frie
 from .tournament.store import TournamentError
 from .tournament.teams import KINDS as TEAM_KINDS, TEAM_MODES, generated_badge
 from .wallet import (KINDS, MONEY_SETTINGS, SETTING_LABELS, SIGNED_SETTINGS, InsufficientFunds, ensure_wallet,
-                     format_cents, parse_cents, post, setting)
+                     format_cents, parse_cents, setting)
 
 bp = Blueprint("tournaments", __name__, url_prefix="/torneios")
 admin_bp = Blueprint("tournaments_admin", __name__, url_prefix="/admin/torneios")
@@ -3950,16 +3949,8 @@ def cancel(tournament):
 def admin_home():
     db = get_db()
     values = {key: setting(db, key) for key in SETTING_LABELS}
-    from .listing import cap, like
-    recent_player = request.args.get("ajuste_jogador", "").strip()
-    recent, recent_total = cap(db.execute(
-        "SELECT w.*, p.username FROM wallet_entries w JOIN players p ON p.id = w.player_id "
-        "WHERE w.kind = 'ajuste_admin' AND p.username LIKE ? ESCAPE '\\' ORDER BY w.id DESC",
-        (like(recent_player),)).fetchall())
-    players = db.execute("SELECT id, username FROM players ORDER BY username COLLATE NOCASE").fetchall()
     return render_template("tournaments/admin.html", values=values, labels=SETTING_LABELS, money=MONEY_SETTINGS,
-                           players=players, recent_player=recent_player, recent_total=recent_total,
-                           recent=recent, admin_emails=", ".join(notify.admin_emails(db)))
+                           admin_emails=", ".join(notify.admin_emails(db)))
 
 
 @admin_bp.post("/ajustes")
@@ -4008,35 +3999,6 @@ def admin_email():
                    (notify.ADMIN_EMAIL_SETTING, ", ".join(emails), now()))
         db.commit()
         flash("E-mail da administração salvo." if emails else "E-mail da administração removido.", "success")
-    return redirect(url_for("tournaments_admin.admin_home"))
-
-
-@admin_bp.post("/carteira")
-@login_required
-def admin_wallet_adjust():
-    validate_csrf()
-    db = get_db()
-    player = db.execute("SELECT id, username FROM players WHERE username = ? COLLATE NOCASE",
-                        (request.form.get("username", "").strip(),)).fetchone()
-    note = request.form.get("note", "").strip()[:200]
-    try:
-        if player is None:
-            raise ValueError("Jogador não encontrado.")
-        if not note:
-            raise ValueError("Informe o motivo do ajuste.")
-        amount = parse_cents(request.form.get("amount", ""))
-        if request.form.get("direction") == "debito":
-            amount = -amount
-        if amount == 0:
-            raise ValueError("Informe um valor maior que zero.")
-        ensure_wallet(db, player["id"])
-        post(db, player["id"], amount, "ajuste_admin", f"ajuste:{player['id']}:{secrets.token_hex(8)}",
-             note=note, user_id=session["user_id"], allow_negative=True)
-        db.commit()
-        flash(f"{format_cents(amount)} lançado na carteira de {player['username']}.", "success")
-    except ValueError as error:
-        db.rollback()
-        flash(str(error), "error")
     return redirect(url_for("tournaments_admin.admin_home"))
 
 

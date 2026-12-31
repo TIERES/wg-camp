@@ -1394,8 +1394,8 @@ def init_db():
     db.executescript(LIVE_DDL)
     ensure_live_columns(db)
     db.executescript(BROADCAST_DDL)
-    from .team_editor.store import DDL as EDITOR_DDL
-    db.executescript(EDITOR_DDL)
+    from .team_editor.store import ensure_schema
+    ensure_schema(db)
     from .tournament.teams import seed_teams
     from .tournament.games import seed_games
     seed_teams(db)
@@ -1437,12 +1437,6 @@ def init_app(app):
         game = get_or_create_game(get_db(), content_id, name or Path(path).name)
         get_db().commit()
         click.echo(f"{game['name']}: {game['content_id']}")
-
-    @app.cli.command("import-editor-catalog")
-    def import_editor_catalog():
-        """Temporada: lê os jogadores das ISOs de ARENA17_EDITOR_ISOS_DIR."""
-        from .team_editor.catalog import import_all
-        import_all(get_db(), app.config["EDITOR_ISOS_DIR"], app.config["EDITOR_DIR"], click.echo)
 
     @app.cli.command("migrate-db")
     def migrate_db_command():
@@ -1533,8 +1527,8 @@ def migrate_db():
         if name not in highlight_columns:
             database.execute(f"ALTER TABLE broadcast_highlights ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
     database.executescript(BROADCAST_DDL)  # o índice da tabela refeita
-    from .team_editor.store import DDL as EDITOR_DDL
-    database.executescript(EDITOR_DDL)
+    from .team_editor.store import ensure_schema
+    ensure_schema(database)
     # Jogos dos amistosos com placar lido do jogo de antes da tabela friendly_games.
     from .live import backfill_friendly_games
     backfill_friendly_games(database)

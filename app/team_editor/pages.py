@@ -1,45 +1,54 @@
-"""Páginas da temporada: /temporada (jogadores) e /admin/temporadas (administração)."""
+"""Páginas da temporada: /temporada (jogadores) e /admin/temporadas (administração). As de quem cria e
+administra as temporadas estão em organizer.py."""
 import json
 import re
 import threading
-from datetime import datetime, timedelta, timezone
+import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import (Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request,
-                   send_file, url_for)
+from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, redirect, render_template, request,
+                   send_file, session, url_for)
 
 from ..db import get_db, now
 from ..listing import cap, like
 from ..players import current_player, player_required
 from ..security import login_required, safe_next, validate_csrf
+from ..tournament import iso, notify, store as tournaments
 from ..wallet import format_cents
-from . import catalog, contracts, flags, formation, notices, store, trade
+from . import catalog, championship, contracts, formation, market as isos, notices, starters, store, trade
 from .disc import MIN_KEEPERS, SLOTS, SQUAD_MAX
 
 bp = Blueprint("team_editor", __name__, url_prefix="/temporada")
 admin_bp = Blueprint("team_editor_admin", __name__, url_prefix="/admin/temporadas")
 MARKET_LIMIT = 100             # cards por grupo de posição no mercado
-STALLED = timedelta(minutes=5)     # geração sem avanço por mais que isto parou (servidor reiniciado)
+LISTED = 60                    # temporadas na lista
 
 
 @bp.context_processor
 @admin_bp.context_processor
 def _labels():
     return {"positions": catalog.POSITIONS, "position_names": catalog.POSITION_NAMES, "skill_names": catalog.SKILLS,
-            "sources": {key: label for key, (label, _file) in catalog.SOURCES.items()}, "slots": SLOTS, "squad_max": SQUAD_MAX,
+            "sources": g.get("editor_sources", {}), "team_flags": g.get("editor_flags", {}), "slots": SLOTS, "squad_max": SQUAD_MAX,
             "position_groups": catalog.POSITION_GROUPS, "feet": catalog.FEET, "game_order": catalog.GAME_ORDER,
-            "bid_hours": trade.BID_HOURS, "contract_deadline": contracts.deadline, "min_keepers": MIN_KEEPERS, "skill_base": catalog.SKILL_BASE}
-
-
-def _open_season(db):
-    return db.execute("SELECT * FROM editor_seasons ORDER BY status = 'open' DESC, id DESC LIMIT 1").fetchone()
+            "bid_hours": trade.BID_HOURS, "contract_deadline": contracts.deadline, "min_keepers": MIN_KEEPERS, "skill_base": catalog.SKILL_BASE,
+            "prices": (catalog.MIN_PRICE, catalog.MAX_PRICE)}
 
 
 def _season(db, season_id):
     season = store.season(db, season_id) or abort(404)
-    trade.settle(db, season_id)
+    over = trade.settle(db, season_id)
+    if over:
+        notices.auctions_over(db, over)
     contracts.settle(db, season)
+    g.editor_sources = {**isos.names(db, season["organizer_id"]), starters.SOURCE: starters.ORIGIN}
+    g.editor_flags = dict(db.execute("SELECT id, updated_at FROM editor_teams WHERE season_id = ? AND flag IS NOT NULL", (season_id,)).fetchall())
     return season
+
+
+def can_manage(season):
+    """Quem administra a temporada: o organizador e a administração do site."""
+    return "user_id" in session or session.get("player_id") == season["organizer_id"]
 
 
 def _mine(db, season_id):
@@ -47,8 +56,15 @@ def _mine(db, season_id):
     season, player = _season(db, season_id), current_player() or abort(403)
     team = store.team_of(db, season_id, player["id"])
     if not team:
-        abort(redirect(url_for("team_editor.index")))
+        abort(redirect(url_for("team_editor.season_page", season_id=season_id)))
     return season, team
+
+
+def _screen(page, season, team, info, **data):
+    """Uma aba do time. visitor: é o time de outra pessoa, só para ver; editing: dá para mudar."""
+    visitor = team["player_id"] != session.get("player_id")
+    return render_template(f"team_editor/{page}.html", season=season, team=team, info=info, visitor=visitor,
+                           editing=season["status"] == "open" and not visitor, **data)
 
 
 def _back(default):
@@ -67,14 +83,35 @@ def _attempt(action, success):
 
 @bp.get("/")
 def index():
+    """As temporadas que a pessoa pode ver; quando é uma só, a página dela."""
+    db, player_id = get_db(), session.get("player_id")
+    rows = [row for row in db.execute(
+        "SELECT s.*, p.username AS organizer, (SELECT COUNT(*) FROM editor_teams t WHERE t.season_id = s.id) AS teams, "
+        "(SELECT name FROM editor_teams t WHERE t.season_id = s.id AND t.player_id = ?) AS my_team, "
+        "(SELECT 1 FROM editor_invites i WHERE i.season_id = s.id AND i.player_id = ?) AS invited, "
+        "(SELECT slug FROM tournaments c WHERE c.id = s.tournament_id) AS slug FROM editor_seasons s JOIN players p ON p.id = s.organizer_id "
+        # Encerrada só enquanto for a última do organizador: as outras já passaram.
+        "WHERE s.status = 'open' OR s.id = (SELECT MAX(id) FROM editor_seasons o WHERE o.organizer_id = s.organizer_id) "
+        "ORDER BY s.status = 'open' DESC, s.id DESC LIMIT ?", (player_id, player_id, LISTED))
+        if "user_id" in session or store.visible(db, row, player_id)]
+    permit = isos.organizer(db, player_id) if player_id else None
+    if len(rows) == 1 and not permit:
+        return season_page(rows[0]["id"])
+    return render_template("team_editor/index.html", seasons=rows, permit=permit)
+
+
+@bp.get("/<int:season_id>")
+def season_page(season_id):
     db, player = get_db(), current_player()
-    season = _open_season(db)
-    if season:
-        season = _season(db, season["id"])
-    teams = store.teams(db, season["id"]) if season else []
+    season = _season(db, season_id)
+    teams = store.teams(db, season_id)
     mine = next((t for t in teams if player and t[0]["player_id"] == player["id"]), None)
-    return render_template("team_editor/index.html", season=season, teams=teams, mine=mine, player=player,
-                           returning=bool(player) and store.joined_before(db, player["id"]))
+    organizer = db.execute("SELECT username FROM players WHERE id = ?", (season["organizer_id"],)).fetchone()
+    championship_row = db.execute("SELECT slug FROM tournaments WHERE id = ?", (season["tournament_id"],)).fetchone()
+    return render_template("team_editor/season.html", season=season, teams=teams, mine=mine, player=player, manager=can_manage(season),
+                           organizer=organizer[0], slug=championship_row and championship_row[0],
+                           no_entry=store.access_error(db, season, player["id"] if player else None),
+                           returning=bool(player) and store.joined_before(db, season["organizer_id"], player["id"]))
 
 
 @bp.post("/<int:season_id>/participar")
@@ -83,33 +120,34 @@ def join(season_id):
     validate_csrf()
     player = current_player() or abort(403)
     done = _attempt(lambda: store.join(get_db(), season_id, player["id"], request.form.get("nome"), request.form.get("sigla")),
-                    lambda bonus: "Inscrição feita. " + (f"Você ganhou {format_cents(bonus)} para montar o elenco." if bonus and bonus is not True
-                                                         else "Agora monte o seu time."))
-    return redirect(url_for("team_editor.market", season_id=season_id) if done else url_for("team_editor.index"))
+                    lambda bonus: "Inscrição feita. O seu time já tem o elenco padrão da Master League."
+                    + (f" Você ganhou {format_cents(bonus)} para comprar jogadores." if bonus and bonus is not True else ""))
+    return redirect(url_for("team_editor.market" if done else "team_editor.season_page", season_id=season_id))
 
 
 @bp.get("/<int:season_id>/elenco")
 @player_required
 def squad(season_id):
     db = get_db()
-    season, team = _mine(db, season_id)
+    return _squad(db, *_mine(db, season_id))
+
+
+def _squad(db, season, team):
     players = store.squad(db, team["id"])
-    return render_template("team_editor/squad.html", season=season, team=team, players=store.roster(players),
-                           selling={row["catalog_id"]: row for row in trade.listings(db, season_id) if row["seller_id"] == team["id"]},
-                           info=store.summary(db, team, players), tab="elenco",
-                           contract_fee=lambda p: contracts.fee(season, p), contract_sale=lambda p: contracts.sale_price(season, p),
-                           quick=lambda p: trade.quick_cents(season, p), late=contracts.expired(season))
+    return _screen("squad", season, team, store.summary(db, team, players), players=store.roster(players), tab="elenco",
+                   selling={row["catalog_id"]: row for row in trade.listings(db, season["id"]) if row["seller_id"] == team["id"]},
+                   contract_fee=lambda p: contracts.fee(season, p), contract_sale=lambda p: contracts.sale_price(season, p),
+                   quick=lambda p: trade.quick_cents(season, p), late=contracts.expired(season))
 
 
 ORDERS = {"preco": "p.price DESC, p.name", "barato": "p.price, p.name", "nome": "p.name COLLATE NOCASE, p.price DESC"}
 
 
-@bp.get("/<int:season_id>/mercado")
-@player_required
-def market(season_id):
-    db = get_db()
-    season, team = _mine(db, season_id)
-    where, args = ["1 = 1"], [season_id]
+def market_groups(db, season, team=None, state=""):
+    """Os jogadores do mercado com o filtro da página (macro market_filter), por grupo de posições: (grupos, os que só
+    saem por sorteio, situação). team: quem vai comprar - o que ele não pode vem por último. state: a situação
+    enquanto ninguém filtra (vazio = sem dono)."""
+    where, args = [store.MARKET, "(p.gone = 0 OR s.team_id IS NOT NULL)"], [season["id"], season["organizer_id"]]
     name = catalog.normal(request.args.get("nome", "")) if request.args.get("nome", "").strip() else ""
     if name:
         where.append("p.search LIKE ? ESCAPE '\\'")
@@ -117,14 +155,14 @@ def market(season_id):
     if request.args.get("posicao", type=int) in range(8):
         where.append("p.position = ?")
         args.append(request.args.get("posicao", type=int))
-    if request.args.get("origem") in catalog.SOURCES:
+    if request.args.get("origem") in g.editor_sources:
         where.append("p.source = ?")
         args.append(request.args["origem"])
     top = request.args.get("ate", type=int)
     if top:
         where.append("p.price <= ?")
         args.append(top)
-    state = request.args.get("situacao", "")          # vazio = sem dono
+    state = request.args.get("situacao", state)
     if state != "todos":
         where.append("s.team_id IS NOT NULL" if state == "donos" else "s.team_id IS NULL")
     order = request.args.get("ordem", "preco")
@@ -136,25 +174,39 @@ def market(season_id):
         "LEFT JOIN editor_teams t ON t.id = s.team_id "
         "LEFT JOIN editor_listings l ON l.season_id = s.season_id AND l.catalog_id = p.id "
         f"WHERE {' AND '.join(where)} ORDER BY {order_sql}", args).fetchall()
-    # De alto nível e ainda não sorteado: aparece na busca, depois dos que dá para comprar.
-    limits, free, groups = trade.cutoffs(db, season), trade.released(db, season_id), []
+    # De alto nível e não sorteado por este time: aparece na busca, depois dos que dá para comprar.
+    limits, free, groups = trade.cutoffs(db, season), trade.released(db, team) if team else (), []
     locked = {row["id"] for row in rows if not row["owner_id"] and row["id"] not in free and trade.is_elite(row, limits)}
     if state == "sorteio":
         rows = [row for row in rows if row["id"] in locked]
-    rows.sort(key=lambda row: row["id"] in locked)
+    if team:
+        rows.sort(key=lambda row: row["id"] in locked)
     for number, (title, inside) in enumerate(catalog.POSITION_GROUPS, 1):
         chosen = [row for row in rows if row["position"] in inside]
         if chosen:
             groups.append({"number": number, "title": title, "total": len(chosen), "players": store.roster(chosen[:MARKET_LIMIT])})
+    return groups, locked, state
+
+
+def market_origins(db, season):
+    return [(row["key"], row["name"]) for row in isos.sources(db, season["organizer_id"])]
+
+
+@bp.get("/<int:season_id>/mercado")
+@player_required
+def market(season_id):
+    db = get_db()
+    season, team = _mine(db, season_id)
+    groups, locked, state = market_groups(db, season, team)
     info = store.summary(db, team, store.squad(db, team["id"]))
-    return render_template("team_editor/market.html", season=season, team=team, groups=groups, limit=MARKET_LIMIT,
-                           locked=locked, variants=trade.variants(db, team), draws_left=trade.draws_left(db, team), draws=trade.DRAWS, draw_size=trade.DRAW_SIZE,
-                           drawn=store.roster(db.execute(
-                               "SELECT p.*, t.name AS drawer, NULL AS owner, NULL AS owner_id FROM editor_releases r JOIN editor_players p ON p.id = r.catalog_id "
-                               "JOIN editor_draws d ON d.id = r.draw_id JOIN editor_teams t ON t.id = d.team_id "
-                               "WHERE r.season_id = ? AND NOT EXISTS (SELECT 1 FROM editor_squad s WHERE s.season_id = r.season_id "
-                               "AND s.catalog_id = p.id) ORDER BY p.position, p.price DESC", (season_id,))),
-                           info=info, why=lambda p, value: trade.blocked(team, info, p, value), tab="mercado")
+    return _screen("market", season, team, info, groups=groups, limit=MARKET_LIMIT, state=state, origins=market_origins(db, season),
+                   locked=locked, variants=trade.variants(db, team), draws_left=trade.draws_left(db, season, team),
+                   drawn=store.roster(db.execute(
+                       "SELECT p.*, NULL AS owner, NULL AS owner_id FROM editor_releases r JOIN editor_players p ON p.id = r.catalog_id "
+                       "JOIN editor_draws d ON d.id = r.draw_id "
+                       "WHERE d.team_id = ? AND NOT EXISTS (SELECT 1 FROM editor_squad s WHERE s.season_id = d.season_id "
+                       "AND s.catalog_id = p.id) ORDER BY p.position, p.price DESC", (team["id"],))),
+                   why=lambda p, value: trade.blocked(team, info, p, value), tab="mercado")
 
 
 @bp.post("/<int:season_id>/comprar")
@@ -163,7 +215,7 @@ def buy(season_id):
     validate_csrf()
     db = get_db()
     _s, team = _mine(db, season_id)
-    _attempt(lambda: trade.buy(db, team, request.form.get("jogador", type=int)),
+    _attempt(lambda: trade.buy(db, team, request.form.get("jogador", type=int), request.form.get("preco", type=int)),
              lambda p: f"{trade.label(p)} é do {team['name']}.")
     return _back(url_for("team_editor.market", season_id=season_id))
 
@@ -187,7 +239,7 @@ def sell(season_id):
 @bp.post("/<int:season_id>/contrato/<action>")
 @player_required
 def contract(season_id, action):
-    """Contrato vencido: renovar (um ou todos), vender com desconto ou dispensar."""
+    """Contrato vencido: renovar (um ou todos), vender com desconto ou dispensar. Do elenco inicial, só dispensar."""
     validate_csrf()
     db, chosen = get_db(), request.form.get("jogador", type=int)
     _s, team = _mine(db, season_id)
@@ -202,7 +254,7 @@ def contract(season_id, action):
     elif action == "vender":
         _attempt(lambda: contracts.sell(db, team, chosen), lambda price: f"Jogador à venda por W$ {price}.")
     else:
-        _attempt(lambda: contracts.release(db, team, chosen), lambda p: f"{trade.label(p)} voltou ao mercado.")
+        _attempt(lambda: contracts.release(db, team, chosen), lambda p: f"{p['name']} saiu do seu elenco." if p["starter"] else f"{trade.label(p)} voltou ao mercado.")
     return _back(url_for("team_editor.squad", season_id=season_id))
 
 
@@ -213,10 +265,10 @@ def deals(season_id):
     db = get_db()
     season, team = _mine(db, season_id)
     rows, info = store.roster(trade.listings(db, season_id)), store.summary(db, team, store.squad(db, team["id"]))
-    return render_template("team_editor/deals.html", season=season, team=team, tab="negocios",
-                           auctions=[r for r in rows if r["kind"] == "auction"], sales=[r for r in rows if r["kind"] == "fixed"],
-                           history=trade.history(db, season_id), variants=trade.variants(db, team),
-                           info=info, why=lambda p, value: trade.blocked(team, info, p, value))
+    return _screen("deals", season, team, info, tab="negocios",
+                   auctions=[r for r in rows if r["kind"] == "auction"], sales=[r for r in rows if r["kind"] == "fixed"],
+                   history=trade.history(db, season_id), variants=trade.variants(db, team),
+                   why=lambda p, value: trade.blocked(team, info, p, value))
 
 
 @bp.post("/<int:season_id>/negocios/<int:listing_id>/<action>")
@@ -226,11 +278,13 @@ def deal(season_id, listing_id, action):
     db, value = get_db(), request.form.get("valor", type=int)
     _s, team = _mine(db, season_id)
     if action == "comprar":
-        _attempt(lambda: trade.take(db, team, listing_id, value), lambda p: f"{trade.label(p)} é do {team['name']}.")
+        sale = _attempt(lambda: trade.take(db, team, listing_id, value), lambda p: f"{trade.label(p)} é do {team['name']}.")
+        if sale:
+            notices.sold(db, sale, team)
     elif action == "lance":
         sale = _attempt(lambda: trade.bid(db, team, listing_id, value), lambda p: f"Lance de W$ {value} por {trade.label(p)}. O maior lance é seu.")
-        if sale and sale["top_id"]:
-            notices.outbid(db, sale, team, value)
+        if sale:
+            (notices.outbid if sale["top_id"] else notices.first_bid)(db, sale, team, value)
     elif action == "cancelar":
         _attempt(lambda: trade.withdraw(db, team, listing_id), "Venda cancelada: o jogador continua no seu elenco.")
     else:
@@ -244,12 +298,12 @@ def draw(season_id):
     validate_csrf()
     db = get_db()
     _s, team = _mine(db, season_id)
-    _attempt(lambda: trade.draw(db, team), lambda count: f"Sorteio feito: {count} jogador{'es' if count != 1 else ''} de alto nível à venda.")
+    _attempt(lambda: trade.draw(db, team), lambda count: f"Sorteio feito: {count} jogador{'es' if count != 1 else ''} de alto nível para você escolher.")
     return redirect(url_for("team_editor.market", season_id=season_id))
 
 
-def _tactics(season_id, part, build):
-    """As duas páginas da tática: salvar, ou mostrar com o que build(formação, elenco) preparou."""
+def _tactics(season_id, part):
+    """As duas páginas da tática do meu time: salvar ou mostrar."""
     db = get_db()
     season, team = _mine(db, season_id)
     if request.method == "POST":
@@ -259,6 +313,19 @@ def _tactics(season_id, part, build):
         except store.EditorError as error:
             return jsonify(error=str(error))
         return jsonify(ok=True)
+    return _tactics_screen(db, season, team, part)
+
+
+def _schemes(count):
+    return {"fit": catalog.FIT, "schemes": [{"name": name, "roles": (1, *line), "spots": spots, "numbers": formation.shirt_numbers(i, count)}
+                                            for i, (name, line, spots) in enumerate(formation.SCHEMES)]}
+
+
+def _kickers(_count):
+    return {"lineRoles": [formation.roles(i) for i in range(len(formation.SCHEMES))], "uses": formation.KICKER_SKILLS}
+
+
+def _tactics_screen(db, season, team, part):
     everyone, data = store.roster(store.squad(db, team["id"])), None
     players = store.active(everyone)
     if formation.ready(players):
@@ -267,27 +334,23 @@ def _tactics(season_id, part, build):
                 "positions": catalog.POSITIONS, "skills": [(catalog.SKILLS[i][1], i) for i in catalog.GAME_ORDER],
                 "base": catalog.SKILL_BASE, "feet": catalog.FEET,
                 "players": [{k: p[k] for k in ("id", "name", "position", "price", "height", "foot", "skills")} for p in players],
-                **build(len(players))}
-    return render_template(f"team_editor/{part}.html", season=season, team=team, tab=part, data=data,
-                           selling=[p for p in everyone if p["listed"]], info=store.summary(db, team, everyone), rules=formation,
-                           radar=[(i, name, "#" + "".join(f"{(color >> s & 31) * 255 // 31:02x}" for s in (0, 5, 10)))
-                                  for i, (name, color) in enumerate(formation.RADAR)])
+                **{"formacao": _schemes, "estrategia": _kickers}[part](len(players))}
+    return _screen(part, season, team, store.summary(db, team, everyone), tab=part, data=data, rules=formation,
+                   selling=[p for p in everyone if p["listed"]],
+                   radar=[(i, name, "#" + "".join(f"{(color >> s & 31) * 255 // 31:02x}" for s in (0, 5, 10)))
+                          for i, (name, color) in enumerate(formation.RADAR)])
 
 
 @bp.route("/<int:season_id>/formacao", methods=("GET", "POST"))
 @player_required
 def tactics(season_id):
-    return _tactics(season_id, "formacao", lambda count: {
-        "fit": catalog.FIT,
-        "schemes": [{"name": name, "roles": (1, *line), "spots": spots, "numbers": formation.shirt_numbers(i, count)}
-                    for i, (name, line, spots) in enumerate(formation.SCHEMES)]})
+    return _tactics(season_id, "formacao")
 
 
 @bp.route("/<int:season_id>/estrategia", methods=("GET", "POST"))
 @player_required
 def plan(season_id):
-    return _tactics(season_id, "estrategia", lambda count: {
-        "lineRoles": [formation.roles(i) for i in range(len(formation.SCHEMES))], "uses": formation.KICKER_SKILLS})
+    return _tactics(season_id, "estrategia")
 
 
 @bp.route("/<int:season_id>/bandeira", methods=("GET", "POST"))
@@ -303,9 +366,8 @@ def flag(season_id):
             store.save_flag(db, team, request.files.get("bandeira"), request.form.get("desenho"))
         _attempt(save, "Nome e bandeira salvos.")
         return redirect(url_for("team_editor.flag", season_id=season_id))
-    return render_template("team_editor/flag.html", season=season, team=team, tab="bandeira",
-                           design=json.loads(team["flag_design"] or "null"),
-                           info=store.summary(db, team, store.squad(db, team["id"])))
+    return _screen("flag", season, team, store.summary(db, team, store.squad(db, team["id"])), tab="bandeira",
+                   design=json.loads(team["flag_design"] or "null"))
 
 
 @bp.route("/<int:season_id>/uniformes", methods=("GET", "POST"))
@@ -318,10 +380,31 @@ def kits(season_id):
         _attempt(lambda: store.save_kits(db, team, request.files.get("uniforme1"), request.files.get("uniforme2"),
                                          request.form.get("desenho")), "Uniformes salvos.")
         return redirect(url_for("team_editor.kits", season_id=season_id))
-    return render_template("team_editor/kits.html", season=season, team=team, tab="uniformes",
-                           design=json.loads(team["kit_design"] or "null"),
-                           flag_design=json.loads(team["flag_design"] or "null"),
-                           info=store.summary(db, team, store.squad(db, team["id"])))
+    return _kits(db, season, team)
+
+
+def _kits(db, season, team):
+    return _screen("kits", season, team, store.summary(db, team, store.squad(db, team["id"])), tab="uniformes",
+                   design=json.loads(team["kit_design"] or "null"), flag_design=json.loads(team["flag_design"] or "null"))
+
+
+# As abas que os outros veem (as do dono têm também cobranças, vendas e mercado).
+VISIT = {"elenco": (_squad, squad), "formacao": (lambda db, season, team: _tactics_screen(db, season, team, "formacao"), tactics),
+         "uniformes": (_kits, kits)}
+
+
+@bp.get("/<int:season_id>/time/<int:team_id>/")
+@bp.get("/<int:season_id>/time/<int:team_id>/<page>")
+def team_page(season_id, team_id, page="elenco"):
+    """O time de outra pessoa, só para ver. O próprio dono vai para as abas dele."""
+    show, own = VISIT.get(page) or abort(404)
+    db = get_db()
+    season = _season(db, season_id)
+    team = db.execute("SELECT t.*, p.username AS owner FROM editor_teams t JOIN players p ON p.id = t.player_id "
+                      "WHERE t.id = ? AND t.season_id = ?", (team_id, season_id)).fetchone() or abort(404)
+    if team["player_id"] == session.get("player_id"):
+        return redirect(url_for(f"team_editor.{own.__name__}", season_id=season_id))
+    return show(db, season, team)
 
 
 @bp.get("/mapa-uniforme.bin")
@@ -346,169 +429,132 @@ def image(team_id, kind):
 
 def _iso_state(season):
     """'' | running | done | error, com a geração que parou no meio virando erro."""
-    if season["iso_status"] == "running" and season["iso_at"]:
-        if datetime.now(timezone.utc) - datetime.fromisoformat(season["iso_at"]) > STALLED:
-            return "error", "A geração parou no meio. Gere de novo."
+    if season["iso_status"] == "running" and not store.generating(season):
+        return "error", "A geração parou no meio. Gere de novo."
     return season["iso_status"], season["iso_text"]
 
 
 @admin_bp.get("/")
 @login_required
 def home():
-    db = get_db()
-    seasons = db.execute("SELECT s.*, (SELECT COUNT(*) FROM editor_teams t WHERE t.season_id = s.id) AS teams "
-                         "FROM editor_seasons s ORDER BY s.id DESC").fetchall()
-    counts = {row[0]: row[1] for row in db.execute("SELECT source, COUNT(*) FROM editor_players GROUP BY source")}
-    return render_template("team_editor/admin_home.html", seasons=seasons, counts=counts,
-                           folder=current_app.config["EDITOR_ISOS_DIR"], max_teams=flags.MAX_TEAMS)
+    db, config = get_db(), current_app.config
+    seasons = db.execute("SELECT s.*, p.username AS organizer, (SELECT COUNT(*) FROM editor_teams t WHERE t.season_id = s.id) AS teams, "
+                         "(SELECT slug FROM tournaments c WHERE c.id = s.tournament_id) AS slug "
+                         "FROM editor_seasons s JOIN players p ON p.id = s.organizer_id ORDER BY s.id DESC").fetchall()
+    organizers = db.execute("SELECT o.*, p.username, a.name AS agent FROM editor_organizers o JOIN players p ON p.id = o.player_id "
+                            "LEFT JOIN broadcast_agents a ON a.id = o.agent_id ORDER BY p.username COLLATE NOCASE").fetchall()
+    return render_template("team_editor/admin_home.html", seasons=seasons, organizers=organizers,
+                           market={o["player_id"]: isos.sources(db, o["player_id"]) for o in organizers},
+                           base=catalog.BASE_ISO, folder=config["EDITOR_ISOS_DIR"], found=(Path(config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO).exists(),
+                           chd=catalog.BASE_CHD, chd_folder=config["EDITOR_DIR"], chd_found=(Path(config["EDITOR_DIR"]) / catalog.BASE_CHD).exists())
 
 
-@admin_bp.post("/catalogo")
+@admin_bp.post("/iso-base")
 @login_required
-def import_catalog():
+def read_base():
+    """Depois de trocar a ISO base (a primeira leitura é sozinha, no envio da primeira ISO de mercado)."""
     validate_csrf()
     try:
-        counts = catalog.import_all(get_db(), current_app.config["EDITOR_ISOS_DIR"], current_app.config["EDITOR_DIR"])
-        flash(f"Catálogo lido: {sum(counts.values())} jogadores.", "success")
+        catalog.prepare(current_app.config["EDITOR_ISOS_DIR"], current_app.config["EDITOR_DIR"])
+        flash("ISO base lida.", "success")
     except (ValueError, OSError) as error:
         flash(str(error), "error")
     return redirect(url_for("team_editor_admin.home"))
 
 
-@admin_bp.post("/nova")
-@login_required
-def create():
-    validate_csrf()
-    form = request.form
-    db = get_db()
-    done = _attempt(lambda: store.create_season(db, form.get("nome"), form.get("vagas", type=int)),
-                    lambda made: "Temporada criada e aberta para inscrições." + (f" {made[1]} times vieram da anterior." if made[1] else ""))
-    if done and done[1]:
-        notices.renewals(db, store.season(db, done[0]))
-    return redirect(url_for("team_editor_admin.show", season_id=done[0]) if done else url_for("team_editor_admin.home"))
-
-
-@admin_bp.get("/<int:season_id>")
-@login_required
-def show(season_id):
-    db = get_db()
-    season = _season(db, season_id)
-    teams = store.teams(db, season_id)
-    state, text = _iso_state(season)
-    changed = season["iso_status"] == "done" and any(t["updated_at"] > season["iso_at"] for t, _i, _r in teams)
-    return render_template("team_editor/admin_season.html", season=season, teams=teams, state=state, state_text=text,
-                           ready=sum(info["ready"] for _t, info, _r in teams), changed=changed, max_teams=flags.MAX_TEAMS)
-
-
-@admin_bp.post("/<int:season_id>/ajustes")
+@admin_bp.post("/<int:season_id>/configuracoes")
 @login_required
 def update(season_id):
+    """As Configurações da temporada, na página de gerenciar (organizer.manage)."""
     validate_csrf()
+    _season(get_db(), season_id)
     form = request.form
     _attempt(lambda: store.update_season(get_db(), season_id, form.get("situacao"),
-                                         **{key: form.get(key, type=int) for key, *_rest in store.RULES}), "Temporada atualizada.")
-    return redirect(url_for("team_editor_admin.show", season_id=season_id))
+                                         **{key: form.get(key, type=int) for key, *_rest in store.RULES}), "Configurações salvas.")
+    return redirect(url_for("team_editor.manage", season_id=season_id))
 
 
-@admin_bp.post("/<int:season_id>/time/<int:team_id>/remover")
-@login_required
-def remove_team(season_id, team_id):
-    validate_csrf()
-    db = get_db()
-    done = store.remove_team(db, season_id, team_id)
-    flash("Time removido: os jogadores dele voltaram para o mercado." if done else "Time não encontrado.",
-          "success" if done else "error")
-    return redirect(url_for("team_editor_admin.show", season_id=season_id))
+def _iso_label(season):
+    plain = unicodedata.normalize("NFKD", season["name"]).encode("ascii", "ignore").decode("ascii")
+    return "WE Camp - " + (re.sub(r"[^A-Za-z0-9 ._-]", "", plain).strip() or f"Temporada {season['id']}") + ".chd"
 
 
-def _iso_path(app, name):
-    return Path(app.config["EDITOR_DIR"]) / "isos" / name
+def check_base():
+    """Antes de fechar o mercado, que não reabre: o que a geração precisa está no servidor?"""
+    config = current_app.config
+    if not (Path(config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO).exists() or not (Path(config["EDITOR_DIR"]) / catalog.BASE_CHD).exists():
+        raise store.EditorError("O mercado ainda não pode fechar: falta a ISO base no servidor. Avise a administração do WE Camp.")
+
+
+def start_generation(season_id, teams):
+    """Gera a ISO em segundo plano (na hora, em testes). teams: store.for_build()."""
+    name = f"temporada-{season_id}-{datetime.now(timezone.utc):%Y%m%d%H%M%S}.chd"
+    app = current_app._get_current_object()
+    if app.config.get("TESTING"):
+        _generate(app, season_id, teams, name)
+    else:
+        threading.Thread(target=_generate, args=(app, season_id, teams, name), daemon=True).start()
 
 
 def _generate(app, season_id, teams, name):
-    """Roda numa thread: a ISO leva cerca de um minuto na primeira vez."""
+    """A ISO leva cerca de um minuto na primeira vez. Com ela pronta, nasce o campeonato."""
     from .build import build
-    with app.app_context():
+    # Com requisição, por causa dos links dos e-mails.
+    with app.test_request_context(base_url=app.config.get("PUBLIC_URL") or None):
         db = get_db()
 
         def note(status, percent, text):
             db.execute("UPDATE editor_seasons SET iso_status = ?, iso_percent = ?, iso_text = ?, iso_at = ? WHERE id = ?",
                        (status, percent, text, now(), season_id))
             db.commit()
+        target = Path(app.config["EDITOR_DIR"]) / "isos" / name
         try:
-            folder, target = Path(app.config["EDITOR_DIR"]), _iso_path(app, name)
+            folder = Path(app.config["EDITOR_DIR"])
             target.parent.mkdir(parents=True, exist_ok=True)
             stadium = folder / "stadium.bin"
-            build(Path(app.config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO, target, teams, folder / "cache",
+            build(Path(app.config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO, folder / catalog.BASE_CHD, target, teams, folder / "cache",
                   stadium.read_bytes() if stadium.exists() else None,
                   lambda percent, text: note("running", percent, text))
-            old = store.season(db, season_id)["iso_name"]
-            db.execute("UPDATE editor_seasons SET iso_name = ?, iso_teams = ? WHERE id = ?", (name, len(teams), season_id))
+            season = store.season(db, season_id)
+            note("running", 95, "Criando o campeonato")
+            tournament_id, out = championship.create(db, app, season_id, [team["id"] for team in teams], target, _iso_label(season))
             note("done", 100, "Pronta")
-            if old and old != name:
-                _iso_path(app, old).unlink(missing_ok=True)
+            iso.start_archive(app, tournament_id)
+            notify.tournament_started(db, tournaments.get_tournament(db, tournament_id))
+            notices.left_out(db, season, out)
         except Exception as error:  # noqa: BLE001 - o motivo aparece na página
+            db.rollback()
             app.logger.exception("temporada %s: a ISO não foi gerada", season_id)
+            if store.season(db, season_id)["tournament_id"]:
+                return      # o campeonato já existe: só um aviso falhou
+            target.unlink(missing_ok=True)
             note("error", 0, str(error) or type(error).__name__)
 
 
-@admin_bp.post("/<int:season_id>/gerar")
-@login_required
-def generate(season_id):
-    validate_csrf()
-    db = get_db()
-    season = _season(db, season_id)
-    teams = store.for_build(db, season_id)
-    if len(teams) < 2:
-        flash("A ISO precisa de pelo menos 2 times completos.", "error")
-    elif _iso_state(season)[0] == "running":
-        flash("A ISO já está sendo gerada.", "error")
-    else:
-        db.execute("UPDATE editor_seasons SET iso_status = 'running', iso_percent = 0, iso_text = 'Começando', iso_at = ? "
-                   "WHERE id = ?", (now(), season_id))
-        db.commit()
-        name = f"temporada-{season_id}-{datetime.now(timezone.utc):%Y%m%d%H%M%S}.bin"
-        threading.Thread(target=_generate, args=(current_app._get_current_object(), season_id, teams, name), daemon=True).start()
-    return redirect(url_for("team_editor_admin.show", season_id=season_id))
-
-
-@admin_bp.get("/<int:season_id>/progresso")
-@login_required
-def progress(season_id):
-    season = _season(get_db(), season_id)
-    state, text = _iso_state(season)
-    return jsonify(state=state, percent=season["iso_percent"], text=text)
-
-
-@admin_bp.get("/<int:season_id>/iso")
-@login_required
-def download(season_id):
-    season = _season(get_db(), season_id)
-    path = _iso_path(current_app, season["iso_name"]) if season["iso_name"] else None
-    if not path or not path.exists():
-        abort(404)
-    label = re.sub(r"[^A-Za-z0-9 ._-]", "", season["name"]).strip() or f"Temporada {season_id}"
-    return send_file(path, as_attachment=True, download_name=f"WE Camp - {label}.bin", mimetype="application/octet-stream")
-
-
-@admin_bp.get("/homonimos")
-@login_required
-def namesakes():
-    """Quem divide o mesmo nome: o que é tratado como o mesmo jogador e o que não é."""
+def namesake_groups(db, organizer_id):
+    """Quem divide o mesmo nome no mercado: o que é tratado como o mesmo jogador e o que não é."""
     name = catalog.normal(request.args.get("nome", "")) if request.args.get("nome", "").strip() else ""
+    g.editor_sources = isos.names(db, organizer_id)
     groups = {}
-    for row in get_db().execute(
-            "SELECT * FROM editor_players WHERE search IN (SELECT search FROM editor_players WHERE search LIKE ? ESCAPE '\\' "
-            "GROUP BY search HAVING COUNT(*) > 1) ORDER BY search, person_key, price DESC", (like(name),)):
-        groups.setdefault(row["search"], []).append(dict(row, skills=json.loads(row["skills"])))
-    rows, total = cap(sorted(groups.values(), key=lambda g: -max(p["price"] for p in g)))
-    return render_template("team_editor/admin_namesakes.html", groups=rows, total=total)
+    for row in db.execute(f"SELECT p.* FROM editor_players p WHERE p.gone = 0 AND {store.MARKET} AND p.search IN (SELECT p.search FROM editor_players p "
+                          f"WHERE p.gone = 0 AND {store.MARKET} AND p.search LIKE ? ESCAPE '\\' GROUP BY p.search HAVING COUNT(*) > 1) "
+                          "ORDER BY p.search, p.person_key, p.price DESC", (organizer_id, organizer_id, like(name))):
+        groups.setdefault(row["search"], []).append(row)
+    return cap(sorted(groups.values(), key=lambda group: -max(p["price"] for p in group)))
 
 
-@admin_bp.post("/homonimos")
-@login_required
-def namesakes_change():
-    validate_csrf()
+def change_namesake(db, organizer_id):
     change = store.separate if request.form.get("acao") == "separar" else store.unite
-    _attempt(lambda: change(get_db(), request.form.get("jogador", type=int)), "Homônimo atualizado.")
-    return _back(url_for("team_editor_admin.namesakes"))
+    _attempt(lambda: change(db, request.form.get("jogador", type=int), organizer_id), "Homônimo atualizado.")
+
+
+@admin_bp.post("/organizador/<int:player_id>")
+@login_required
+def allow(player_id):
+    """Jogadores cadastrados > Temporada: libera o jogador para criar temporadas, ou deixa de liberar."""
+    validate_csrf()
+    form, active = request.form, request.form.get("acao") == "liberar"
+    if _attempt(lambda: isos.allow(get_db(), player_id, active, form.get("isos", type=int), form.get("broadcaster", type=int)),
+                "Jogador liberado para criar temporadas." if active else "O jogador não pode mais criar temporadas.") and active:
+        notices.allowed(get_db(), player_id)
+    return _back(url_for("admin.players_list"))

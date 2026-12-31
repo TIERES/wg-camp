@@ -3,7 +3,8 @@
 
    teamDrag(root, { can(item, alvo) -> true ou o motivo de não poder, drop(item, alvo, onde foi solto),
                     card(item, alvo) -> {ids, use, note, title, about} ou nada,
-                    fits(item, alvo) -> se um combina com o outro, data })
+                    fits(item, alvo) -> se um combina com o outro, data, view })
+   - view: só para ver (edições encerradas, ou o time de outra pessoa). O clique num data-hold abre os atributos dele.
    - Quem se arrasta tem data-drag; onde se solta, data-drop; data-hold só mostra o quadro ao segurar.
    - Mouse: pelo item inteiro. Toque: pela alça (data-grip), para a tela continuar rolando.
    - Cliques (ou Enter): o primeiro seleciona, o segundo abre a comparação dos dois, com Confirmar
@@ -44,24 +45,35 @@ function teamDrag(root, how) {
     });
     return info.note ? [table, cell('p', info.note)] : [table];
   }
-  // A comparação antes da troca por cliques. answer: true ou o motivo de não poder.
-  function compare(item, target, answer) {
-    var box = document.createElement('dialog'), bar = document.createElement('div'), info = how.card(item, target);
-    var yes = cell('button', 'Confirmar'), no = cell('button', 'Cancelar', 'secondary');
-    if (answer !== true) info.note = answer;
-    box.className = 'te-compare'; box.setAttribute('aria-label', info.title || 'Trocar os dois jogadores?');
-    yes.type = no.type = 'button'; yes.disabled = answer !== true;
-    bar.className = 'te-compare-bar'; bar.append(no, yes); 
+  // O quadro no meio da tela, com os botões embaixo. Clicar fora fecha.
+  function panel(info, label, buttons) {
+    var box = document.createElement('dialog'), bar = document.createElement('div');
+    box.className = 'te-compare'; box.setAttribute('aria-label', label); bar.className = 'te-compare-bar';
+    buttons.forEach(function (button) { button.type = 'button'; bar.append(button); });
     if (info.title) box.append(cell('h3', info.title), cell('p', info.about));
     box.append(...status(info), bar); document.body.append(box);
+    box.addEventListener('click', function (e) { if (e.target === box) box.close(); });
+    box.addEventListener('close', function () { box.remove(); });
+    return box;
+  }
+  function look(item) {
+    var done = cell('button', 'Fechar', 'secondary'), box = panel(how.card(item, null), 'Atributos do jogador', [done]);
+    done.addEventListener('click', function () { box.close(); });
+    box.showModal(); done.focus();
+  }
+  // A comparação antes da troca por cliques. answer: true ou o motivo de não poder.
+  function compare(item, target, answer) {
+    var info = how.card(item, target), yes = cell('button', 'Confirmar'), no = cell('button', 'Cancelar', 'secondary');
+    if (answer !== true) info.note = answer;
+    yes.disabled = answer !== true;
+    var box = panel(info, info.title || 'Trocar os dois jogadores?', [no, yes]);
     item.classList.add('picked'); target.classList.add('picked');
     box.addEventListener('close', function () {
-      box.remove(); item.classList.remove('picked'); target.classList.remove('picked'); pick(null);
+      item.classList.remove('picked'); target.classList.remove('picked'); pick(null);
       if (box.returnValue === 'sim') how.drop(item, target);
     });
     yes.addEventListener('click', function () { box.close('sim'); });
     no.addEventListener('click', function () { box.close(); });
-    box.addEventListener('click', function (e) { if (e.target === box) box.close(); });     // fora do quadro
     box.showModal(); (yes.disabled ? no : yes).focus();
   }
   var shown = '';
@@ -173,6 +185,7 @@ function teamDrag(root, how) {
     held = false;
     if (skip) return;
     var item = e.target.closest('[data-drag], [data-hold]'), target = e.target.closest('[data-drop]');
+    if (how.view) { if (item) look(item); return; }
     if (!picked) { pick(item); return; }
     // O segundo clique. Tanto faz a ordem: a cobrança e o jogador, ou o jogador e a cobrança.
     var from = picked, to = target;
@@ -189,7 +202,7 @@ function teamDrag(root, how) {
     if (e.key === 'Escape') {
       pick(null);
       if (drag && drag.ghost) finish(null);
-    } else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-drop][tabindex]')) {
+    } else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-drop][tabindex], li[data-hold][tabindex]')) {
       e.preventDefault(); e.target.click();
     }
   });

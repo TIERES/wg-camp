@@ -1,4 +1,5 @@
 import hashlib
+import secrets
 import sqlite3
 import threading
 import time
@@ -16,6 +17,7 @@ from .public import SETTING_MANUAL_UPDATE_CARDS, manual_update_cards_visible
 from .replays import _download_name
 from .security import login_required, validate_csrf
 from .storage import delete_stored_file, store_upload
+from .wallet import ensure_wallet, format_cents, parse_cents, post, setting
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -740,7 +742,16 @@ def players_list():
         last = max(filter(None, (player["created_at"], player["last_verify"])))
         until = datetime.fromisoformat(last) + UNVERIFIED_TTL
         reserved[player["id"]] = until.isoformat() if until > datetime.now(timezone.utc) else None
-    return render_template("admin/players.html", players=players, total=total, filters=filters,
+    # Temporada (team_editor/market.py): quem está liberado para criar, e os broadcasters que guardam as ISOs.
+    organizers = {row["player_id"]: row for row in get_db().execute("SELECT * FROM editor_organizers")}
+    agents = get_db().execute("SELECT id, name FROM broadcast_agents ORDER BY name COLLATE NOCASE").fetchall()
+    # Os ajustes de W$ (player_wallet), com o mesmo filtro de nome da lista.
+    adjusted, adjusted_total = cap(get_db().execute(
+        "SELECT w.*, p.username FROM wallet_entries w JOIN players p ON p.id = w.player_id WHERE w.kind = 'ajuste_admin' "
+        "AND (p.username LIKE ? ESCAPE '\\' OR p.email LIKE ? ESCAPE '\\') ORDER BY w.id DESC", [like(filters["name"])] * 2).fetchall())
+    return render_template("admin/players.html", adjusted=adjusted, adjusted_total=adjusted_total,
+                           first_balance=setting(get_db(), "torneios_bonus_inicial"),
+                           organizers=organizers, agents=agents, players=players, total=total, filters=filters,
                            filtered=any(filters.values()), reserved=reserved,
                            reserve_hours=int(UNVERIFIED_TTL.total_seconds() // 3600),
                            pc_window_hours=int(PC_SITE_WINDOW.total_seconds() // 3600),
@@ -926,6 +937,38 @@ def player_kaillera_invite(player_id):
             flash(f"Convite enviado para {player['email']}: o passo a passo para entrar na Conta WE Camp pelo "
                   f"Kaillera. A janela com a animação também volta a aparecer para {player['username']} no site.",
                   "success")
+    return _player_back()
+
+
+@bp.post("/jogadores/<int:player_id>/saldo")
+@login_required
+def player_wallet(player_id):
+    """Ajuste da administração na carteira W$: crédito ou débito, com o motivo, que o jogador vê no extrato.
+    O débito pode deixar o saldo negativo. pedido: um número por página aberta, para dois cliques não lançarem
+    duas vezes."""
+    validate_csrf()
+    db, form = get_db(), request.form
+    player, note = _player_or_404(db, player_id), form.get("motivo", "").strip()[:200]
+    try:
+        if not player["email_verified_at"]:
+            raise ValueError(f"{player['username']} ainda não confirmou o cadastro: não há carteira para ajustar.")
+        if not note:
+            raise ValueError("Informe o motivo do ajuste.")
+        amount = parse_cents(form.get("valor", ""))
+        if amount == 0:
+            raise ValueError("Informe um valor maior que zero.")
+        if form.get("tipo") == "debito":
+            amount = -amount
+        ensure_wallet(db, player_id)
+        done = post(db, player_id, amount, "ajuste_admin", f"ajuste:{player_id}:{form.get('pedido', '')[:32] or secrets.token_hex(8)}",
+                    note=note, user_id=session["user_id"], allow_negative=True)
+        db.commit()
+        balance = format_cents(_player_or_404(db, player_id)["wallet_cents"])
+        flash(f"{format_cents(amount)} lançado na carteira de {player['username']}. Saldo: {balance}." if done else
+              f"Esse ajuste de {player['username']} já tinha sido lançado. Saldo: {balance}.", "success")
+    except ValueError as error:
+        db.rollback()
+        flash(str(error), "error")
     return _player_back()
 
 

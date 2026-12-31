@@ -4,7 +4,7 @@
 <form method="post" enctype="multipart/form-data" class="te-editor" data-flag-editor>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="desenho"><input type="file" name="bandeira" hidden tabindex="-1" aria-hidden="true">
-  <div class="te-fields">
+  <div class="te-fields"{% if not editing %} inert{% endif %}>
     <div class="te-row"><label>Nome do time<input name="nome" value="{{ team.name }}" maxlength="12" required autocomplete="off" class="te-upper"></label>
     <label class="te-abbr">Sigla<input name="sigla" value="{{ team.abbr }}" minlength="3" maxlength="3" required autocomplete="off" class="te-upper"></label></div>
     <label>Desenho<select data-field="pattern"></select></label>
@@ -20,7 +20,7 @@
     <figure><canvas data-size="menu" width="20" height="16"></canvas><figcaption>Menu</figcaption></figure>
     <figure><canvas data-size="small" width="22" height="8"></canvas><figcaption>Placar</figcaption></figure></div>
   </div>
-  {% if season.status == 'open' %}<div class="card-actions"><button>Salvar nome e bandeira</button></div>{% endif %}
+  {% if editing %}<div class="card-actions"><button>Salvar nome e bandeira</button></div>{% endif %}
   <script type="application/json" data-design>{{ design|tojson }}</script>
 </form>
 <script src="{{ url_for('static', filename='js/team-flag.js', v='20261230a') }}" defer></script>

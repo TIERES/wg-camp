@@ -28,10 +28,10 @@
     }, true);
     form.addEventListener('change', function (e) { if (e.target.name === 'tipo') kind(); });
   }
-  var release = document.getElementById('dispensar');
-  if (release) document.addEventListener('click', function (e) {
+  document.addEventListener('click', function (e) {
     var button = e.target.closest('[data-release]');
     if (!button) return;
+    var release = document.getElementById(button.dataset.dialog);
     release.querySelector('[name=jogador]').value = button.dataset.release;
     release.querySelector('[data-release-name]').textContent = button.dataset.name;
   }, true);

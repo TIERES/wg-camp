@@ -7,6 +7,7 @@
   var pitch = form.querySelector('[data-pitch]'), zone = form.querySelector('[data-zone]');
   var list = form.querySelector('[data-lineup]'), bench = form.querySelector('[data-bench]'), schemeBox = form.querySelector('[data-scheme]');
   var out = form.querySelector('[data-out]'), slots = +form.dataset.slots, keepers = +form.dataset.keepers;
+  var view = !('save' in form.dataset);          // só para ver: edições encerradas, ou o time de outra pessoa
   var max = +form.dataset.max, number = {};      // jogador -> número da camisa
   now.lineup.forEach(function (id, i) { number[id] = now.numbers[i]; });
   var byId = {}, tokens = [], X0 = 5, XS = 1.9, YS = 100 / 104;
@@ -58,8 +59,9 @@
   }
   for (var i = 0; i < 11; i++) (function (slot) {
     var token = el('button', 'te-token');
-    token.type = 'button'; token.dataset.drop = ''; token.dataset.slot = slot; token.append(el('i'), el('span'));
+    token.type = 'button'; token.dataset[view ? 'hold' : 'drop'] = ''; token.dataset.slot = slot; token.append(el('i'), el('span'));
     tokens.push(token); pitch.append(token);
+    if (view) return;
     if (!slot) { token.tabIndex = -1; return; }
     var grab = null, slid = false;
     token.addEventListener('click', function (e) { if (slid) e.stopPropagation(); });     // arrastar no campo não é escolher
@@ -85,6 +87,7 @@
 
   // Clique duplo (ou Enter) no número: vira um campo; Enter ou sair dele confirma, Esc desiste.
   function shirt(id) {
+    if (view) return el('b', 'te-shirt', number[id]);
     var button = el('button', 'te-shirt', number[id]), last = 0;
     button.type = 'button'; button.dataset.id = id; button.title = 'Clique duas vezes para mudar o número';
     button.setAttribute('aria-label', 'Número de ' + byId[id].name + ': ' + number[id]);
@@ -129,10 +132,15 @@
     form.querySelector('[data-out-box]').hidden = now.lineup.length <= slots;
     form.querySelector('.te-tactic-cols').classList.toggle('three', now.lineup.length > slots || !!form.querySelector('[data-selling]'));
     now.lineup.forEach(function (id, slot) {
-      var p = byId[id], r = slot < 11 ? role(slot) : [data.positions[p.position], p.position], row = el('li', 'te-man'), grip = el('button', 'te-grip', '⠿'), name = el('span', 'te-name', p.name);
-      row.dataset.drag = row.dataset.drop = ''; row.dataset.slot = slot; row.dataset.id = id;
-      grip.type = 'button'; grip.dataset.grip = ''; grip.setAttribute('aria-label', 'Trocar ' + p.name);
-      row.append(grip, el('span', 'te-pos p' + r[1], r[0]), shirt(id), name, el('small', '', '(W$ ' + p.price + ')'));
+      var p = byId[id], r = slot < 11 ? role(slot) : [data.positions[p.position], p.position], row = el('li', 'te-man'), name = el('span', 'te-name', p.name);
+      row.dataset.slot = slot; row.dataset.id = id;
+      if (view) { row.dataset.hold = ''; row.tabIndex = 0; row.setAttribute('role', 'button'); }
+      else {
+        var grip = el('button', 'te-grip', '⠿');
+        row.dataset.drag = row.dataset.drop = '';
+        grip.type = 'button'; grip.dataset.grip = ''; grip.setAttribute('aria-label', 'Trocar ' + p.name); row.append(grip);
+      }
+      row.append(el('span', 'te-pos p' + r[1], r[0]), shirt(id), name, el('small', '', '(W$ ' + p.price + ')'));
       (slot < 11 ? list : slot < slots ? bench : out).append(row);
       if (slot > 10) return;
       if (fit(slot, id) > 5) name.append(el('small', 'te-off', 'fora de posição'));
@@ -149,7 +157,7 @@
     changed();
   }
   teamDrag(form, {
-    data: data,
+    data: data, view: view,
     can: function (item, target) {
       var a = +item.dataset.slot, b = +target.dataset.slot;
       if (a === b) return null;
@@ -173,6 +181,7 @@
     }
   });
   data.schemes.forEach(function (s, i) { schemeBox.add(new Option(s.name, i)); });
+  if (view) { draw(); return; }
   schemeBox.addEventListener('change', function () {
     now.scheme = +schemeBox.value; preset();
     now.lineup = arrange(now.lineup.slice(0, 11)).concat(now.lineup.slice(11));   // os mesmos 11, nas funções novas
@@ -194,6 +203,7 @@
   // Como tudo é salvo na hora, dá para voltar atrás.
   var save = teamSave(form, 'formacao', value), undo = form.querySelector('[data-undo]'), past = [], last = JSON.stringify(value());
   function changed(when) {
+    if (view) return;
     var state = JSON.stringify(value());
     if (state !== last) { past.push(last); last = state; }
     undo.disabled = !past.length;

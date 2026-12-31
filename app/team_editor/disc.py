@@ -1,10 +1,9 @@
 """Leitura e gravação da ISO de Winning Eleven 2002 (PS1, setores de 2352 bytes).
 
 Só Python puro: a produção não tem biblioteca de imagem nem compilador. As ISOs
-de origem nunca são alteradas; o Patch grava sempre numa cópia.
+de origem nunca são alteradas: o Patch só junta as mudanças.
 """
 import mmap
-import shutil
 import struct
 
 SECTOR = 2352
@@ -150,7 +149,7 @@ def fix_sector(sector):
 
 
 class Patch:
-    """Mudanças guardadas por setor e gravadas de uma vez numa cópia da ISO."""
+    """Mudanças guardadas por setor, para a ISO nova (chd.write) sair sem tocar na de origem."""
 
     def __init__(self, disc):
         self.disc = disc
@@ -181,16 +180,7 @@ class Patch:
         lba, inside = divmod(base, SECTOR)
         self.file(lba, inside - HEAD + offset, data)
 
-    def save(self, target, progress=None):
-        shutil.copyfile(self.disc.path, target)
-        changed = 0
-        with open(target, "r+b") as out:
-            for number, sector in sorted(self.sectors.items()):
-                if bytes(sector) == self.disc.m[number * SECTOR:(number + 1) * SECTOR]:
-                    continue
-                out.seek(number * SECTOR)
-                out.write(fix_sector(sector))
-                changed += 1
-                if progress and changed % 50 == 0:
-                    progress(changed, len(self.sectors))
-        return changed
+    def changes(self):
+        """{setor: os 2352 bytes novos}, só dos que ficaram diferentes."""
+        return {number: bytes(fix_sector(sector)) for number, sector in self.sectors.items()
+                if bytes(sector) != self.disc.m[number * SECTOR:(number + 1) * SECTOR]}

@@ -1,0 +1,59 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from '_dialog.html' import form_dialog %}{% from 'tournaments/_invite_picker.html' import invite_picker %}{% from 'team_editor/_macros.html' import access_label, head, number_field, season_fields with context %}
+{% block title %}Gerenciar {{ season.name }} · WE Camp{% endblock %}
+{% block content %}{{ head() }}
+{% macro why_out(team, info) %}{% set parts = [] %}{% if not info.steps.squad %}{% set _ = parts.append('elenco (' ~ info.signed ~ ' de ' ~ slots ~ (', ' ~ info.signed_keepers ~ ' de ' ~ min_keepers ~ ' goleiros' if info.signed_keepers < min_keepers else '') ~ ')') %}{% endif %}{% if not info.steps.flag %}{% set _ = parts.append('bandeira') %}{% endif %}{% if not info.steps.kits %}{% set _ = parts.append('uniformes') %}{% endif %}{% if team.fee_due %}{% set _ = parts.append('pagar a inscrição') %}{% endif %}{{ parts|join(', ') }}{% endmacro %}
+<div class="page-title"><h1>{{ season.name }}</h1><p class="te-season-meta"><span class="badge">{{ 'Aberta' if season.status == 'open' else ('Em campeonato' if slug else 'Mercado fechado') }}</span> <span class="badge">{{ access_label(season) }}</span> {{ season.starts_on|date_br }} a {{ season.ends_on|date_br }} · {{ teams|length }} time{{ 's' if teams|length != 1 }}</p>
+<div class="card-actions">{% if session.user_id %}<a class="button secondary" href="{{ url_for('team_editor_admin.home') }}">Todas as temporadas</a>{% endif %}{% if session.player_id == season.organizer_id %}<a class="button secondary" href="{{ url_for('team_editor.mine') }}">Minhas temporadas</a>{% endif %}<a class="button secondary" href="{{ url_for('team_editor.season_page', season_id=season.id) }}">Ver a página da temporada</a><a class="button secondary" href="{{ url_for('team_editor.prices', season_id=season.id) }}">Preços dos jogadores</a></div></div>
+<section class="form te-iso" data-iso="{{ url_for('team_editor.progress', season_id=season.id) }}" data-state="{{ state }}"><h2>Mercado e campeonato</h2>
+{% if slug %}<p>O mercado fechou, e {{ season.iso_teams }} times estão no campeonato. A ISO fica na página dele, com o envio para o archive.org.</p><div class="card-actions"><a class="button" href="{{ url_for('tournaments.show', slug=slug) }}">Ver o campeonato</a><a class="button secondary" href="{{ url_for('tournaments.manage', slug=slug) }}">Gerenciar o campeonato</a></div>
+{% elif state == 'running' %}<p role="status"><progress max="100" value="{{ season.iso_percent }}"></progress> <span data-iso-text>{{ state_text }}</span></p>
+{% else %}
+{% if state == 'error' %}<p class="notice error">{{ state_text }}</p>{% endif %}
+<p>Ao fechar o mercado, ninguém compra, vende ou edita mais. O site gera a ISO (.chd) com os times completos, cria o campeonato de pontos corridos e manda a ISO para o archive.org.</p>
+<p><strong>{{ ready|length }}</strong> {{ 'time completo' if ready|length == 1 else 'times completos' }}{% if ready|length < 2 %}: são necessários pelo menos 2{% endif %}.</p>
+{% if out %}<p>Ainda incompletos, com o que falta:</p><ul>{% for team, info in out %}<li><strong>{{ team.name }}</strong> ({{ team.owner }}): {{ why_out(team, info) }}</li>{% endfor %}</ul>{% endif %}
+<div class="card-actions"><button type="button" data-dialog="fechar-mercado"{% if ready|length < 2 %} disabled{% endif %}>{{ 'Fechar o mercado' if season.status == 'open' else 'Gerar a ISO e o campeonato' }}</button></div>{% endif %}</section>
+{% if ready|length >= 2 and not slug and state != 'running' %}{% call form_dialog('fechar-mercado', url_for('team_editor.close', season_id=season.id), 'Fechar o mercado?', 'Fechar o mercado') %}
+<p>Entram no campeonato: {% for team, _info in ready %}<strong>{{ team.name }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+{% if out %}<p>Ficam fora{% if season.entry_fee %}, com a inscrição devolvida{% endif %}: {% for team, _info in out %}<strong>{{ team.name }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+<p>As vendas e os leilões abertos são cancelados. O mercado não reabre depois que o campeonato for criado.</p>{% endcall %}{% endif %}
+<h2>Times</h2>
+{% if teams %}{% call carousel(track_cls='t-cards per-3', total=teams|length) %}{% for team, info, _roster in teams %}<article class="t-card no-side te-team">
+<div class="te-art">{% if team.flag %}<img class="te-flag" src="{{ url_for('team_editor.image', team_id=team.id, kind='flag', v=team.updated_at) }}" alt="">{% else %}<span class="te-flag empty"></span>{% endif %}</div>
+<h3>{{ team.name }} <span class="badge">{{ team.abbr }}</span></h3><p class="muted">{{ team.owner }}</p>
+<ul class="te-status"><li class="{{ 'ok' if info.steps.squad }}">{{ info.signed }}/{{ slots }} jogadores, {{ info.signed_keepers }} goleiro{{ 's' if info.signed_keepers != 1 }}</li><li class="{{ 'ok' if info.steps.flag }}">Bandeira</li><li class="{{ 'ok' if info.steps.kits }}">Uniformes</li>{% if team.fee_due %}<li>Inscrição não paga</li>{% endif %}</ul>
+{% if not slug and state != 'running' %}<div class="t-foot"><button type="button" class="danger btn-left" data-dialog="remover-{{ team.id }}">Remover</button>{% if season.status == 'open' and (session.user_id or team.player_id != session.player_id) %}<a class="button" href="{{ url_for('team_editor.team_players', season_id=season.id, team_id=team.id) }}">Gerenciar elenco</a>{% endif %}</div>{% endif %}</article>{% endfor %}{% endcall %}
+{% if not slug and state != 'running' %}{% for team, _info, _roster in teams %}{% call form_dialog('remover-' ~ team.id, url_for('team_editor.team_remove', season_id=season.id, team_id=team.id), 'Remover ' ~ team.name ~ '?', 'Remover') %}<p>O elenco volta para o mercado, e a bandeira e os uniformes são apagados. O dono recebe de volta na carteira a inscrição e o que gastou nesta temporada.</p>{% endcall %}{% endfor %}{% endif %}
+{% else %}<p class="muted">Ninguém se inscreveu ainda.</p>{% endif %}
+{% if season.status == 'open' %}
+<section class="form" id="convidar"><h2>Convidar amigos</h2><form method="post" action="{{ url_for('team_editor.invite', season_id=season.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ invite_picker(candidates, invited, {'pending': 'convidado', 'enrolled': 'inscrito'}, submit_label='Enviar convites') }}</form></section>
+<section class="form"><h2>Dados da temporada</h2><form method="post" action="{{ url_for('team_editor.edit', season_id=season.id) }}" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{{ season_fields(form, max_fee, splits, access_modes, season.image, teams|length > 0) }}<div class="card-actions"><button>Salvar</button></div></form></section>
+<script src="{{ url_for('static', filename='js/image-resize.js', v='20261129a') }}" defer></script>{% endif %}
+{% if session.user_id %}<section class="form" id="configuracoes"><h2>Configurações</h2><p class="muted">Só a administração vê esta parte. A próxima temporada deste organizador começa com os mesmos valores, menos as vagas.</p>
+<form method="post" action="{{ url_for('team_editor_admin.update', season_id=season.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="te-config">
+{{ number_field(season, 'max_teams', 'Vagas', 2, max_teams, 'De 2 a ' ~ max_teams ~ ' times.') }}
+{{ number_field(season, 'elite_percent', 'Alto nível (%)', 0, 50, 'Os mais caros de cada posição, vendidos só por sorteio. Com 0, nenhum.') }}
+{{ number_field(season, 'draws', 'Sorteios por time', 1, 10, 'Quantas vezes cada time pode sortear na temporada.') }}
+{{ number_field(season, 'draw_size', 'Jogadores por sorteio', 1, 30, 'De alto nível, só para quem sorteou.') }}
+{{ number_field(season, 'bonus', 'Ajuda de estreia (W$)', 0, 5000, 'Para quem entra pela primeira vez em uma temporada deste organizador.') }}
+{{ number_field(season, 'quick_percent', 'Venda rápida (%)', 1, 100, 'Do que o dono pagou. O mercado paga na hora.') }}
+{{ number_field(season, 'renew_percent', 'Renovação (%)', 0, 100, 'Do preço de tabela, por jogador que vem da temporada anterior.') }}
+{{ number_field(season, 'renew_days', 'Prazo da renovação (dias)', 1, 60, 'Contado da abertura: ' ~ season.created_at|localtime ~ '.') }}
+{{ number_field(season, 'discount_percent', 'Desconto sem renovar (%)', 0, 90, 'Na venda de quem não renova, sobre o que o dono pagou.') }}
+{% if not locked %}<label>Edições<select name="situacao"><option value="open"{% if season.status == 'open' %} selected{% endif %}>Abertas</option><option value="closed"{% if season.status != 'open' %} selected{% endif %}>Encerradas</option></select><small>Encerrar cancela as vendas e solta quem não renovou, mas não cria o campeonato: para isso, use Fechar o mercado.</small></label>{% endif %}
+</div><div class="card-actions"><button>Salvar</button></div></form></section>{% endif %}
+<script>
+(function () {
+  var box = document.querySelector('[data-iso]');
+  if (box.dataset.state !== 'running') return;
+  var bar = box.querySelector('progress'), text = box.querySelector('[data-iso-text]');
+  setInterval(function () {
+    fetch(box.dataset.iso).then(function (r) { return r.json(); }).then(function (s) {
+      if (s.state !== 'running') { location.reload(); return; }
+      bar.value = s.percent; text.textContent = s.text;
+    }).catch(function () {});
+  }, 1500);
+})();
+</script>
+{% endblock %}

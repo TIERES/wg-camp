@@ -3,11 +3,11 @@
 {% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
 {% macro contract_form(p, action, label, cls='', off=False) %}<form method="post" action="{{ url_for('team_editor.contract', season_id=season.id, action=action) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="te-small {{ cls }}" name="jogador" value="{{ p.id }}" aria-label="{{ label }}: {{ p.name }}"{% if off %} disabled{% endif %}>{{ label }}</button></form>{% endmacro %}
 {% macro contract_box(p, d) %}{% set cost = contract_fee(p) %}<p class="te-owner">{{ 'À venda por W$ ' ~ d.value if d else 'Contrato vencido' }}</p>
-{% if season.status == 'open' %}<div class="te-contract">{{ contract_form(p, 'renovar', 'Renovar por ' ~ cost|wcash, off=cost > info.wallet or team.fee_due) }}
+{% if editing %}<div class="te-contract">{{ contract_form(p, 'renovar', 'Renovar por ' ~ cost|wcash, off=cost > info.wallet or team.fee_due) }}
 {% if not d %}{{ contract_form(p, 'vender', 'Vender por W$ ' ~ contract_sale(p), 'secondary') }}{% elif not late %}{{ withdraw_form(d, season, url_for('team_editor.squad', season_id=season.id)) }}{% endif %}
 <button type="button" class="secondary te-small" data-dialog="dispensar" data-release="{{ p.id }}" data-name="{{ p.name }}">Dispensar</button></div>{% endif %}{% endmacro %}
 {% if players %}
-{% set due = players|selectattr('pending')|rejectattr('id', 'in', selling)|list %}{% if info.pending and season.status == 'open' %}{% set total = due|map(attribute='price')|sum * season.renew_percent %}
+{% set due = players|selectattr('pending')|rejectattr('id', 'in', selling)|list %}{% if info.pending and editing %}{% set total = due|map(attribute='price')|sum * season.renew_percent %}
 <section class="te-draw"><h2>Renovação de contratos</h2>
   <p class="muted">{% if late %}O prazo terminou. Os que estão à venda ficam até alguém comprar ou até as edições encerrarem, e não jogam pelo time enquanto você não renovar.{% else %}Renove até <strong>{{ contract_deadline(season)|localtime }}</strong> pagando {{ season.renew_percent }}% do preço de tabela. Quem não for renovado nem posto à venda ({{ season.discount_percent }}% abaixo do que você pagou) volta ao mercado de graça. Sem contrato, o jogador não entra na ISO.{% endif %}</p>
   {% if due %}<div class="card-actions section-actions"><button type="button" data-dialog="renovar"{% if total > info.wallet or team.fee_due %} disabled{% endif %}>{{ 'Renovar todos' if due|length > 1 else 'Renovar' }} por {{ total|wcash }}</button><span class="badge">{{ due|length }} a renovar</span></div>{% endif %}
@@ -22,13 +22,15 @@
 <section class="te-group" data-group>
   <h2>{{ title }} <span class="badge">{{ group|length }}</span></h2>
   {% call carousel(track_cls='per-3') %}{% for p in group %}
-  {% call player_card(p) %}{% set d = selling.get(p.id) %}{% if p.pending %}{{ contract_box(p, d) }}
+  {% call player_card(p) %}{% set d = selling.get(p.id) %}{% if visitor %}{% if d %}{{ deal_state(d) }}{% endif %}{% elif p.pending %}{{ contract_box(p, d) }}
   {% elif d %}{{ deal_state(d) }}{% if not d.bids %}{{ withdraw_form(d, season, url_for('team_editor.squad', season_id=season.id)) }}{% endif %}
-  {% elif season.status == 'open' %}<button type="button" class="secondary te-small" data-dialog="vender" data-sell="{{ p.id }}" data-name="{{ p.name }}" data-price="{{ p.price }}" data-paid="{{ p.paid }}" data-quick="{{ (quick(p)|wcash)[2:] }}" aria-label="Vender {{ p.name }}">Vender</button>{% endif %}{% endcall %}{% endfor %}{% endcall %}
+  {% elif p.starter %}{% if editing %}<button type="button" class="secondary te-small" data-dialog="dispensar-inicial" data-release="{{ p.id }}" data-name="{{ p.name }}" aria-label="Dispensar {{ p.name }}">Dispensar</button>{% endif %}
+  {% elif editing %}<button type="button" class="secondary te-small" data-dialog="vender" data-sell="{{ p.id }}" data-name="{{ p.name }}" data-price="{{ p.price }}" data-paid="{{ p.paid }}" data-quick="{{ (quick(p)|wcash)[2:] }}" aria-label="Vender {{ p.name }}">Vender</button>{% endif %}{% endcall %}{% endfor %}{% endcall %}
 </section>
 {% endif %}{% endfor %}
+{% if editing and players|selectattr('starter')|list %}{% call form_dialog('dispensar-inicial', url_for('team_editor.contract', season_id=season.id, action='dispensar'), 'Dispensar o jogador?', 'Dispensar') %}<input type="hidden" name="jogador"><p><strong data-release-name></strong> sai do seu elenco e abre uma vaga. Quem é do elenco inicial não fica à venda no mercado: não dá para trazer de volta.</p>{% endcall %}{% endif %}
 <p class="muted" data-none role="status" hidden>Nenhum jogador do elenco com esse filtro.</p>
-<p class="muted">Quem está à venda continua seu até alguém comprar, mas não joga. Os titulares são escolhidos na aba Formação.</p>
+{% if editing %}<p class="muted">Quem está à venda continua seu até alguém comprar, mas não joga. Os do elenco inicial não têm custo nem renovação, e só podem ser dispensados. Os titulares são escolhidos na aba Formação.</p>
 <dialog class="form-dialog te-sell" id="vender" aria-labelledby="vender-titulo"><form method="post" action="{{ url_for('team_editor.sell', season_id=season.id) }}" class="form-dialog-body">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="jogador">
   <h2 id="vender-titulo">Vender <span data-sell-name></span></h2>
@@ -41,8 +43,8 @@
   <label><span data-sell-label>Preço (W$)</span><input type="number" name="valor" min="1" max="9999" step="1" required inputmode="numeric"><small class="te-prices"><span>Preço de tabela: <b data-sell-price></b></span> <span>Preço que pagou: <b data-sell-paid></b></span></small></label>
   </div></div>
   <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button data-sell-go>Pôr à venda</button></div>
-</form></dialog>
-<script src="{{ url_for('static', filename='js/team-deals.js', v='20270101c') }}" defer></script>
+</form></dialog>{% endif %}
+<script src="{{ url_for('static', filename='js/team-deals.js', v='20270105a') }}" defer></script>
 <script src="{{ url_for('static', filename='js/team-squad.js', v='20270101b') }}" defer></script>
-{% else %}<p>Seu elenco está vazio.</p><a class="button" href="{{ url_for('team_editor.market', season_id=season.id) }}">Ir ao mercado</a>{% endif %}
+{% elif visitor %}<p>Este time ainda não tem jogadores.</p>{% else %}<p>Seu elenco está vazio.</p><a class="button" href="{{ url_for('team_editor.market', season_id=season.id) }}">Ir ao mercado</a>{% endif %}
 {% endblock %}
