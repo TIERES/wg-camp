@@ -1,0 +1,43 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from '_dialog.html' import form_dialog %}{% from 'team_editor/_macros.html' import deal_button, deal_state, head, market_filter, player_card, team_tag, variant_note with context %}
+{# Quem administra a temporada (organizer._players): com team, inclui e remove jogadores dele; sem, só corrige preços. #}
+{% set title = 'Elenco do ' ~ team.name if team else 'Preços dos jogadores' %}
+{% block title %}{{ title }} · WE Camp{% endblock %}
+{% block content %}{{ head() }}
+{% macro price_note(p) %}{% if p.price_fixed %}<p class="te-owner">Preço corrigido. O calculado é W$ {{ rule(p) }}.</p>{% endif %}{% endmacro %}
+{% macro price_button(p) %}<button type="button" class="secondary te-small" data-dialog="preco" data-fill data-id="{{ p.id }}" data-name="{{ p.name }}" data-from="{{ p.teams or 'Sem time na ISO' }}" data-price="{{ p.price }}" data-rule="{{ rule(p) }}" aria-label="Editar o preço de {{ p.name }}">Editar preço</button>{% endmacro %}
+<div class="page-title"><h1>{{ title }}</h1><p class="muted">{% if team %}Time de <strong>{{ team.owner }}</strong> · {{ season.name }}{% else %}{{ season.name }}. O preço é calculado pelas habilidades: corrija aqui os que ficaram errados.{% endif %}</p>
+<div class="card-actions"><a class="button secondary" href="{{ url_for('team_editor.manage', season_id=season.id) }}">Voltar a Gerenciar</a></div></div>
+{% if team %}
+<ul class="te-status"><li class="{{ 'ok' if info.steps.squad }}"><strong>{{ info.count }}</strong> de até {{ squad_max }} jogadores · {{ info.keepers }} goleiro{{ 's' if info.keepers != 1 }}</li>{% if info.pending %}<li>{{ info.pending }} contrato{{ 's' if info.pending != 1 }} a renovar</li>{% endif %}{% if info.selling %}<li>{{ info.selling }} à venda</li>{% endif %}</ul>
+{% set here = url_for('team_editor.team_players', season_id=season.id, team_id=team.id) %}
+{% for title, inside in position_groups %}{% set group = players|selectattr('position', 'in', inside)|list %}{% if group %}
+<section class="te-group" id="elenco-{{ loop.index }}"><h2>{{ title }} <span class="badge">{{ group|length }}</span></h2>
+  {% call carousel(track_cls='per-3') %}{% for p in group %}{% call player_card(p) %}{% set d = selling.get(p.id) %}
+  <p class="te-owner mine">{{ 'O dono pagou W$ ' ~ p.paid if p.paid else ('Não custa nem se vende' if p.starter else 'Entrou sem custo') }}{% if p.pending %} · contrato a renovar{% endif %}</p>{{ price_note(p) }}{% if d %}{{ deal_state(d) }}{% endif %}
+  <div{% if not p.starter %} class="te-pair"{% endif %}><button type="button" class="danger te-small{{ ' te-wide' if p.starter }}" data-dialog="tirar" data-fill data-id="{{ p.id }}" data-name="{{ p.name }}" data-from="{{ p.teams or 'Sem time na ISO' }}" data-back="{{ (p.paid * 100)|wcash if p.paid }}"{% if d %} data-sale="{{ 'bid' if d.bids else 'open' }}"{% endif %} {% if not p.starter %} data-market="1"{% endif %} aria-label="Remover {{ p.name }} do elenco">Remover</button>{% if not p.starter %}{{ price_button(p) }}{% endif %}</div>{% endcall %}{% endfor %}{% endcall %}
+</section>{% endif %}{% endfor %}
+{% if not players %}<p class="muted">O elenco está vazio.</p>{% endif %}
+<h2 id="mercado">Incluir jogadores</h2>
+<p class="muted">Sem custo para o time, inclusive os que só saem por sorteio.</p>
+{% else %}{% set here = url_for('team_editor.prices', season_id=season.id) %}<h2 id="mercado">Jogadores</h2>{% endif %}
+{{ market_filter(origins, state, here) }}
+{% if groups|selectattr('total', 'gt', limit)|list %}<p class="muted">Cada grupo mostra até {{ limit }} jogadores, na ordem escolhida. Use os filtros para achar os outros.</p>{% endif %}
+{% for g in groups %}
+<section class="te-group" id="grupo-{{ g.number }}"><h2>{{ g.title }} <span class="badge">{{ g.total }}</span></h2>
+  {% call carousel(track_cls='per-3') %}{% for p in g.players %}{% call player_card(p) %}
+  {% if p.owner %}<p class="te-owner">{% if team and p.owner_id == team.id %}Já está neste time{% else %}Do time {{ team_tag(p.owner_id, p.owner) }}{% endif %}{% if p.listed %} · {{ 'em leilão' if p.listed == 'auction' else 'à venda' }}{% endif %}</p>
+  {% elif p.person_key in variants %}{{ variant_note(variants[p.person_key], own=False) }}
+  {% elif p.id in locked %}<p class="te-owner">Somente por sorteio</p>{% endif %}{{ price_note(p) }}
+  {% if team and not p.owner and p.person_key not in variants %}<div class="te-pair">{{ price_button(p) }}<form method="post" action="{{ url_for('team_editor.team_player', season_id=season.id, team_id=team.id, action='incluir') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}#grupo-{{ g.number }}">{{ deal_button(why(p), 'Incluir', {'name': 'jogador', 'value': p.id, 'aria-label': 'Incluir ' ~ p.name ~ ', ' ~ p.teams}) }}</form></div>
+  {% else %}{{ price_button(p) }}{% endif %}{% endcall %}{% endfor %}{% endcall %}
+</section>
+{% else %}<p class="muted">Nenhum jogador com esse filtro.</p>{% endfor %}
+{% if team %}{% call form_dialog('tirar', url_for('team_editor.team_player', season_id=season.id, team_id=team.id, action='remover'), 'Remover do elenco?', 'Remover', back=request.full_path) %}<input type="hidden" name="jogador">
+<p><strong data-put="name"></strong> (<span data-put="from"></span>) sai do time<span data-when="market"> e volta para o mercado</span>.<span data-when="back"> {{ team.owner }} recebe <strong data-put="back"></strong> na carteira, o valor que pagou.</span></p>
+<p data-when="sale">A venda aberta é cancelada<span data-when="bid">, e o lance volta para quem deu</span>.</p>{% endcall %}{% endif %}
+{% call form_dialog('preco', url_for('team_editor.price', season_id=season.id), 'Editar preço', 'Salvar', back=request.full_path, danger=False) %}<input type="hidden" name="jogador">
+<p><strong data-put="name"></strong> (<span data-put="from"></span>)</p>
+<label>Preço (W$)<input type="number" name="valor" min="{{ prices[0] }}" max="{{ prices[1] }}" step="1" required inputmode="numeric"><small>De {{ prices[0] }} a {{ prices[1] }}. O calculado pelas habilidades é W$ <b data-put="rule"></b>.</small></label>
+<p class="muted">Vale para as próximas compras e renovações. Quem já comprou não paga nem recebe a diferença. O preço também decide quem é de alto nível.</p>{% endcall %}
+<script src="{{ url_for('static', filename='js/team-manage.js', v='20270105b') }}" defer></script>
+{% endblock %}

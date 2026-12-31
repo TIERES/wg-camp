@@ -70,11 +70,12 @@ from pathlib import Path
 
 from urllib.parse import urlparse
 
-from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_from_directory,
+from flask import (Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request, send_from_directory,
                    url_for)
 
 from .db import get_db, get_setting, now, set_setting
 from .security import login_required, validate_csrf
+from .team_editor import market
 
 api_bp = Blueprint("broadcaster_api", __name__, url_prefix="/api/broadcaster")
 bp = Blueprint("broadcaster", __name__)
@@ -735,6 +736,14 @@ def wake_for_queue(db):
     return start_wake(db, min(asleep, key=lambda agent: agent["wake_sent_at"] or ""))
 
 
+def wake_for_market(db):
+    """Há ISO de mercado (team_editor/market.py) esperando um broadcaster desligado: acorda o PC."""
+    for agent in db.execute("SELECT * FROM broadcast_agents WHERE power_auto = 1 AND id IN (SELECT agent_id FROM editor_sources "
+                            "WHERE status = 'ready' AND agent_state = 'waiting')").fetchall():
+        if _can_wake(agent) and not _awake(agent):
+            start_wake(db, agent)
+
+
 def _shutdown_due(db, agent, status, jobs, actions):
     """Atualiza desde quando o broadcaster está à toa; True: passou do tempo dele, pode desligar."""
     busy = bool(jobs or actions or status.get("ocupado")) or db.execute(
@@ -802,9 +811,40 @@ def api_poll():
     queue_matches(db)
     requeue_reconnected(db)
     actions = _actions(db, agent, reported)
-    shutdown = _shutdown_due(db, agent, status, jobs, actions)
+    # O agente antigo não sabe guardar as ISOs de mercado: elas esperam no site.
+    market_isos = market.for_agent(db, agent["id"]) if status.get("mercado") is True else []
+    shutdown = _shutdown_due(db, agent, status, jobs, actions or market_isos)
     db.commit()
-    return jsonify(ok=1, jobs=actions, poll_seconds=POLL_SECONDS, **({"power": "shutdown"} if shutdown else {}))
+    return jsonify(ok=1, jobs=actions, market=market_isos, poll_seconds=POLL_SECONDS, **({"power": "shutdown"} if shutdown else {}))
+
+
+# --- ISOs de mercado (team_editor/market.py) ----------------------------------------
+
+@api_bp.get("/mercado/<key>")
+def api_market_part(key):
+    """Uma parte (market.PART bytes a partir de "pos") da ISO de mercado que este broadcaster vai guardar."""
+    agent = _agent()
+    if agent is None:
+        return jsonify(ok=0, error="invalid_token"), 401
+    path = market.path_of(current_app, key)
+    if key not in {item["key"] for item in market.for_agent(get_db(), agent["id"]) if item["action"] == "store"} or not path.exists():
+        return jsonify(ok=0, error="unknown_iso"), 404
+    with path.open("rb") as file:
+        file.seek(max(request.args.get("pos", 0, type=int), 0))
+        return Response(file.read(market.PART), mimetype="application/octet-stream")
+
+
+@api_bp.post("/mercado/<key>")
+def api_market_report(key):
+    """O agente conta o que fez: {state: "stored", md5} | {state: "dropped"} | {state: "error", error}."""
+    agent = _agent()
+    if agent is None:
+        return jsonify(ok=0, error="invalid_token"), 401
+    data = request.get_json(silent=True) or {}
+    if not market.agent_report(get_db(), current_app, agent["id"], key, data.get("state"), str(data.get("md5") or "").lower(),
+                               data.get("error") or ""):
+        return jsonify(ok=0, error="unknown_iso"), 404
+    return jsonify(ok=1)
 
 
 @api_bp.get("/isos")

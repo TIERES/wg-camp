@@ -1,0 +1,44 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from '_dialog.html' import form_dialog, info_button, info_dialog %}{% from 'team_editor/_macros.html' import head, iso_state with context %}
+{% block title %}Minhas temporadas · WE Camp{% endblock %}
+{% block content %}{{ head() }}
+{% set busy = seasons and seasons[0].status == 'open' %}
+<div class="page-title"><h1>Minhas temporadas</h1><p class="muted">Envie as ISOs de mercado, crie a temporada e, com os times montados, feche o mercado: o site gera a ISO e o campeonato.</p>
+<div class="card-actions">{% if has_market and not busy %}<a class="button" href="{{ url_for('team_editor.new') }}">Nova temporada</a>{% endif %}{% if has_market %}<a class="button secondary" href="{{ url_for('team_editor.namesakes') }}">Homônimos</a>{% endif %}</div></div>
+<h2 class="title-info">ISOs de mercado ({{ isos|length }} de {{ permit.max_isos }}) {{ info_button('ajuda-mercado', 'Sobre as ISOs de mercado') }}</h2>
+{% call info_dialog('ajuda-mercado', 'ISOs de mercado') %}<p>São as ISOs de Winning Eleven 2002 de onde saem os jogadores que os times compram. O nome que você dá a cada uma aparece no card dos jogadores dela, como origem.</p>
+<p>O preço sai das habilidades de cada jogador, com a mesma régua para todas as ISOs. Os times jogam na ISO base do WE Camp, com os jogadores que compraram.</p>
+<p>Com times inscritos numa temporada aberta, dá para incluir uma ISO, mas não para excluir.</p>{% endcall %}
+{% if isos %}<div class="te-isos" data-isos="{{ url_for('team_editor.iso_states') }}">{% for iso in isos %}<article class="t-card no-side" data-iso-key="{{ iso.key }}" data-iso-state="{{ iso.status ~ iso.agent_state }}">
+  <h3>{{ iso.name }}</h3><p class="muted">{{ iso.original_filename }}{% if iso.legends %} · lendas{% endif %}</p>
+  <p role="status">{{ iso_state(iso)|capitalize }}{% if iso.status == 'uploading' %}: {{ received[iso.key] * 100 // iso.file_size }}% recebidos{% endif %}</p>
+  {% if iso.status == 'uploading' %}<p class="muted">Para continuar, escolha o mesmo arquivo em Enviar ISO.</p>{% elif iso.error %}<p class="notice error">{{ iso.error }}</p>{% endif %}
+  <div class="t-foot">{% if iso.status != 'reading' %}<button type="button" class="danger btn-left" data-dialog="excluir-{{ iso.key }}">Excluir</button>{% endif %}</div></article>{% endfor %}</div>
+{% for iso in isos %}{% call form_dialog('excluir-' ~ iso.key, url_for('team_editor.iso_remove', key=iso.key), 'Excluir a ISO ' ~ iso.name ~ '?', 'Excluir') %}<p>Os jogadores dela saem do mercado. Quem já está num time continua nele.</p>{% endcall %}{% endfor %}{% endif %}
+{% if isos|length < permit.max_isos or isos|selectattr('status', 'equalto', 'uploading')|list %}
+<form class="form" id="enviar-iso" data-start="{{ url_for('team_editor.iso_start') }}" data-part="{{ url_for('team_editor.iso_part', key='KEY') }}" data-size="{{ part }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><h2>Enviar ISO</h2>
+  <label>Nome (a origem dos jogadores)<input name="nome" minlength="2" maxlength="24" required placeholder="Ex.: Europa" autocomplete="off"></label>
+  <label>Arquivo da ISO (.bin)<input type="file" name="iso" accept=".bin,.iso,.img" required></label>
+  <label class="check"><input type="checkbox" name="lendas" value="1"> <span><strong>É uma ISO de lendas</strong> <small class="muted">O mesmo nome é sempre o mesmo jogador, em épocas diferentes.</small></span></label>
+  <p class="upload-progress" hidden><progress max="100" value="0"></progress><span role="status"></span></p>
+  <div class="card-actions"><button>Enviar</button></div></form>
+<script src="{{ url_for('static', filename='js/market-upload.js', v='20270102a') }}" defer></script>{% endif %}
+<h2>Temporadas</h2>
+{% if seasons %}{% call carousel(track_cls='t-cards per-3', total=seasons|length) %}{% for s in seasons %}<article class="t-card no-side te-season-card">{% if s.image %}<img class="te-season-image" src="{{ image_url('torneio', s.image) }}" alt="">{% endif %}
+  <span class="badge">{{ 'Aberta' if s.status == 'open' else ('Em campeonato' if s.slug else 'Encerrada') }}</span><h3>{{ s.name }}</h3><p class="muted">{{ s.teams }} time{{ 's' if s.teams != 1 }} · {{ s.starts_on|date_br }} a {{ s.ends_on|date_br }}</p>
+  <div class="t-foot"><a class="button" href="{{ url_for('team_editor.manage', season_id=s.id) }}">Gerenciar</a></div></article>{% endfor %}{% endcall %}
+{% else %}<p class="muted">{{ 'Nenhuma temporada criada.' if has_market else 'Envie uma ISO de mercado para criar a primeira temporada.' }}</p>{% endif %}
+<script>
+// Enquanto uma ISO é lida ou vai para o broadcaster, a página se atualiza quando a situação muda.
+(function () {
+  var box = document.querySelector('[data-isos]'), cards = box ? [].slice.call(box.children) : [];
+  if (!cards.some(function (c) { return /^reading|waiting$/.test(c.dataset.isoState); })) return;
+  setInterval(function () {
+    if (document.querySelector('dialog[open]') || document.body.dataset.uploading) return;
+    fetch(box.dataset.isos).then(function (r) { return r.json(); }).then(function (now) {
+      if (cards.some(function (c) { return now[c.dataset.isoKey] !== c.dataset.isoState; })) location.reload();
+    }).catch(function () {});
+  }, 4000);
+})();
+</script>
+{% endblock %}

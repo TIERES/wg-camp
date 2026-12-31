@@ -1,0 +1,15 @@
+{% extends 'base.html' %}{% from '_carousel.html' import list_note, per_page_select %}{% from 'team_editor/_macros.html' import head with context %}
+{% block title %}Homônimos · WE Camp{% endblock %}
+{% block content %}{{ head() }}
+<div class="page-title"><h1>Homônimos</h1><p class="muted">Um time não pode ter duas versões do mesmo jogador. Separe quem só tem o mesmo nome. Para comparar as habilidades, clique nos jogadores.</p>
+<div class="card-actions"><a class="button secondary" href="{{ url_for('team_editor.mine') }}">Voltar às temporadas</a></div></div>
+<form method="get" class="filters te-filters"><input type="search" name="nome" value="{{ request.args.get('nome', '') }}" placeholder="Nome do jogador" aria-label="Nome do jogador"><button>Filtrar</button></form>
+{% if total > 20 %}<div class="table-top">{{ per_page_select(total) }}</div>{% endif %}
+<div class="table-scroll"><table class="standings te-players te-namesakes"><thead><tr><th class="name">Jogador</th><th>Pos</th><th>Preço</th><th>Situação</th><th></th></tr></thead><tbody>
+{% for group in groups %}{% for p in group %}<tr data-namesake="{{ p.id }}" data-group="{{ p.search }}"{% if loop.first %} class="te-first"{% endif %}><td class="name"><button type="button" class="te-open" data-open aria-pressed="false">{{ p.name }}</button><small>{{ p.teams or 'Sem time na ISO' }} · {{ sources[p.source] }}</small></td><td><span class="te-pos p{{ p.position }}">{{ positions[p.position] }}</span></td><td>{{ p.price }}</td>
+{% set same = p.person_key == p.search %}<td>{{ 'Mesmo jogador' if same else 'Outro jogador' }}</td>
+<td><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}"><input type="hidden" name="acao" value="{{ 'separar' if same else 'unir' }}"><button class="secondary te-small" name="jogador" value="{{ p.id }}">{{ 'Separar' if same else 'Unir' }}</button></form></td></tr>{% endfor %}{% endfor %}
+</tbody></table></div>{{ list_note(groups|length, total, 'nomes', filtered=request.args) }}
+<script type="application/json" data-namesakes>{{ data|tojson }}</script>
+<script src="{{ url_for('static', filename='js/team-namesakes.js', v='20270103b') }}" defer></script>
+{% endblock %}

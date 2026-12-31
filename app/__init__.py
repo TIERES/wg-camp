@@ -49,6 +49,10 @@ def create_app(test_config=None):
         # Foto do perfil e imagem do torneio enviadas pelos jogadores (app/images.py).
         AVATARS_DIR=os.environ.get("ARENA17_AVATARS_DIR", str(root / "storage" / "avatars")),
         TOURNAMENT_IMAGES_DIR=os.environ.get("ARENA17_TOURNAMENT_IMAGES_DIR", str(root / "storage" / "tournament-images")),
+        # Temporada com ISO própria (app/team_editor): a pasta das ISOs de origem (só
+        # leitura) e a do que o site gera (mapa do uniforme, cache e a ISO pronta).
+        EDITOR_ISOS_DIR=os.environ.get("ARENA17_EDITOR_ISOS_DIR", str(root / "storage" / "editor-isos")),
+        EDITOR_DIR=os.environ.get("ARENA17_EDITOR_DIR", str(root / "storage" / "editor")),
         # ISO que o organizador envia para o torneio (vai para o archive.org).
         TOURNAMENT_ISO_MAX_BYTES=int(os.environ.get("ARENA17_TOURNAMENT_ISO_MAX_BYTES", 1024**3)),
         # Base dos links enviados por e-mail (confirmação, nova senha), ex.
@@ -187,6 +191,9 @@ def create_app(test_config=None):
     from .tournament.announce import bp as announce_bp  # aviso de campeonato liberado
     app.register_blueprint(announce_bp)
     app.jinja_env.filters["wcash"] = format_cents
+    from .team_editor.organizer import admin_bp as editor_admin_bp, bp as editor_bp  # temporada: monte seu time
+    app.register_blueprint(editor_bp)
+    app.register_blueprint(editor_admin_bp)
 
     from . import replay_backup
 

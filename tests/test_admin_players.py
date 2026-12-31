@@ -75,6 +75,41 @@ class AdminPlayersTest(unittest.TestCase):
             db.execute("UPDATE player_tokens SET created_at = ? WHERE player_id = ?", (OLD, player_id))
             db.commit()
 
+    def test_wallet_adjustment(self):
+        admin, player = self.client(), self.player("Confirmado")
+
+        def adjust(player_id, **data):
+            return admin.post(f"/admin/jogadores/{player_id}/saldo", data={"csrf_token": CSRF, "voltar": "/admin/jogadores?nome=conf", **data})
+
+        def balance():
+            return self.player("Confirmado")["wallet_cents"]
+        page = admin.get("/admin/jogadores").get_data(as_text=True)
+        self.assertIn("Carteira ainda não aberta", page)
+        self.assertIn(f'data-player-wallet="/admin/jogadores/{player["id"]}/saldo"', page)
+        self.assertNotIn(f'data-player-wallet="/admin/jogadores/{self.player("Pendente")["id"]}/saldo"', page)
+        done = adjust(player["id"], valor="W$ 10,00", tipo="credito", motivo="Prêmio da live", pedido="abc")
+        self.assertEqual((done.status_code, done.location), (302, "/admin/jogadores?nome=conf"))      # volta com o filtro
+        self.assertEqual(balance(), 101000)                       # o saldo inicial entra junto
+        adjust(player["id"], valor="W$ 10,00", tipo="credito", motivo="Prêmio da live", pedido="abc")      # dois cliques
+        self.assertEqual(balance(), 101000)
+        adjust(player["id"], valor="1.020,00", tipo="debito", motivo="Correção", pedido="abd")
+        self.assertEqual(balance(), -1000)
+        for bad in ({"valor": "0", "motivo": "x"}, {"valor": "5", "motivo": " "}, {"valor": "abc", "motivo": "x"}):
+            adjust(player["id"], tipo="credito", **bad)
+        pending = self.player("Pendente")
+        adjust(pending["id"], valor="5", tipo="credito", motivo="x")
+        self.assertEqual((balance(), self.player("Pendente")["wallet_cents"]), (-1000, 0))
+        page = admin.get("/admin/jogadores?nome=conf").get_data(as_text=True)
+        for text in ("Saldo -W$10,00", "Últimos ajustes de W$", "Prêmio da live", "Correção"):
+            self.assertIn(text, page)
+        self.assertNotIn("Prêmio da live", admin.get("/admin/jogadores?nome=pend").get_data(as_text=True))
+        self.assertEqual(self.client(admin=False).post(f"/admin/jogadores/{player['id']}/saldo", data={"csrf_token": CSRF, "valor": "5", "motivo": "x"}).status_code, 302)
+        self.assertEqual(balance(), -1000)
+        # O lugar antigo só aponta para cá.
+        old = admin.get("/admin/torneios/").get_data(as_text=True)
+        self.assertNotIn("Ajustar saldo", old)
+        self.assertIn('href="/admin/jogadores"', old)
+
     def test_list_shows_the_buttons_and_the_reservation(self):
         self.register("Pendente2", "pendente2@example.com")
         page = self.client().get("/admin/jogadores").get_data(as_text=True)

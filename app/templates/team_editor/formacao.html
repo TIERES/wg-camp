@@ -1,0 +1,34 @@
+{% extends 'base.html' %}{% from 'team_editor/_macros.html' import head, team_head with context %}
+{% block title %}{{ team.name }} · Formação{% endblock %}
+{% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
+{% if not data and visitor %}<p>Este time ainda não tem jogadores para escalar.</p>
+{% elif not data %}{% if selling %}<p>Para escalar o time, tenha pelo menos 11 jogadores que não estejam à venda, um deles goleiro.</p><a class="button" href="{{ url_for('team_editor.deals', season_id=season.id) }}">Ver vendas e leilões</a>{% else %}<p>Para escalar o time, compre pelo menos 11 jogadores, um deles goleiro.</p><a class="button" href="{{ url_for('team_editor.market', season_id=season.id) }}">Ir ao mercado</a>{% endif %}
+{% else %}
+<form method="post" class="te-formation{{ '' if editing else ' te-view' }}" data-formation{% if editing %} data-save{% endif %} data-max="{{ rules.MAX_NUMBER }}" data-slots="{{ slots }}" data-keepers="{{ min_keepers }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="te-tactic-top"><label>Esquema<select data-scheme{% if not editing %} disabled{% endif %}></select></label></div>
+  <div class="te-pitch" data-pitch aria-label="Campo: o time ataca para a direita"><i class="half"></i><i class="circle"></i><i class="area left"></i><i class="area right"></i><i class="zone" data-zone hidden></i></div>
+  {% if editing %}<p class="muted te-hint">Arraste os jogadores ou use as setas do teclado. Cada função tem uma área do campo.</p>
+  <div class="te-actions">
+    <button type="button" class="secondary" data-reset title="Volta os jogadores para as posições originais do esquema">Resetar formação</button>
+    <button type="button" class="secondary" data-auto title="Escala o melhor jogador do elenco para cada função">Auto posicionar</button>
+    <button type="button" class="secondary" data-undo disabled>Desfazer</button>
+  </div>{% endif %}
+  <p class="muted">{% if editing %}As mudanças são salvas sozinhas. Para substituir, clique num jogador e depois no outro para comparar os dois e confirmar a troca, ou arraste um até o outro para trocar direto. Clique e segure para ver os atributos. No celular, arraste pela alça ⠿.{% else %}Clique num jogador para ver os atributos.{% endif %}</p>
+  <div class="te-tactic-cols">
+    <section><h2>Titulares</h2><ol class="te-lineup" data-lineup></ol></section>
+    <section><h2>Reservas</h2><ul class="te-lineup" data-bench></ul></section>
+    <div class="te-side">
+      <section data-out-box hidden><h2>Fora da ISO <span class="tip-badge" tabindex="0" role="note" aria-label="Só {{ slots }} jogadores vão para a ISO." data-tip="Só {{ slots }} jogadores vão para a ISO.">i</span></h2><ul class="te-lineup" data-out></ul></section>
+    {% if selling %}<section data-selling><h2>Jogadores à venda <span class="tip-badge" tabindex="0" role="note" aria-label="Quem está à venda não joga.{% if editing %} Cancele a venda para ele voltar às reservas.{% endif %}" data-tip="Quem está à venda não joga.{% if editing %} Cancele a venda para ele voltar às reservas.{% endif %}">i</span></h2>
+      <ul class="te-lineup">{% for p in selling %}<li class="te-man off" aria-disabled="true"><span class="te-pos p{{ p.position }}">{{ data.positions[p.position] }}</span><span class="te-name">{{ p.name }}</span><small>{{ 'Leilão' if p.listed == 'auction' else 'Venda' }} · W$ {{ p.asking }}</small></li>{% endfor %}</ul></section>{% endif %}
+    </div>
+  </div>
+  {% if editing %}<p class="muted">Clique duas vezes no número da camisa para mudar (1 a {{ rules.MAX_NUMBER }}). Se outro jogador já usa o número, os dois trocam. <button type="button" class="secondary te-small" data-renumber>Números automáticos</button></p>{% endif %}
+  <fieldset class="te-radar"><legend>Cor no radar</legend>{% for name in ('Uniforme 1', 'Uniforme 2') %}<label><span><i class="te-dot" data-dot="{{ loop.index0 }}"></i> {{ name }}</span><select data-radar="{{ loop.index0 }}"{% if not editing %} disabled{% endif %}><option value="-1">Igual à camisa</option>{% for i, color, hex in radar %}<option value="{{ i }}" data-color="{{ hex }}">{{ color }}</option>{% endfor %}</select></label>{% endfor %}</fieldset>
+  <script type="application/json" data-values>{{ data|tojson }}</script>
+</form>
+<script src="{{ url_for('static', filename='js/team-drag.js', v='20270104a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-formation.js', v='20270104a') }}" defer></script>
+{% endif %}
+{% endblock %}

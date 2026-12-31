@@ -1,0 +1,18 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import access_label, head, iso_state with context %}
+{% block title %}Temporadas · Administração{% endblock %}
+{% block content %}{{ head() }}
+<div class="page-title"><h1>Temporadas</h1><p class="muted">Quem cria as temporadas são os jogadores liberados em <a href="{{ url_for('admin.players_list') }}">Jogadores cadastrados</a>, no botão Temporada.</p></div>
+{% if seasons %}{% call carousel(track_cls='t-cards per-3', total=seasons|length) %}{% for s in seasons %}<article class="t-card no-side te-season-card">{% if s.image %}<img class="te-season-image" src="{{ image_url('torneio', s.image) }}" alt="">{% endif %}
+  <p class="te-season-meta"><span class="badge">{{ 'Aberta' if s.status == 'open' else ('Em campeonato' if s.slug else 'Encerrada') }}</span> <span class="badge">{{ access_label(s) }}</span></p>
+  <h3>{{ s.name }}</h3><p class="muted">{{ s.organizer }} · {{ s.teams }} time{{ 's' if s.teams != 1 }} · {{ s.starts_on|date_br }} a {{ s.ends_on|date_br }}</p>
+  <div class="t-foot"><a class="button" href="{{ url_for('team_editor.manage', season_id=s.id) }}">Gerenciar</a></div></article>{% endfor %}{% endcall %}
+{% else %}<p class="muted">Nenhuma temporada criada.</p>{% endif %}
+<h2>Organizadores</h2>
+{% if organizers %}<div class="table-scroll"><table class="standings"><thead><tr><th class="name">Organizador</th><th>Situação</th><th>ISOs de mercado</th><th>Broadcaster</th></tr></thead><tbody>
+{% for o in organizers %}<tr><td class="name">{{ o.username }}</td><td>{{ 'Liberado' if o.active else 'Não liberado' }}</td><td>{{ market[o.player_id]|length }} de {{ o.max_isos }}{% for iso in market[o.player_id] %}<br><small>{{ iso.name }}: {{ iso_state(iso) }}</small>{% endfor %}</td><td>{{ o.agent or 'Nenhum: ficam no site' }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="muted">Nenhum jogador liberado.</p>{% endif %}
+<section class="form"><h2>ISO base</h2><p>{% if found %}<strong>{{ base }}</strong> está em {{ folder }}.{% else %}Falta <strong>{{ base }}</strong> em {{ folder }}.{% endif %}</p>
+<p>{% if chd_found %}<strong>{{ chd }}</strong> está em {{ chd_folder }}.{% else %}Falta <strong>{{ chd }}</strong> em {{ chd_folder }}: é a mesma ISO, convertida com o chdman createcd. Sem ele, nenhum mercado fecha.{% endif %}</p>
+<p class="muted">A ISO de todas as temporadas sai delas, em .chd. Se trocar a ISO base, converta e leia de novo.</p>
+{% if found %}<form method="post" action="{{ url_for('team_editor_admin.read_base') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Ler de novo</button></form>{% endif %}</section>
+{% endblock %}

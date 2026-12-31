@@ -1,0 +1,31 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import deal_button, head, market_filter, player_card, team_head, team_tag, variant_note with context %}
+{% block title %}{{ team.name }} · Mercado{% endblock %}
+{% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
+{% macro buy_form(p, back) %}{% if p.person_key in variants %}{{ variant_note(variants[p.person_key]) }}{% else %}<form method="post" action="{{ url_for('team_editor.buy', season_id=season.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}"><input type="hidden" name="preco" value="{{ p.price }}">{{ deal_button(why(p, p.price), 'Comprar', {'name': 'jogador', 'value': p.id, 'aria-label': 'Comprar ' ~ p.name ~ ', ' ~ p.teams}) }}</form>{% endif %}{% endmacro %}
+{% if season.elite_percent and editing %}
+<section class="te-draw" id="sorteio">
+  <h2>Sorteio de alto nível</h2>
+  <p class="muted">Os {{ season.elite_percent }}% mais caros de cada posição só entram à venda por sorteio. Cada time tem {{ season.draws }} sorteio{{ 's' if season.draws != 1 }} na temporada, com até {{ season.draw_size }} jogador{{ 'es' if season.draw_size != 1 }} em cada um. Só você pode comprar os que sortear, até usar o próximo sorteio. Outro time pode sortear o mesmo jogador: fica com quem comprar primeiro.</p>
+  <div class="card-actions section-actions"><button type="button" data-dialog="sortear"{% if not draws_left %} disabled{% endif %}>Sortear jogadores</button><span class="badge">{{ draws_left }} de {{ season.draws }} sorteio{{ 's' if season.draws != 1 }} restante{{ 's' if season.draws != 1 }}</span></div>
+  {% if drawn %}<div class="te-group"><h2 class="te-sub">Seus sorteados <span class="badge">{{ drawn|length }}</span></h2>
+  {% call carousel(track_cls='per-3') %}{% for p in drawn %}{% call player_card(p) %}{{ buy_form(p, request.full_path ~ '#sorteio') }}{% endcall %}{% endfor %}{% endcall %}</div>{% endif %}
+</section>
+{% endif %}
+{% if editing %}<dialog class="form-dialog" id="sortear" aria-labelledby="sortear-titulo"><form method="post" action="{{ url_for('team_editor.draw', season_id=season.id) }}" class="form-dialog-body"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h2 id="sortear-titulo">Usar um sorteio?</h2><p>Você tem {{ draws_left }} nesta temporada.{% if drawn %} Os que você sorteou antes e não comprou deixam de estar disponíveis.{% endif %}</p>
+  <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>Sortear</button></div></form></dialog>{% endif %}
+<h2 id="mercado">Mercado</h2>
+{{ market_filter(origins, state, url_for('team_editor.market', season_id=season.id)) }}
+{% if editing and info.count + info.leading >= squad_max %}<p class="notice">{% if info.leading %}Seu elenco e os leilões que você está ganhando já somam {{ squad_max }} jogadores.{% else %}Seu elenco já tem {{ squad_max }} jogadores: venda ou dispense um para comprar outro.{% endif %}</p>{% endif %}
+{% if groups|selectattr('total', 'gt', limit)|list %}<p class="muted">Cada grupo mostra até {{ limit }} jogadores, na ordem escolhida; os de alto nível vêm por último. Use os filtros para achar os outros.</p>{% endif %}
+{% for g in groups %}
+<section class="te-group" id="grupo-{{ g.number }}">
+  <h2>{{ g.title }} <span class="badge">{{ g.total }}</span></h2>
+  {% call carousel(track_cls='per-3') %}{% for p in g.players %}
+  {% call player_card(p) %}{% if p.owner %}<p class="te-owner">{% if p.owner_id == team.id %}No seu time{% else %}Do time {{ team_tag(p.owner_id, p.owner) }}{% endif %}{% if p.listed %} · {{ 'em leilão' if p.listed == 'auction' else 'à venda' }}{% endif %}</p>
+  {% elif p.person_key in variants %}{{ variant_note(variants[p.person_key]) }}
+  {% elif p.id in locked %}<p class="te-owner">Somente por sorteio</p>
+  {% elif editing %}{{ buy_form(p, request.full_path ~ '#grupo-' ~ g.number) }}{% endif %}{% endcall %}{% endfor %}{% endcall %}
+</section>
+{% else %}<p class="muted">Nenhum jogador com esse filtro.</p>{% endfor %}
+{% endblock %}

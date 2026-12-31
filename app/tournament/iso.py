@@ -161,6 +161,12 @@ def save(db, tournament, upload, player_id):
     if stored["file_size"] == 0:
         delete_stored_file(stored["stored_name"])
         raise TournamentError("O arquivo enviado está vazio.")
+    attach(db, tournament, stored, player_id)
+    _drop_previous(previous)
+
+
+def attach(db, tournament, stored, player_id):
+    """O arquivo já guardado (storage.store_upload) passa a ser a ISO do campeonato. O commit fica com quem chama."""
     db.execute(
         "INSERT OR REPLACE INTO tournament_isos (tournament_id, stored_name, original_filename, file_size, md5, "
         "content_id, archive_name, archive_status, uploaded_by, created_at, updated_at) "
@@ -168,7 +174,6 @@ def save(db, tournament, upload, player_id):
         (tournament["id"], stored["stored_name"], stored["original_filename"], stored["file_size"], stored["md5"],
          content_id_of(stored), f"torneios/{tournament['slug']}/{stored['original_filename']}", player_id, now(),
          now()))
-    _drop_previous(previous)
 
 
 def link(db, tournament_id, file, player_id, drop_previous=True):

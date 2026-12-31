@@ -1,4 +1,4 @@
-"""Carteira W$ (dinheiro fictício dos torneios).
+"""Carteira W$ (dinheiro fictício dos torneios e da temporada, app/team_editor).
 
 Todo movimento é uma linha em wallet_entries (o livro-caixa) e
 players.wallet_cents é o saldo já somado, atualizado na mesma transação.
@@ -50,6 +50,13 @@ KINDS = {
     "estorno": "Estorno (resultado corrigido)",
     "ajuste_admin": "Ajuste da administração",
     "recarga_pix": "Recarga",
+    "temporada_bonus": "Ajuda da primeira temporada",
+    "temporada_inscricao": "Inscrição na temporada",
+    "temporada_compra": "Compra de jogador",
+    "temporada_venda": "Venda de jogador",
+    "temporada_lance": "Lance em leilão",
+    "temporada_devolucao": "Devolução da temporada",
+    "temporada_renovacao": "Renovação de contrato",
 }
 
 

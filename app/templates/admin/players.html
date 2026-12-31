@@ -10,6 +10,8 @@
     <li>Os cadastros mais novos aparecem primeiro.</li>
     <li><strong>Validação no Kaillera</strong> é a última vez que a conta foi verificada no Kaillera: a entrada pelo botão "Conta WE Camp" ou a última vez que a janela do Kaillera foi aberta num PC com a conta.</li>
     <li><strong>Enviar convite do Kaillera</strong> aparece na mesma regra da janela "Conecte sua Conta WE Camp no Kaillera" do site (nenhum PC conectado nas últimas {{ pc_window_hours }} h): manda por e-mail a animação e o passo a passo, e a janela volta a aparecer para o jogador na próxima visita ao site. Depois do primeiro envio, o botão vira <strong>Reenviar convite</strong>.</li>
+    <li><strong>Ajustar W$</strong> credita ou retira W$ da carteira do jogador. O motivo aparece no extrato dele, e os últimos ajustes ficam no fim desta página.</li>
+    <li><strong>Temporada</strong> libera o jogador para criar e administrar temporadas: ele envia as ISOs de mercado, abre as inscrições e fecha o mercado, que gera a ISO e o campeonato.</li>
     <li><strong>Status</strong> filtra os confirmados, os não confirmados, quem está <strong>sem PC conectado nas últimas {{ pc_window_hours }} h</strong> (a regra do convite, inclusive quem nunca entrou) e quem <strong>nunca entrou no Kaillera</strong>.</li>
   </ul>
 {% endcall %}
@@ -28,6 +30,7 @@
       <span class="badge {{ 'iso-catalog' if player.email_verified_at else 'iso-pending' }}">{{ 'Confirmado' if player.email_verified_at else 'Não confirmado' }}</span>
       <strong class="t-name">{{ player.username }}</strong>
       <span class="t-meta"><span>{{ icon('mail') }}{{ player.email }}</span></span>
+      {% if player.email_verified_at %}<span class="t-meta"><span>{{ icon('coin') }}{% if player.wallet_started_at %}Saldo {{ player.wallet_cents|wcash }}{% else %}Carteira ainda não aberta{% endif %}</span></span>{% endif %}
       <span class="t-meta"><span>{{ icon('disk') }}{{ player.cards }} Memory Card{{ 's' if player.cards != 1 }}</span></span>
       <span class="t-meta"><span>{{ icon('calendar') }}Cadastro {{ player.created_at|localtime }}</span></span>
       <span class="t-meta"><span>{{ icon('login') }}Último acesso {{ player.last_login_at|localtime if player.last_login_at else '—' }}</span></span>
@@ -36,12 +39,17 @@
       <span class="t-meta"><span>{{ icon('monitor') }}{% if player.last_kaillera %}Validação no Kaillera {{ player.last_kaillera|localtime }}{% else %}Nunca entrou pelo Kaillera{% endif %}</span></span>
       {% if player.kaillera_invite_at %}<span class="t-meta"><span>{{ icon('mail') }}Convite do Kaillera enviado {{ player.kaillera_invite_at|localtime }}</span></span>{% endif %}
       {% endif %}
+      {% if player.id in organizers and organizers[player.id].active %}<span class="t-meta"><span>{{ icon('shield') }}Pode criar temporadas</span></span>{% endif %}
       {% if not player.email_verified_at %}
       <span class="t-meta player-reserve"><span>{{ icon('clock') }}{% if reserved[player.id] %}Nick reservado até {{ reserved[player.id]|localtime('%d-%m-%Y %H:%M') }}{% else %}Nick livre para um novo cadastro{% endif %}</span></span>
       {% endif %}
     </span>
     <div class="t-foot player-actions">
       <button type="button" class="secondary icon-button" data-dialog="jogador-editar" aria-haspopup="dialog" data-player-edit="{{ url_for('admin.player_edit', player_id=player.id) }}" data-nick="{{ player.username }}" data-email="{{ player.email }}" data-pending="{{ '' if player.email_verified_at else '1' }}">{{ icon('edit') }}Editar</button>
+      {% if player.email_verified_at %}{% set permit = organizers.get(player.id) %}
+      <button type="button" class="secondary icon-button" data-dialog="jogador-saldo" aria-haspopup="dialog" data-player-wallet="{{ url_for('admin.player_wallet', player_id=player.id) }}" data-nick="{{ player.username }}" data-balance="{{ player.wallet_cents|wcash if player.wallet_started_at else '' }}">{{ icon('coin') }}Ajustar W$</button>
+      <button type="button" class="secondary icon-button" data-dialog="jogador-temporada" aria-haspopup="dialog" data-player-season="{{ url_for('team_editor_admin.allow', player_id=player.id) }}" data-nick="{{ player.username }}" data-active="{{ 1 if permit and permit.active else 0 }}" data-isos="{{ permit.max_isos if permit else 3 }}" data-agent="{{ permit.agent_id or '' if permit else '' }}">{{ icon('shield') }}Temporada</button>
+      {% endif %}
       {% if player.email_verified_at and not pc_connected %}
       <form method="post" action="{{ url_for('admin.player_kaillera_invite', player_id=player.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}"><button class="secondary icon-button">{{ icon('monitor') }}{{ 'Reenviar convite' if player.kaillera_invite_at else 'Enviar convite do Kaillera' }}</button></form>
       {% endif %}
@@ -56,7 +64,24 @@
 {% endif %}
 {{ list_note(players|length, total, 'jogadores', filtered) }}
 
-{# As janelas de Editar e Excluir, uma para a lista toda: o botão de cada card preenche (script abaixo). #}
+<h2 id="ultimos-ajustes">Últimos ajustes de W$</h2>
+{% if adjusted %}
+{% call carousel('Ajustes anteriores', 'Próximos ajustes', 't-cards per-3', fit=false, total=adjusted_total) %}
+  {% for r in adjusted %}
+  <div class="t-card no-side">
+    <span class="t-body">
+      <span class="badge {{ 'iso-catalog' if r.amount_cents > 0 else 'iso-pending' }}">{{ r.amount_cents|wcash }}</span>
+      <strong class="t-name">{{ r.username }}</strong>
+      <span class="t-meta"><span>{{ icon('clock') }}{{ r.created_at|localtime }}</span></span>
+      {% if r.note %}<span class="t-meta"><span>{{ icon('tag') }}{{ r.note }}</span></span>{% endif %}
+    </span>
+  </div>
+  {% endfor %}
+{% endcall %}
+{% endif %}
+{{ list_note(adjusted|length, adjusted_total, 'ajustes', filters.name) }}
+
+{# As janelas dos botões, uma para a lista toda: o botão de cada card preenche (script abaixo). #}
 <dialog class="form-dialog" id="jogador-editar" aria-labelledby="jogador-editar-title">
   <form method="post" action="" class="form-dialog-body">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}">
@@ -68,6 +93,28 @@
     </label>
     <small class="muted">Mínimo de 8 caracteres. A senha não vai por e-mail: o jogador recebe só o aviso de que ela foi trocada, e você passa a senha nova para ele. As conexões do RetroArch TIERES dele caem e precisam entrar de novo.</small>
     <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>Salvar</button></div>
+  </form>
+</dialog>
+<dialog class="form-dialog" id="jogador-saldo" aria-labelledby="jogador-saldo-title">
+  <form method="post" action="" class="form-dialog-body">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}"><input type="hidden" name="pedido">
+    <h2 id="jogador-saldo-title">Ajustar W$</h2>
+    <p data-fill="balance"></p>
+    <label>Tipo<select name="tipo"><option value="credito">Crédito (adicionar)</option><option value="debito">Débito (retirar)</option></select></label>
+    <label>Valor (W$)<input name="valor" inputmode="numeric" data-wcash required autocomplete="off" placeholder="W$ 10,00"></label>
+    <label>Motivo<input name="motivo" maxlength="200" required autocomplete="off"><small>O jogador vê o motivo no extrato da carteira.</small></label>
+    <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>Lançar</button></div>
+  </form>
+</dialog>
+<dialog class="form-dialog" id="jogador-temporada" aria-labelledby="jogador-temporada-title">
+  <form method="post" action="" class="form-dialog-body">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}">
+    <h2 id="jogador-temporada-title">Temporadas</h2>
+    <p>O jogador liberado cria e administra as próprias temporadas, com os jogadores das ISOs de mercado que ele enviar. Ele recebe um e-mail.</p>
+    <label>ISOs de mercado (no máximo)<select name="isos"><option>1</option><option>2</option><option>3</option></select><small>O nome de cada uma, que identifica a origem do jogador, é dado por ele no envio.</small></label>
+    {% if agents %}<label>Broadcaster que guarda as ISOs<select name="broadcaster" required>{% if agents|length > 1 %}<option value="">Escolha...</option>{% endif %}{% for a in agents %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select><small>Mudar vale para as próximas ISOs; as já guardadas continuam onde estão.</small></label>
+    {% else %}<p class="muted">Nenhum broadcaster cadastrado: as ISOs ficam no servidor do site.</p>{% endif %}
+    <div class="card-actions dialog-actions"><button class="danger btn-left" name="acao" value="bloquear" formnovalidate data-season-block>Deixar de liberar</button><button type="button" class="secondary" data-dialog-close>Voltar</button><button name="acao" value="liberar" data-season-allow>Liberar</button></div>
   </form>
 </dialog>
 <dialog class="form-dialog" id="jogador-excluir" aria-labelledby="jogador-excluir-title">
@@ -95,6 +142,29 @@
         : data.nick + ' já confirmou o cadastro: mudando o e-mail, ele recebe um aviso no e-mail novo, que passa a ser o da recuperação de senha.';
     });
   });
+  document.querySelectorAll('[data-player-wallet]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var dialog = document.getElementById('jogador-saldo'), form = dialog.querySelector('form'), data = button.dataset;
+      form.reset();
+      form.action = data.playerWallet;
+      form.elements.pedido.value = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      dialog.querySelector('h2').textContent = 'Ajustar W$ de ' + data.nick;
+      dialog.querySelector('[data-fill=balance]').textContent = data.balance ? 'Saldo atual: ' + data.balance + '.'
+        : 'A carteira ainda não foi aberta: o saldo inicial de {{ first_balance|wcash }} entra junto com o ajuste.';
+    });
+  });
+  document.querySelectorAll('[data-player-season]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var dialog = document.getElementById('jogador-temporada'), form = dialog.querySelector('form'), data = button.dataset, active = data.active === '1';
+      form.reset();
+      form.action = data.playerSeason;
+      form.elements.isos.value = data.isos;
+      if (form.elements.broadcaster && data.agent) form.elements.broadcaster.value = data.agent;
+      dialog.querySelector('h2').textContent = 'Temporadas de ' + data.nick;
+      form.querySelector('[data-season-block]').hidden = !active;
+      form.querySelector('[data-season-allow]').textContent = active ? 'Salvar' : 'Liberar';
+    });
+  });
   document.querySelectorAll('[data-player-delete]').forEach(function (button) {
     button.addEventListener('click', function () {
       var data = button.dataset;
@@ -106,4 +176,5 @@
   });
 })();
 </script>
+<script src="{{ url_for('static', filename='js/wcash-mask.js') }}"></script>
 {% endblock %}

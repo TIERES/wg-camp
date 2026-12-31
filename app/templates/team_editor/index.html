@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import access_label, head with context %}
+{% block title %}Temporadas · WE Camp{% endblock %}
+{% block content %}{{ head() }}
+<div class="page-title"><h1>Temporadas</h1><p class="muted">Compre jogadores, monte o seu time e jogue o campeonato com ele.</p>
+{% if permit %}<div class="card-actions"><a class="button" href="{{ url_for('team_editor.mine') }}">Minhas temporadas</a></div>{% endif %}</div>
+{% if seasons %}{% call carousel(track_cls='t-cards per-3', total=seasons|length) %}{% for s in seasons %}<article class="t-card no-side te-season-card">
+  {% if s.image %}<img class="te-season-image" src="{{ image_url('torneio', s.image) }}" alt="">{% endif %}
+  <p class="te-season-meta"><span class="badge">{{ 'Aberta' if s.status == 'open' else ('Em campeonato' if s.slug else 'Encerrada') }}</span> <span class="badge">{{ access_label(s) }}</span></p>
+  <h3>{{ s.name }}</h3>
+  <p class="muted">{{ s.organizer }} · {{ s.teams }} time{{ 's' if s.teams != 1 }} · {{ s.starts_on|date_br }} a {{ s.ends_on|date_br }}</p>
+  {% if s.my_team %}<p>Seu time: <strong>{{ s.my_team }}</strong></p>{% elif s.invited and s.status == 'open' %}<p><strong>Você foi convidado</strong></p>{% endif %}
+  <div class="t-foot"><a class="button" href="{{ url_for('team_editor.season_page', season_id=s.id) }}">Abrir</a></div></article>{% endfor %}{% endcall %}
+{% else %}<p class="muted">Nenhuma temporada aberta no momento.</p>{% endif %}
+{% endblock %}

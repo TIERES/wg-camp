@@ -1,0 +1,105 @@
+{# O alto de todas as abas do time: nome, o que falta e as abas. Quem visita (visitor) vê só o nome, o dono e as três abas dele. #}
+{% macro team_head(season, team, info, tab) -%}
+<div class="te-head">
+  {% if team.flag %}<img class="te-flag" src="{{ url_for('team_editor.image', team_id=team.id, kind='flag', v=team.updated_at) }}" alt="">{% endif %}
+  <div><h1>{{ team.name }} <span class="badge">{{ team.abbr }}</span></h1><p class="muted">{% if visitor %}Time de <strong>{{ team.owner }}</strong> · {{ info.count }} jogador{{ 'es' if info.count != 1 }} · <a href="{{ url_for('team_editor.season_page', season_id=season.id) }}">{{ season.name }}</a>{% else %}{{ season.name }}{% endif %}</p></div>
+</div>
+{% if visitor %}<nav class="tabs" aria-label="{{ team.name }}">{% for key, label in (('elenco', 'Elenco'), ('formacao', 'Formação'), ('uniformes', 'Uniformes')) %}
+  <a href="{{ url_for('team_editor.team_page', season_id=season.id, team_id=team.id, page=key) }}"{% if tab == key %} class="active" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>{% else %}
+<ul class="te-status" aria-label="O que falta para o time entrar na ISO">
+  <li class="{{ 'ok' if info.steps.squad }}">{% if info.signed == info.count and info.count <= slots %}<strong>{{ info.count }}/{{ slots }}</strong> jogadores{% else %}<strong>{{ info.count }}</strong> jogadores · {{ slots if info.signed >= slots else info.signed ~ '/' ~ slots }} na ISO{% endif %}{% if info.signed_keepers < min_keepers %} · {{ info.signed_keepers }}/{{ min_keepers }} goleiros{% endif %}</li>
+  {% if info.pending %}<li>{{ info.pending }} contrato{{ 's' if info.pending != 1 }} a renovar</li>{% endif %}
+  <li class="ok">Formação {{ 'definida' if '"lineup"' in team.tactics else 'automática' }}</li>
+  <li class="{{ 'ok' if info.steps.flag }}">Bandeira {{ 'pronta' if info.steps.flag else 'por fazer' }}</li>
+  <li class="{{ 'ok' if info.steps.kits }}">Uniformes {{ 'prontos' if info.steps.kits else 'por fazer' }}</li>
+</ul>
+{% if season.status != 'open' %}<p class="notice">As edições desta temporada estão encerradas: dá para ver o time, mas não para mudar.</p>{% endif %}
+{% if team.fee_due and season.status == 'open' %}<div class="notice te-due"><p>A inscrição da {{ season.name }} custa {{ team.fee_due|wcash }}. Pague para renovar contratos, comprar e entrar na ISO.</p>
+<form method="post" action="{{ url_for('team_editor.contract', season_id=season.id, action='inscricao') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="te-small"{% if team.fee_due > info.wallet %} disabled{% endif %}>{{ 'Saldo insuficiente' if team.fee_due > info.wallet else 'Pagar inscrição' }}</button></form></div>{% endif %}
+<nav class="tabs" aria-label="Meu time">
+  {% for key, label, endpoint in (('elenco', 'Elenco', 'squad'), ('formacao', 'Formação', 'tactics'), ('estrategia', 'Cobranças e estratégia', 'plan'), ('mercado', 'Mercado', 'market'), ('negocios', 'Vendas e leilões', 'deals'), ('bandeira', 'Nome e bandeira', 'flag'), ('uniformes', 'Uniformes', 'kits')) %}
+  <a href="{{ url_for('team_editor.' ~ endpoint, season_id=season.id) }}"{% if tab == key %} class="active" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>{% endif %}
+{%- endmacro %}
+
+{# O nome de um time com a bandeira pequena antes. #}
+{% macro team_tag(id, name) -%}
+{% if id in team_flags %}<span class="te-flag-mini"><img src="{{ url_for('team_editor.image', team_id=id, kind='flag', v=team_flags[id]) }}" alt="" loading="lazy"></span> {% endif %}{{ name }}
+{%- endmacro %}
+
+{# Card do jogador (elenco e mercado); o {% call %} é a ação, embaixo. #}
+{% macro player_card(p, price='') -%}
+<article class="te-player" data-name="{{ p.search }}" data-position="{{ p.position }}"{% if p.listed %} data-listed{% endif %}>
+  <header><span class="te-pos p{{ p.position }}" title="{{ position_names[p.position] }}">{{ positions[p.position] }}</span><h3>{{ p.name }}</h3>{% if not p.starter %}<strong>{{ price }}W$ {{ p.price }}</strong>{% endif %}</header>
+  <p class="te-from" title="{{ p.teams or 'Sem time na ISO' }}">{{ p.teams or 'Sem time na ISO' }}</p>
+  <dl class="te-body"><div><dt>Altura</dt><dd>{{ p.height }} cm</dd></div><div><dt>Pé preferido</dt><dd>{{ feet[p.foot] }}</dd></div><div><dt>Origem</dt><dd>{{ sources[p.source] }}</dd></div></dl>
+  <dl class="te-skills">{% for i in game_order %}<div><dt>{{ skill_names[i][1] }}</dt><dd class="s{{ p.skills[i] }}">{{ p.skills[i] + skill_base }}</dd></div>{% endfor %}</dl>
+  {{ caller() }}
+</article>
+{%- endmacro %}
+
+{# O filtro do mercado (pages.market_groups). clear: a página sem filtro. #}
+{% macro market_filter(origins, state, clear) -%}
+{% set a = request.args %}
+<form method="get" action="#mercado" class="te-market-filter">
+  <input type="search" name="nome" value="{{ a.get('nome', '') }}" placeholder="Nome do jogador" aria-label="Nome do jogador">
+  <select name="posicao" aria-label="Posição"><option value="">Todas as posições</option>{% for n in position_names %}<option value="{{ loop.index0 }}"{% if a.get('posicao') == loop.index0|string %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+  <select name="origem" aria-label="Origem"><option value="">Todas as origens</option>{% for k, n in origins %}<option value="{{ k }}"{% if a.get('origem') == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+  <input type="number" name="ate" min="{{ prices[0] }}" max="{{ prices[1] }}" value="{{ a.get('ate', '') }}" placeholder="Preço até" aria-label="Preço até">
+  <select name="ordem" aria-label="Ordem">{% for k, n in (('preco', 'Mais caros'), ('barato', 'Mais baratos'), ('nome', 'Nome')) %}<option value="{{ k }}"{% if a.get('ordem') == k %} selected{% endif %}>{{ n }}</option>{% endfor %}{% for k, n in skill_names %}<option value="{{ k }}"{% if a.get('ordem') == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+  <select name="situacao" aria-label="Situação">{% for k, n in (('', 'Sem dono'), ('sorteio', 'Somente por sorteio'), ('donos', 'Com dono'), ('todos', 'Todas as situações')) %}<option value="{{ k }}"{% if state == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+  <div class="card-actions"><button>Filtrar</button>{% if a %}<a class="button secondary btn-left" href="{{ clear }}#mercado">Limpar</a>{% endif %}</div>
+</form>
+{%- endmacro %}
+
+{# A outra versão do jogador que o time já tem (trade.variants), que impede a compra. own: é o time de quem está vendo. #}
+{% macro variant_note(other, own=True) -%}
+<p class="te-owner">{{ ('Você' if own else 'O time') ~ ' está ganhando o leilão de uma variante' if other.leading else 'Uma variante já existe no ' ~ ('seu ' if own else '') ~ 'elenco' }}: {{ other.teams or 'sem time na ISO' }}</p>
+{%- endmacro %}
+
+{# Botão de compra ou lance; why: o motivo de não poder, na dica (ao passar o mouse, tocar ou focar). #}
+{% macro deal_button(why, label, attrs) -%}
+{% if why %}<span class="te-why" tabindex="0" role="note" aria-label="{{ why }}" data-tip="{{ why }}"><button class="te-small" disabled>{{ 'Saldo insuficiente' if why.startswith('Saldo') else label }}</button></span>{% else %}<button class="te-small"{{ attrs|xmlattr }}>{{ label }}</button>{% endif %}
+{%- endmacro %}
+
+{# Em que pé está uma venda (trade.listings). #}
+{% macro deal_state(d) -%}
+<dl class="te-deal">{% if d.kind == 'fixed' %}<div><dt>Venda fixa</dt><dd>W$ {{ d.value }}</dd></div>
+{% elif d.bids %}<div><dt>Maior lance</dt><dd>W$ {{ d.top_bid }}</dd></div><div><dt>De</dt><dd>{{ d.top }}</dd></div><div><dt>Termina</dt><dd><time datetime="{{ d.ends_at }}" data-ends title="{{ d.ends_at|localtime }}">{{ d.ends_at|localtime }}</time></dd></div>
+{% else %}<div><dt>Leilão a partir de</dt><dd>W$ {{ d.value }}</dd></div><div><dt>Lances</dt><dd>Nenhum</dd></div>{% endif %}</dl>
+{%- endmacro %}
+
+{% macro withdraw_form(d, season, back) -%}
+<form method="post" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='cancelar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}"><button class="secondary te-small" aria-label="Cancelar a venda de {{ d.name }}">Cancelar venda</button></form>
+{%- endmacro %}
+
+{% macro head() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team-editor.css', v='20270105b') }}">{% endmacro %}
+
+{% macro access_label(season) %}{{ {'public': 'Pública', 'friends': 'Somente amigos', 'invited': 'Somente convidados'}[season.access] }}{% endmacro %}
+
+{# Os dados da temporada (criar e editar). fee_locked: já há times, a inscrição não muda. #}
+{% macro season_fields(form, max_fee, splits, access_modes, image=None, fee_locked=False) -%}
+<label>Nome da temporada<input name="nome" minlength="3" maxlength="60" required value="{{ form.get('nome', '') }}"></label>
+<div class="field-block"><span class="field-title">Imagem da temporada <small class="muted">(opcional)</small></span>
+  <div class="t-image-edit"><img id="temporada-imagem" class="t-image-thumb" alt=""{% if image %} src="{{ image_url('torneio', image) }}"{% else %} hidden{% endif %}>
+  <input type="file" name="imagem" accept="image/png,image/jpeg,image/webp" data-crop="480x600" data-preview="temporada-imagem" aria-label="Escolher a imagem da temporada"></div></div>
+<div class="form-row"><label>Data de início<input type="date" name="inicio" required value="{{ form.get('inicio') or '' }}"></label>
+  <label>Data de fim<input type="date" name="fim" required value="{{ form.get('fim') or '' }}"></label></div>
+<label>Quem pode se inscrever<select name="acesso">{% for key, label in access_modes.items() %}<option value="{{ key }}"{% if form.get('acesso') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <small>Somente amigos e Somente convidados não aparecem na lista de temporadas dos outros. As vagas são os times inscritos, até 44.</small></label>
+<label class="check"><input type="checkbox" name="volta" value="1"{% if form.get('volta') %} checked{% endif %}> <span><strong>Ida e volta</strong> <small class="muted">O campeonato é sempre de pontos corridos. Desmarcado, cada adversário é enfrentado uma vez.</small></span></label>
+<div class="form-row"><label>Inscrição (W$)<input type="number" name="inscricao" min="0" max="{{ max_fee }}" value="{{ form.get('inscricao', 0) }}" required{% if fee_locked %} readonly{% endif %}><small>{% if fee_locked %}Já há times inscritos: não muda mais.{% else %}De 0 a {{ max_fee }}. A soma das inscrições é o prêmio.{% endif %}</small></label>
+  <label>Divisão do prêmio (1º / 2º / 3º, em %)<select name="premio">{% for s in splits %}<option value="{{ s }}"{% if form.get('premio') == s %} selected{% endif %}>{{ s.replace(',', ' / ') }}</option>{% endfor %}</select></label></div>
+<label class="check"><input type="checkbox" name="artilheiros" value="1"{% if form.get('artilheiros') %} checked{% endif %}> <span><strong>Premiar o artilheiro e o líder de assistências</strong> <small class="muted">O W$ de cada jogo vira um bônus, e no fim cada um leva metade. Só contam os gols lidos pelo RetroArch TIERES.</small></span></label>
+{%- endmacro %}
+
+{# Um número das Configurações (store.RULES). #}
+{% macro number_field(season, key, label, low, high, help) -%}
+<label>{{ label }}<input type="number" name="{{ key }}" min="{{ low }}" max="{{ high }}" value="{{ season[key] }}" required><small>{{ help }}</small></label>
+{%- endmacro %}
+
+{# Em que pé está uma ISO de mercado (market.py). #}
+{% macro iso_state(iso) -%}
+{% if iso.status == 'uploading' %}envio incompleto{% elif iso.status == 'reading' %}lendo os jogadores{% elif iso.status == 'error' %}não foi aceita{% else %}{{ iso.players }} jogadores{% if iso.agent_state == 'stored' %}, guardada no broadcaster{% elif iso.agent_state == 'waiting' %}, esperando o broadcaster{% endif %}{% endif %}
+{%- endmacro %}
