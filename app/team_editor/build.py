@@ -3,7 +3,7 @@ import hashlib
 import struct
 from pathlib import Path
 
-from . import chd, flags, formation, kit
+from . import brand, chd, flags, formation, kit
 from .disc import NAMES_BASE, SKILLS_BASE, SLOTS, Disc, Patch, name_offset, price_raw, skills_offset
 from .pixels import read_png
 
@@ -163,6 +163,7 @@ def build(base_iso, base_chd, target, teams, cache, stadium=None, progress=lambd
             _names(patch, teams)
             progress(6, "Bandeiras")
             flags.write(patch, [read_png(t["flag"], flags.SHEET)[2] for t in teams], cluts, stadium)
+            brand.write(patch)
             template = kit.open_tex(disc, kit.TEMPLATE)
             for t, team in enumerate(teams):
                 progress(20 + 60 * t // len(teams), f"Elenco e uniformes: {team['name']}")

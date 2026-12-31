@@ -13,7 +13,7 @@ from unittest import mock
 
 from app import mailer, wallet
 from app.db import get_db, init_db, now
-from app.team_editor import catalog, chd, contracts, flags, formation, kit, lz, market, origins, pixels, starters, store, trade
+from app.team_editor import brand, catalog, chd, contracts, flags, formation, kit, lz, market, origins, pixels, starters, store, trade
 from tests.test_tournament_store import add_player, make_app
 
 CSRF = "test-csrf"
@@ -71,6 +71,59 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(struct.unpack("<16H", colors)[0], 0)
         self.assertEqual([len(drawn[b]) for b in (flags.BIG, flags.MENU, flags.SMALL)], [1792, 320, 176])
         self.assertTrue(all(1 <= v <= 15 for piece in drawn.values() for v in piece))
+
+    def test_brand_goes_to_the_menu_and_to_the_scoreboard(self):
+        """A logo no menu e o selo AO VIVO como a última peça do placar, num disco de mentira."""
+        rnd = random.Random(4)
+        blank = lz.encode(bytes(rnd.randrange(256) for _ in range(8192)))
+
+        def textures(places, size):
+            data = bytearray(size)
+            for i, place in enumerate(places):
+                data[i * 10000:i * 10000 + len(blank)] = blank
+                struct.pack_into("<6HI", data, 30000 + i * 16, 10, *place, 32, 128, 0, flags.BASE + i * 10000)
+            return data
+        program = bytearray(0x51000)
+        struct.pack_into("<I", program, brand.SCORE_POINTER, brand.SCORE_LIST)
+        score = brand.SCORE_LIST - brand.PROGRAM_BASE
+        program[score:score + 70] = b"".join(bytes([i + 1] * 8 + [255 if i == 6 else 0, 16]) for i in range(7))
+        program[brand.SPARE:brand.SPARE + len(brand.SPARE_TEXT)] = brand.SPARE_TEXT
+        for (at, piece), _step in brand.MOVES:
+            program[at:at + 8] = struct.pack("<4B2h", *piece, 100, 50)
+        menu, first = bytearray(brand.LOGO_POINTERS + 12), brand.LOGO_BASE + brand.LOGO_AT
+        for k, (piece, _step) in enumerate(brand.LOGO):
+            struct.pack_into("<4B2h2B", menu, brand.LOGO_AT + k * 10, *piece, 45, 16, 255 if k in (1, 5, 6) else 0, 0x68)
+        struct.pack_into("<3I", menu, brand.LOGO_POINTERS, first, first + 20, first + 60)
+        files = {brand.MENU: textures([(384, 0), (416, 0)], 40000), brand.MATCH: textures([(640, 128)], 80000),
+                 brand.PROGRAM: program, brand.LOGO_FILE: menu}
+
+        class Fake:
+            disc = mock.Mock(file=lambda name: bytes(files[name]), lba=lambda name: name)
+
+            def file(self, name, offset, data):
+                files[name][offset:offset + len(data)] = data
+        brand.write(Fake())
+        pointer = struct.unpack_from("<I", program, brand.SCORE_POINTER)[0] - brand.PROGRAM_BASE
+        pieces = [program[pointer + i * 10:pointer + i * 10 + 10] for i in range(8)]
+        self.assertEqual([p[8] for p in pieces], [0] * 7 + [255])
+        self.assertEqual([p[0] for p in pieces], [*range(1, 8), 78])
+        self.assertEqual([struct.unpack_from("<2h", program, at + 4) for (at, _p), _s in brand.MOVES],
+                         [(100 + x, 50 + y) for _p, (x, y) in brand.MOVES])
+        self.assertEqual({y - struct.unpack("<h", bytes([i + 1] * 2))[0] for i, p in enumerate(pieces[:7])
+                          for y in struct.unpack_from("<h", p, 6)}, {brand.SCORE_DOWN})
+        # o escudo e o degradê numa lista só, nessa ordem (o jogo desenha de trás para a frente), e o título por último
+        self.assertEqual(struct.unpack_from("<3I", menu, brand.LOGO_POINTERS), (first + 60, first, first + 60))
+        pieces = [struct.unpack_from("<4B2h2B", menu, brand.LOGO_AT + k * 10) for k in range(7)]
+        self.assertEqual([p[6] for p in pieces], [0, 0, 0, 0, 0, 255, 255])
+        self.assertEqual([p[4:6] for p in pieces], [(45 + x, 16 + y) for _p, (x, y) in brand.LOGO])
+        block = lz.decode(files[brand.MATCH], struct.unpack_from("<I", files[brand.MATCH], 30012)[0] - flags.BASE)[0]
+        colors = struct.unpack_from("<16H", files[brand.MATCH], brand.PALETTES + (8 * 16 + 12) * 32)
+        live = pixels.read_png((brand.FOLDER / "live.png").read_bytes())[2]
+        for x, y in ((20, 8), (40, 22), (70, 10)):
+            index = block[(y + 4) * 64 + x // 2] >> (x % 2 * 4) & 15
+            self.assertEqual(colors[index] or None, pixels.to15(live[y * 78 + x]) or 1)
+        with self.assertRaisesRegex(ValueError, "não tem o menu"):       # outra ISO base, ou a marca já gravada
+            brand.write(Fake())
 
     def test_arrange_puts_keeper_first_and_best_fit(self):
         roster = [{"name": f"j{i}", "position": p, "price": 10 + i} for i, p in enumerate([6, 0, 1, 0, 2])]
