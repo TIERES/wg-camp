@@ -1,0 +1,99 @@
+/* Temporada: monte seu time (templates/team_editor). */
+.te-head { display:flex; align-items:center; gap:1rem } .te-head h1 { margin:.2rem 0 } .te-head p { margin:0 }
+/* A folha da bandeira tem os três tamanhos: aqui aparece só o maior (64 x 28 no alto), na proporção de uma bandeira. */
+.te-flag { width:84px; height:56px; object-fit:none; object-position:0 0; border-radius:4px; flex:none }
+img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin-bottom:-32px }
+.te-flag.empty { display:inline-block; border:2px dashed #4b5563 }
+.te-status { list-style:none; display:flex; flex-wrap:wrap; gap:.4rem; padding:0; margin:.75rem 0 }
+.te-status li { padding:.2rem .65rem; border-radius:999px; background:#78350f; color:#fde68a; font-size:.85rem }
+.te-status li.ok { background:#064e3b; color:#a7f3d0 } .te-status li:not([class]) { background:#374151; color:var(--text) }
+.te-small { padding:.35rem .7rem; font-size:.85rem } button:disabled { opacity:.45; cursor:not-allowed }
+.te-upper { text-transform:uppercase }
+.te-players form { display:block; margin:0 } .te-players .name { text-align:left; position:sticky; left:0; background:var(--card); z-index:1 }
+.te-players .name small { display:block } .te-players .te-first td { border-top:2px solid #4b5563 }
+.te-skills .s7 { color:#fca5a5; font-weight:700 } .te-skills .s6 { color:#fde68a; font-weight:700 } .te-skills .s0,.te-skills .s1,.te-skills .s2 { color:#6b7280 }
+.te-pos { display:inline-block; min-width:2.6rem; padding:.05rem .35rem; border-radius:4px; font-size:.75rem; font-weight:700; background:#1e3a8a; color:#bfdbfe }
+.te-pos.p0 { background:#78350f; color:#fde68a } .te-pos.p3,.te-pos.p4,.te-pos.p5 { background:#064e3b; color:#a7f3d0 } .te-pos.p6,.te-pos.p7 { background:#7f1d1d; color:#fecaca }
+.te-filters { align-items:center } .te-filters > input { flex:1 1 9rem; min-width:0 }
+.te-editor { display:grid; grid-template-columns:minmax(0,22rem) minmax(0,1fr); gap:1.5rem; align-items:start } .te-editor > .card-actions { grid-column:1 / -1 }
+.te-fields { display:grid; gap:1rem } .te-fields > [data-panel]:not([hidden]) { display:grid; gap:1rem }
+.te-fields, .te-fields > [data-panel], .te-fields fieldset, .te-fields label { grid-template-columns:minmax(0,1fr) } .te-fields fieldset { display:grid; gap:.75rem; border:1px solid #374151; border-radius:8px; margin:0; min-width:0 } .te-fields input[type=file] { max-width:100% }
+.te-row { display:flex; gap:.75rem } .te-row label { flex:1; min-width:0 } .te-row .te-abbr { flex:0 0 5.5rem } .te-row input { width:100% }
+.te-colors { display:flex; flex-wrap:wrap; gap:.75rem } .te-colors label { font-size:.85rem; width:4.4rem } .te-colors input { width:100%; height:2.4rem; padding:.15rem; cursor:pointer }
+.te-switch { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; border:1px solid #4b5563; border-radius:6px; overflow:hidden }
+.te-switch button { width:100%; border-radius:0; background:transparent; color:var(--text) } .te-switch button[aria-pressed=true] { background:var(--accent); color:#062a20 }
+.te-preview { background:var(--card); border-radius:8px; padding:1.25rem; min-width:0 } .te-preview h2 { margin-top:0 } .te-preview [data-preview] { width:100%; max-width:610px; height:auto }
+.te-preview [data-sheet] { width:256px; height:512px; max-width:100%; image-rendering:pixelated; background:#111827; margin-top:.75rem }
+.te-sizes { display:flex; flex-wrap:wrap; align-items:end; gap:1.5rem } .te-sizes figure { margin:0 } .te-sizes figcaption { color:#9ca3af; font-size:.85rem; margin-top:.35rem } .te-sizes canvas { image-rendering:pixelated; display:block }
+.te-sizes [data-size=big] { width:256px; height:170px; max-width:100% } .te-sizes [data-size=menu] { width:80px; height:56px } .te-sizes [data-size=small] { width:66px; height:32px }
+.te-steps { margin:0; padding-left:1.2rem; display:grid; gap:.75rem } .te-steps .card-actions { margin-top:.4rem; flex-wrap:wrap } .te-steps input { display:block; margin-top:.4rem }
+.te-legend { display:flex; flex-wrap:wrap; gap:.3rem .8rem; font-size:.85rem; margin:0 } .te-legend span { display:inline-flex; align-items:center; gap:.3rem } .te-legend i { width:.8rem; height:.8rem; border-radius:2px }
+.te-art { display:flex; justify-content:space-between; align-items:flex-start; min-height:64px } .te-mini { width:96px; height:93px; image-rendering:pixelated }
+.te-team h3 { margin:.3rem 0 0 } .te-team p { margin:0 } .te-stars { display:flex; flex-wrap:wrap; gap:.3rem } .te-stars span { background:#111827; border-radius:4px; padding:.05rem .4rem; font-size:.8rem }
+.te-iso progress { width:min(100%,20rem) }
+@media (max-width:760px) { .te-editor { grid-template-columns:minmax(0,1fr) } .te-filters > *, .te-filters select { flex:1 1 100%; width:100% } }
+/* Elenco e mercado: um carrossel de cards por grupo de posições. */
+.te-group { margin:1.25rem 0; scroll-margin-top:1rem } .te-owner { margin:0; padding:.35rem; text-align:center; font-size:.85rem; color:#fde68a } .te-group > h2 { margin:0 } .te-group .carousel-top { min-height:1.3rem; margin-top:-1.3rem } .te-find { margin:0 }
+.te-player { display:grid; gap:.7rem; padding:.9rem 1.1rem; background:var(--card); border:1px solid #374151; border-radius:8px } .te-player[hidden], .te-group[hidden] { display:none }
+.te-player header { display:flex; align-items:center; gap:.5rem; border:0; padding:0; margin:0 } .te-player header .te-pos { flex:none; text-align:center } .te-player h3 { flex:1; min-width:0; margin:0; font-size:1.1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .te-player header strong { color:#a7f3d0; white-space:nowrap }
+.te-player dl, .te-player dd { margin:0 } .te-player form { display:block; margin:0 } .te-player form button { width:100% }
+.te-body { display:grid; grid-template-columns:repeat(3,auto); justify-content:space-between; gap:.5rem; padding:.45rem 0; border-block:1px solid #374151 } .te-body dt { color:#9ca3af; font-size:.75rem } .te-body dd { font-weight:600; font-size:.9rem }
+.te-skills { display:grid; grid:repeat(8,auto) / auto-flow minmax(0,1fr); column-gap:1.1rem; font-size:.82rem; line-height:1.55 } .te-skills div { display:flex; justify-content:space-between; gap:.4rem } .te-skills dt { color:#cbd5e1; white-space:nowrap } .te-skills dd { font-weight:700; font-variant-numeric:tabular-nums }
+/* Vendas, leilões e sorteio. */
+.te-deal { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.3rem .8rem; padding:.5rem .6rem; border-radius:6px; background:#111827 } .te-deal dt { color:#9ca3af; font-size:.75rem } .te-deal dd { font-weight:700; font-size:.9rem }
+.te-why { position:relative; display:block; cursor:not-allowed; border-radius:6px } .te-why button { pointer-events:none }
+.te-why::after { content:attr(data-tip); position:absolute; left:0; right:0; bottom:calc(100% + .4rem); padding:.45rem .6rem; border-radius:6px; background:#431407; border:1px solid #ea580c; color:#fed7aa; font-size:.8rem; line-height:1.3; text-align:center; box-shadow:0 4px 12px #0006; opacity:0; visibility:hidden; transition:opacity .12s; z-index:5; pointer-events:none } .te-why:hover::after, .te-why:focus::after { opacity:1; visibility:visible } .te-bid .te-why::after { left:auto; width:15rem }
+.te-owner.mine { color:#a7f3d0 } .te-player form.te-bid { display:grid; grid-template-columns:minmax(0,6rem) minmax(0,1fr); gap:.5rem } .te-bid input { width:100%; min-width:0; padding:.3rem .5rem } .te-player > button { width:100% }
+.te-sell { width:min(54rem, calc(100vw - 2rem)) } .te-sell-cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:1.1rem; align-items:start } .te-sell-how { display:grid; gap:.7rem; min-width:0 } .te-sell-how input:disabled { opacity:.6; cursor:not-allowed } .te-prices { display:flex; flex-wrap:wrap; gap:.1rem 1.2rem } .te-prices b { color:var(--text) } .te-sell-player legend { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#93c5fd; font-weight:600 } .te-sell-player .te-body { border-top:0; padding-top:0; margin:0 0 .6rem } .te-sell-player .te-skills { margin:0 } .te-sell dd { margin:0 } @media (max-width:700px) { .te-sell-cols { grid-template-columns:minmax(0,1fr) } .te-sell-player { padding-inline:.6rem } .te-sell .te-skills { column-gap:.7rem; font-size:.78rem } }
+.te-kind { display:grid; gap:.6rem; border:1px solid #374151; border-radius:8px; margin:0; min-width:0 } .te-kind label { display:flex; align-items:flex-start; gap:.6rem } .te-kind input { width:auto; margin-top:.3rem } .te-kind small { display:block; color:#9ca3af; font-weight:400 }
+.te-draw { margin:1rem 0 1.5rem } .te-draw .section-actions { align-items:center } .te-sub { font-size:1.1rem }
+/* Formação */
+.te-tactic-top { display:flex; flex-wrap:wrap; gap:.75rem; align-items:end } .te-tactic-top label { flex:0 1 12rem }
+.te-pitch { position:relative; width:100%; max-width:760px; aspect-ratio:8/5; margin:1rem 0 .5rem; border:2px solid #a7c4a0; border-radius:4px; overflow:hidden; background:repeating-linear-gradient(90deg,#2f5a34 0 10%,#35633a 10% 20%) }
+.te-pitch > i { position:absolute; border:2px solid #a7c4a0; pointer-events:none } .te-pitch .half { left:50%; top:-2px; bottom:-2px; border-width:0 0 0 2px } .te-pitch .circle { left:50%; top:50%; width:20%; aspect-ratio:1; border-radius:50%; transform:translate(-50%,-50%) }
+.te-pitch .area { top:24%; bottom:24%; width:14% } .te-pitch .area.left { left:-2px } .te-pitch .area.right { right:-2px }
+.te-pitch .zone { border:2px dashed #fde68a; background:rgba(253,230,138,.12); border-radius:6px } .te-pitch .zone[hidden] { display:none }
+.te-token { position:absolute; transform:translate(-50%,-.72rem); display:grid; justify-items:center; gap:.1rem; padding:0; background:none; color:#fff; width:auto; min-height:0; touch-action:none; cursor:grab; font-size:.75rem; line-height:1.1 }
+.te-token i { display:grid; place-items:center; font-size:.7rem; font-weight:700; font-style:normal; width:1.45rem; height:1.45rem; border-radius:50%; border:2px solid #fff; background:#1d4ed8 } .te-token.p0 { cursor:default } .te-token.p0 i { background:#b45309 } .te-token.p3 i,.te-token.p4 i,.te-token.p5 i { background:#047857 } .te-token.p6 i,.te-token.p7 i { background:#b91c1c }
+.te-token span { padding:0 .2rem; border-radius:3px; background:rgba(0,0,0,.55); white-space:nowrap; font-weight:600 }
+.te-formation, .te-plan { gap:.75rem } .te-formation > *, .te-plan > * { margin-block:0 } .te-plan > h2 { margin-top:1rem } .te-tactic-cols h2 { margin:.5rem 0 .6rem } .te-tactic-cols .tip-badge { margin:0 0 0 .25rem; vertical-align:.15em } .te-tactic-cols .tip-badge::after { right:auto; top:calc(100% + .4rem); left:50%; transform:translateX(-50%); z-index:5 } .te-dot { display:inline-block; width:.8rem; height:.8rem; border-radius:50%; border:1px solid #9ca3af; vertical-align:-.05rem }
+.te-radar { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; max-width:760px; margin:0 0 .75rem; border:1px solid #374151; border-radius:8px; min-width:0 } .te-radar label { min-width:0 } .te-radar select { width:100%; margin-top:.25rem }
+.te-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; max-width:760px; margin:.75rem 0 } .te-actions button { width:100%; min-height:2.75rem }
+.toast .te-again { display:block; margin:.6rem 0 0 }
+/* A comparação dos dois jogadores antes da troca. */
+.te-compare { padding:.9rem 1.1rem; max-width:calc(100vw - 1.5rem); max-height:calc(100dvh - 1.5rem); overflow:auto; color:inherit; background:#16302f; border:2px solid #cbd5e1; box-shadow:0 8px 24px #000a; font-size:.9rem; line-height:1.35 } .te-compare h3, .te-compare h3 + p { margin:0 } .te-compare h3 + p { margin-bottom:.5rem; color:#cbd5e1 } .te-compare::backdrop { background:#0007 } .te-compare-bar { display:grid; grid-template-columns:1fr 1fr; gap:.6rem; margin-top:.8rem } .te-compare-bar button { width:100%; margin:0 }
+.te-tactic-cols { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem 1.25rem; align-items:start } .te-tactic-cols.three { grid-template-columns:repeat(3,minmax(0,1fr)) } .te-tactic-cols [hidden] { display:none } .te-tactic-cols section, .te-kick-cols section { min-width:0 }
+.te-lineup { list-style:none; margin:0; padding:0; display:grid; gap:.35rem }
+.te-man { display:flex; align-items:center; gap:.5rem; min-width:0; min-height:2.6rem; padding:.25rem .6rem .25rem .2rem; background:var(--card); border:1px solid #374151; border-radius:6px; cursor:grab; user-select:none; -webkit-user-select:none } .te-man:hover { border-color:#6b7280 }
+.te-side { display:grid; gap:1rem; min-width:0 } .te-tactic-cols:not(.three) .te-side { display:none } .te-formation .te-man.off { opacity:.5; cursor:not-allowed; padding-left:.6rem } .te-man.off:hover { border-color:#374151 }
+.te-man .te-pos { flex:none; text-align:center } .te-man .te-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 } .te-man small { color:#9ca3af; white-space:nowrap } .te-man > small { margin-left:auto } .te-formation .te-man { cursor:pointer } .te-formation .te-name { line-height:1.15 } .te-man .te-off { display:block; color:#fde68a; font-weight:400; font-size:.7rem }
+.te-grip { flex:none; width:auto; min-height:0; padding:.35rem .4rem; background:none; color:#9ca3af; font-size:1.1rem; line-height:1; cursor:grab; touch-action:none }
+.te-shirt { flex:none; width:2.1rem; min-height:0; padding:.2rem 0; border-radius:4px; background:#422006; color:#facc15; font-size:.95rem; font-weight:800; text-align:center; touch-action:manipulation; cursor:pointer } b.te-shirt { cursor:inherit } input.te-shirt { width:3.2rem; border:1px solid #facc15 }
+.te-grip:focus-visible, .te-shirt:focus-visible, .te-pad:focus-visible, .te-plan .te-man:focus-visible, .te-plans li:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+.dragging { opacity:.35 } .picked { outline:2px dashed #facc15; outline-offset:1px } .te-dragging, .te-dragging * { cursor:grabbing !important }
+.te-formation .drop-over, .te-plan .drop-over { border-color:var(--accent); background:#064e3b } .te-formation .drop-no { border-color:#f87171; background:#7f1d1d55 } .te-token.drop-over i { outline:3px solid #fff } .te-token.drop-over { background:none }
+.te-ghost { position:fixed; left:0; top:0; z-index:1000; pointer-events:none; opacity:.95 } .te-ghost.te-man { max-width:17rem; border-color:var(--accent); box-shadow:0 8px 24px #0009 }
+.te-ghost[data-kick] { display:flex; align-items:center; gap:.7rem; width:auto !important; padding:.45rem .8rem; list-style:none; white-space:nowrap; background:var(--card); border:1px solid var(--accent); border-radius:8px; box-shadow:0 8px 24px #0009 } .te-ghost[data-kick] small, .te-ghost [data-taker] { display:none }
+/* Os atributos que acompanham o ponteiro, como na tela de substituição do jogo. */
+.te-card { position:fixed; left:0; top:0; z-index:1001; pointer-events:none; padding:.5rem .7rem; background:#16302ff5; border:2px solid #cbd5e1; box-shadow:0 8px 24px #000a; font-size:.82rem; line-height:1.3 } .te-card[hidden] { display:none }
+:is(.te-card,.te-compare) table { border-collapse:collapse; margin:0; background:none } :is(.te-card,.te-compare) th, :is(.te-card,.te-compare) td { border:0; background:none } :is(.te-card,.te-compare) th { font-weight:600; text-align:left; padding:0 .8rem 0 0; white-space:nowrap } :is(.te-card,.te-compare) thead th { padding-bottom:.25rem; vertical-align:bottom } :is(.te-card,.te-compare) thead th + th { text-align:right; padding:0 0 .25rem .7rem } :is(.te-card,.te-compare) thead small { display:block; color:#cbd5e1; font-weight:400 }
+:is(.te-card,.te-compare) td { text-align:right; font-weight:700; font-variant-numeric:tabular-nums; padding:0 0 0 .7rem } :is(.te-card,.te-compare) .body + tr:not(.body) > * { padding-top:.3rem } :is(.te-card,.te-compare) .high { color:#fb923c } :is(.te-card,.te-compare) .use th { color:#6ee7b7 } :is(.te-card,.te-compare) p { margin:.35rem 0 0; color:#fca5a5; max-width:15rem }
+.te-kick-cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:1.5rem } .te-kick-cols h3 { margin:.25rem 0 .6rem }
+.te-duties { display:flex; gap:.2rem; margin-left:auto } .te-duties svg { width:1.35rem; height:1.35rem }
+.te-kicks, .te-plans { list-style:none; margin:0; padding:0; display:grid; gap:.5rem }
+.te-kicks li, .te-plans li { display:flex; align-items:center; gap:.8rem; min-width:0; padding:.45rem .8rem; border:1px dashed #4b5563; border-radius:8px; background:var(--card) }
+.te-kicks svg, .te-ghost[data-kick] svg { flex:none; width:3rem; height:3rem; padding:.2rem; border-radius:6px; background:#14532d } .te-duties svg { padding:.1rem; border-radius:3px; background:#14532d }
+.te-kicks li > span, .te-plans li > span:first-child { min-width:0 } .te-kicks small, .te-plans small { display:block; color:#9ca3af }
+/* Cobrança: a descrição vem primeiro; sem espaço para os dois, o jogador desce para a linha de baixo. */
+.te-kicks { container-type:inline-size } .te-kicks li { display:grid; grid-template-columns:auto auto minmax(0,1fr) 12.5rem; padding-left:.3rem; gap:.2rem .7rem; cursor:grab; user-select:none; -webkit-user-select:none } .te-kicks li:hover { border-color:#6b7280 }
+.te-kicks [data-taker] { display:flex; align-items:center; gap:.45rem; min-width:0 } .te-kicks .te-pos { flex:none; text-align:center } .te-kicks .te-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.te-plan .te-man { cursor:pointer; padding-left:.6rem }
+@container (max-width:34rem) { .te-kicks li { grid-template-columns:auto auto minmax(0,1fr) } .te-kicks [data-taker] { grid-column:3 } .te-kicks .te-grip, .te-kicks svg { grid-row:1 / span 2 } }
+.te-plans { grid-template-columns:1fr 1fr } .te-plans li { min-height:3.9rem } .te-plans [data-holder] { display:flex; gap:.35rem; margin-left:auto }
+.te-pad { width:2.9rem; height:2.9rem; min-height:0; padding:0; border-radius:50%; background:none; cursor:grab; touch-action:none } .te-pad svg { display:block; width:100%; height:100% } .te-symbols { position:absolute }
+@media (max-width:760px) { .te-kick-cols, .te-plans { grid-template-columns:minmax(0,1fr) } }
+@media (max-width:900px) { .te-tactic-cols.three { grid-template-columns:repeat(2,minmax(0,1fr)) } .te-tactic-cols .te-side { grid-column:2 } }
+@media (max-width:640px) { .te-tactic-cols, .te-tactic-cols.three { grid-template-columns:minmax(0,1fr) } .te-tactic-cols .te-side { grid-column:auto } .te-actions { grid-template-columns:repeat(2,minmax(0,1fr)) } .te-actions [data-undo] { grid-column:1/-1 } .te-man { gap:.35rem } }
+@media (max-width:560px) { .te-token { font-size:.62rem } .te-token { transform:translate(-50%,-.6rem) } .te-token i { width:1.2rem; height:1.2rem; font-size:.6rem } }
+.te-from { margin:-.45rem 0 0; color:#93c5fd; font-size:.85rem; font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } small.te-from { display:block; margin:0; white-space:normal }
+.te-contract { display:grid; gap:.45rem } .te-contract button { width:100% } .te-contract > .te-small, .te-player a.te-small { width:100%; text-align:center } .te-due { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem 1rem } .te-due p { margin:0; flex:1 1 16rem } .te-due form { margin:0 }

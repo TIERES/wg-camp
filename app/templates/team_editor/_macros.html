@@ -1,0 +1,54 @@
+{# O alto de todas as abas do time: nome, o que falta e as abas. #}
+{% macro team_head(season, team, info, tab) -%}
+<div class="te-head">
+  {% if team.flag %}<img class="te-flag" src="{{ url_for('team_editor.image', team_id=team.id, kind='flag', v=team.updated_at) }}" alt="">{% endif %}
+  <div><h1>{{ team.name }} <span class="badge">{{ team.abbr }}</span></h1><p class="muted">{{ season.name }}{% if season.status != 'open' %} · edições encerradas{% endif %}</p></div>
+</div>
+<ul class="te-status" aria-label="O que falta para o time entrar na ISO">
+  <li class="{{ 'ok' if info.steps.squad }}">{% if info.signed == info.count and info.count <= slots %}<strong>{{ info.count }}/{{ slots }}</strong> jogadores{% else %}<strong>{{ info.count }}</strong> jogadores · {{ slots if info.signed >= slots else info.signed ~ '/' ~ slots }} na ISO{% endif %}{% if info.signed_keepers < min_keepers %} · {{ info.signed_keepers }}/{{ min_keepers }} goleiros{% endif %}</li>
+  {% if info.pending %}<li>{{ info.pending }} contrato{{ 's' if info.pending != 1 }} a renovar</li>{% endif %}
+  <li class="ok">Formação {{ 'definida' if '"lineup"' in team.tactics else 'automática' }}</li>
+  <li class="{{ 'ok' if info.steps.flag }}">Bandeira {{ 'pronta' if info.steps.flag else 'por fazer' }}</li>
+  <li class="{{ 'ok' if info.steps.kits }}">Uniformes {{ 'prontos' if info.steps.kits else 'por fazer' }}</li>
+</ul>
+{% if team.fee_due and season.status == 'open' %}<div class="notice te-due"><p>A inscrição da {{ season.name }} custa {{ team.fee_due|wcash }}. Pague para renovar contratos, comprar e entrar na ISO.</p>
+<form method="post" action="{{ url_for('team_editor.contract', season_id=season.id, action='inscricao') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="te-small"{% if team.fee_due > info.wallet %} disabled{% endif %}>{{ 'Saldo insuficiente' if team.fee_due > info.wallet else 'Pagar inscrição' }}</button></form></div>{% endif %}
+<nav class="tabs" aria-label="Meu time">
+  {% for key, label, endpoint in (('elenco', 'Elenco', 'squad'), ('formacao', 'Formação', 'tactics'), ('estrategia', 'Cobranças e estratégia', 'plan'), ('mercado', 'Mercado', 'market'), ('negocios', 'Vendas e leilões', 'deals'), ('bandeira', 'Nome e bandeira', 'flag'), ('uniformes', 'Uniformes', 'kits')) %}
+  <a href="{{ url_for('team_editor.' ~ endpoint, season_id=season.id) }}"{% if tab == key %} class="active" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{%- endmacro %}
+
+{# Card do jogador (elenco e mercado); o {% call %} é a ação, embaixo. #}
+{% macro player_card(p, price='') -%}
+<article class="te-player" data-name="{{ p.search }}" data-position="{{ p.position }}"{% if p.listed %} data-listed{% endif %}>
+  <header><span class="te-pos p{{ p.position }}" title="{{ position_names[p.position] }}">{{ positions[p.position] }}</span><h3>{{ p.name }}</h3><strong>{{ price }}W$ {{ p.price }}</strong></header>
+  <p class="te-from" title="{{ p.teams or 'Sem time na ISO' }}">{{ p.teams or 'Sem time na ISO' }}</p>
+  <dl class="te-body"><div><dt>Altura</dt><dd>{{ p.height }} cm</dd></div><div><dt>Pé preferido</dt><dd>{{ feet[p.foot] }}</dd></div><div><dt>Origem</dt><dd>{{ sources[p.source] }}</dd></div></dl>
+  <dl class="te-skills">{% for i in game_order %}<div><dt>{{ skill_names[i][1] }}</dt><dd class="s{{ p.skills[i] }}">{{ p.skills[i] + skill_base }}</dd></div>{% endfor %}</dl>
+  {{ caller() }}
+</article>
+{%- endmacro %}
+
+{# A outra versão do jogador que o time já tem (trade.variants), que impede a compra. #}
+{% macro variant_note(other) -%}
+<p class="te-owner">{{ 'Você está ganhando o leilão de uma variante' if other.leading else 'Uma variante já existe no seu elenco' }}: {{ other.teams or 'sem time na ISO' }}</p>
+{%- endmacro %}
+
+{# Botão de compra ou lance; why: o motivo de não poder, na dica (ao passar o mouse, tocar ou focar). #}
+{% macro deal_button(why, label, attrs) -%}
+{% if why %}<span class="te-why" tabindex="0" role="note" aria-label="{{ why }}" data-tip="{{ why }}"><button class="te-small" disabled>{{ 'Saldo insuficiente' if why.startswith('Saldo') else label }}</button></span>{% else %}<button class="te-small"{{ attrs|xmlattr }}>{{ label }}</button>{% endif %}
+{%- endmacro %}
+
+{# Em que pé está uma venda (trade.listings). #}
+{% macro deal_state(d) -%}
+<dl class="te-deal">{% if d.kind == 'fixed' %}<div><dt>Venda fixa</dt><dd>W$ {{ d.value }}</dd></div>
+{% elif d.bids %}<div><dt>Maior lance</dt><dd>W$ {{ d.top_bid }}</dd></div><div><dt>De</dt><dd>{{ d.top }}</dd></div><div><dt>Termina</dt><dd><time datetime="{{ d.ends_at }}" data-ends title="{{ d.ends_at|localtime }}">{{ d.ends_at|localtime }}</time></dd></div>
+{% else %}<div><dt>Leilão a partir de</dt><dd>W$ {{ d.value }}</dd></div><div><dt>Lances</dt><dd>Nenhum</dd></div>{% endif %}</dl>
+{%- endmacro %}
+
+{% macro withdraw_form(d, season, back) -%}
+<form method="post" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='cancelar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}"><button class="secondary te-small" aria-label="Cancelar a venda de {{ d.name }}">Cancelar venda</button></form>
+{%- endmacro %}
+
+{% macro head() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team-editor.css', v='20270101k') }}">{% endmacro %}

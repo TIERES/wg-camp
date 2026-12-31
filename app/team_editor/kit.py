@@ -1,0 +1,203 @@
+"""Uniforme de um time: o arquivo de textura (TEX) da partida.
+
+O navegador monta a camisa aberta (PNG de 128 x 256, nos dois modos do editor) e o
+servidor só troca as partes do time - camisa, gola, mangas, calção, meião e a
+camisa do goleiro. O resto (números, braçadeira, chuteira) continua o do jogo.
+"""
+import struct
+
+from . import lz
+from .pixels import quantize, to15
+
+WIDTH, HEIGHT = 128, 256
+SIZE = (WIDTH, HEIGHT)
+TEX_LBA, TEX_STEP, TEX_MAX, TEX_BASE = 8400, 20, 40960, 0x800F0000
+TEMPLATE = 10                # time da ISO base que serve de molde
+# Partes da textura (o mapa que o navegador recebe; static/js/team-kit.js usa os mesmos números).
+KEPT, SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR, NUMBER, EMPTY = range(10)
+TEAM_PARTS = (SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR)
+HOME, AWAY = (0, 9, 1, 4), (2, 10, 3, 5)   # imagem de cima, de baixo, paleta, paleta do goleiro
+
+
+def open_tex(disc, team):
+    data = disc.read(TEX_LBA + TEX_STEP * team, TEX_MAX)
+    pointers = [p - TEX_BASE for p in struct.unpack_from("<12I", data)]
+    heads = [struct.unpack_from("<6HI", data, p) if 0 <= p < len(data) - 16 else None for p in pointers]
+    return data, pointers, heads
+
+
+def _image(data, heads, index):
+    return lz.decode(data, heads[index][6] - TEX_BASE)[0][:WIDTH * HEIGHT // 2]
+
+
+def _palette(data, heads, index):
+    return list(struct.unpack_from("<256H", data, heads[index][6] - TEX_BASE))
+
+
+def _captain(row):
+    return 20 <= row < 26 or 63 <= row < 68 or 77 <= row < 82
+
+
+def parts(base):
+    """{(x, y): (parte, ponto de onde vem a sombra)} a partir dos índices do molde."""
+    def empty(x, y):
+        return base[y * WIDTH + x] == 0
+    out = {}
+    for y in range(30):
+        for x in range(64):
+            if empty(x, y):
+                continue
+            if x >= 44 and y < 5:
+                out[x, y] = SHORTS, (x, y)
+                continue
+            collar = (50 <= x < 59 and 5 <= y < 8) or any(
+                0 <= x + a < 64 and y + b >= 0 and 17 <= x + a <= 26 and empty(x + a, y + b)
+                for a in range(-2, 3) for b in range(-2, 1))
+            out[x, y] = (COLLAR, None) if collar else (SHIRT, (x, y))
+            out[x + 64, y] = (KEEPER_COLLAR, None) if collar else (KEEPER, (x, y))
+    for y in range(30, 48):
+        for x in range(64):
+            out[x, y] = SHORTS, (x, y)
+    for y in range(48, 66):
+        for x in range(32):
+            out[x, y] = SOCKS, (x, y)
+        for x in range(32, 48):
+            out[x, y] = SHORTS, (x, y)
+        for x in range(48, 64):
+            if x >= 56 or y < 56:
+                out[x, y] = KEEPER, (x - 16, y)
+    for y in range(66, 80):
+        for x in range(64):
+            out[x, y] = SLEEVE, (x, y)
+    for y in range(48, 63):
+        for x in range(64, 96):
+            out[x, y] = KEEPER, (x - 64, min(y + 18, 79))
+    for y in range(107):
+        for x in range(32, 64):
+            if _captain(y) or (84 <= y < 93 and 40 <= x < 56):
+                continue
+            if 56 <= y < 70:
+                out[x, y + 128] = KEEPER, (x, 170 + (y - 56) % 14)
+            else:
+                out[x, y + 128] = SLEEVE, (x, y + 128)
+    return out
+
+
+_REGIONS = (((0, 0, 64, 30),), ((0, 66, 64, 80),), ((0, 30, 64, 48), (32, 48, 48, 66)), ((0, 48, 32, 66),))
+
+
+def _shades(disc):
+    """Quanto cada ponto escurece o tecido: a mediana dos 54 times da ISO base."""
+    seen = {}
+    for team in range(54):
+        data, _p, heads = open_tex(disc, team)
+        for top, bottom, colors, _keeper in (HOME, AWAY):
+            light = [max(v & 31, v >> 5 & 31, v >> 10 & 31) for v in _palette(data, heads, colors)]
+            pixels = _image(data, heads, top)
+            for region in _REGIONS:
+                spots = [(x, y, pixels[y * WIDTH + x]) for x0, y0, x1, y1 in region
+                         for y in range(y0, y1) for x in range(x0, x1)]
+                top_light = sorted(light[i] for _x, _y, i in spots)[int(len(spots) * .95)]
+                if top_light < 16:
+                    continue
+                for x, y, i in spots:
+                    if i:
+                        seen.setdefault((x, y), []).append(light[i] / top_light)
+            pixels = _image(data, heads, bottom)
+            sleeve = sorted(light[pixels[y * WIDTH + x]] for y in range(28, 56) for x in range(32, 64))
+            top_light = sleeve[int(len(sleeve) * .95)]
+            if top_light < 16:
+                continue
+            for y in range(107):
+                for x in range(32, 64):
+                    seen.setdefault((x, y + 128), []).append(light[pixels[y * WIDTH + x]] / top_light)
+    out = {}
+    for spot, values in seen.items():
+        if len(values) > 20:
+            values.sort()
+            half = len(values) // 2
+            out[spot] = values[half] if len(values) % 2 else (values[half - 1] + values[half]) / 2
+    return out
+
+
+def browser_map(disc):
+    """O que o navegador precisa para montar a camisa: 6 bytes por ponto
+    (parte, sombra 0-255, coluna da estampa 0-31, e a cor original RGB)."""
+    data, _p, heads = open_tex(disc, TEMPLATE)
+    pixels = _image(data, heads, 0) + _image(data, heads, 9)
+    colors, spots, shades = _palette(data, heads, 1), parts(pixels), _shades(disc)
+    out = bytearray()
+    for i, index in enumerate(pixels):
+        x, y = i % WIDTH, i // WIDTH
+        part, source = spots.get((x, y), (KEPT, None))
+        if part == KEPT:
+            part = EMPTY if index == 0 else NUMBER if index == 2 else KEPT
+        shade = min(1.0, shades.get(source, .8)) if source else 1.0
+        value = colors[index]
+        out += bytes([part, int(shade * 255 + .5), (x % 64 - 6) % 32,
+                      *((c << 3) | (c >> 2) for c in (value & 31, value >> 5 & 31, value >> 10 & 31))])
+    return bytes(out)
+
+
+def menu_shirt(pixels, spots):
+    """As 16 cores da camisa do menu do jogo, tiradas da textura."""
+    def color(part):
+        # A cor que mais aparece, sem os pontos mais escuros (dobras): a média misturaria as listras.
+        found = sorted((pixels[y * WIDTH + x][:3] for (x, y), (p, _s) in spots.items() if p == part and y < 128),
+                       key=sum)
+        values = [to15(c) for c in found[len(found) // 3:]]
+        palette, index_of = quantize(values, 4)
+        counts = [0] * len(palette)
+        for value in values:
+            counts[index_of[value]] += 1
+        return palette[counts.index(max(counts))] or 0x421
+    shirt, sleeve, collar, shorts = (color(p) for p in (SHIRT, SLEEVE, COLLAR, SHORTS))
+    return struct.pack("<16H", 0, 0x0842, sleeve, shirt, sleeve, sleeve, shirt, shirt, sleeve, 0x4E73,
+                       collar, shorts, shorts, shorts, shorts, shirt)
+
+
+def build_tex(template, home, away, home_number, away_number):
+    """(arquivo TEX, camisa do menu em casa, camisa do menu fora).
+
+    template: open_tex(disc, TEMPLATE); home e away: 32768 pontos (r, g, b, a);
+    números: (r, g, b). Imagem com detalhe demais perde cores até caber."""
+    data, pointers, heads = template
+    for limit in (200, 128, 80, 48, 24, 12):
+        blobs, menus = {}, []
+        for (top, bottom, colors, keeper), drawn, number in ((HOME, home, home_number), (AWAY, away, away_number)):
+            pixels = bytearray(_image(data, heads, top) + _image(data, heads, bottom))
+            spots = {k: v for k, v in parts(pixels).items() if pixels[k[1] * WIDTH + k[0]]}
+            used = {i for n, i in enumerate(pixels) if (n % WIDTH, n // WIDTH) not in spots} | {0, 1, 2}
+            free = [i for i in range(256) if i not in used]
+            wanted = {(x, y): to15(drawn[y * WIDTH + x]) or 0x421 for x, y in spots}
+            palette, index_of = quantize(wanted.values(), min(limit, len(free)))
+            main, second = _palette(data, heads, colors), _palette(data, heads, keeper)
+            for (x, y), value in wanted.items():
+                pixels[y * WIDTH + x] = free[index_of[value]]
+            for i, value in enumerate(palette):
+                main[free[i]] = second[free[i]] = value or 0x421
+            main[2] = to15(number) or 0x421
+            half = len(pixels) // 2
+            blobs[top], blobs[bottom] = lz.encode(pixels[:half]), lz.encode(pixels[half:])
+            blobs[colors], blobs[keeper] = struct.pack("<256H", *main), struct.pack("<256H", *second)
+            menus.append(menu_shirt(drawn, spots))
+        out = bytearray(data[:48])
+        for i in (0, 9, 1, 4, 2, 10, 3, 5, 7, 8, 11):
+            if heads[i] is None:
+                continue
+            start = heads[i][6] - TEX_BASE
+            if i in blobs:
+                blob = blobs[i]
+            elif heads[i][0] & 255 == 10:
+                blob = data[start:lz.decode(data, start)[1]]
+            else:
+                blob = data[start:start + 512]
+            out += b"\0" * (-len(out) % 4)
+            at = len(out)
+            out += blob
+            out += b"\0" * (-len(out) % 4)
+            struct.pack_into("<I", out, i * 4, TEX_BASE + len(out))
+            out += struct.pack("<6HI", *heads[i][:6], TEX_BASE + at) + data[pointers[i] + 16:pointers[i] + 32]
+        if len(out) <= TEX_MAX:
+            return bytes(out).ljust(TEX_MAX, b"\0"), menus[0], menus[1]
+    raise ValueError("O uniforme não coube no jogo.")

@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import head with context %}
+{% block title %}Temporadas · Administração{% endblock %}
+{% block content %}{{ head() }}
+<div class="page-title"><h1>Temporadas</h1><p class="muted">Cada temporada vira uma ISO só com os times inscritos.</p>
+<div class="card-actions">{% if counts %}<button type="button" data-dialog="nova">Nova temporada</button><a class="button secondary" href="{{ url_for('team_editor_admin.namesakes') }}">Homônimos</a>{% endif %}</div></div>
+{% if seasons %}{% call carousel(track_cls='t-cards per-3', total=seasons|length) %}{% for s in seasons %}<article class="t-card no-side"><span class="badge">{{ 'Aberta' if s.status == 'open' else 'Encerrada' }}</span><h3>{{ s.name }}</h3><p class="muted">{{ s.teams }} de {{ s.max_teams }} times</p><div class="t-foot"><a class="button" href="{{ url_for('team_editor_admin.show', season_id=s.id) }}">Gerenciar</a></div></article>{% endfor %}{% endcall %}
+{% else %}<p class="muted">Nenhuma temporada criada.</p>{% endif %}
+<section class="form"><h2>Catálogo de jogadores</h2>
+{% if counts %}<p>{% for k, n in sources.items() %}{{ n }}: <strong>{{ counts.get(k, 0) }}</strong>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% else %}<p>Leia as ISOs antes de criar a primeira temporada.</p>{% endif %}
+<p class="muted">Pasta das ISOs: {{ folder }}</p>
+<form method="post" action="{{ url_for('team_editor_admin.import_catalog') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">{{ 'Ler as ISOs de novo' if counts else 'Ler as ISOs' }}</button></form></section>
+<dialog class="form-dialog" id="nova" aria-label="Nova temporada"><form method="post" action="{{ url_for('team_editor_admin.create') }}" class="form-dialog-body"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><h2>Nova temporada</h2>
+{% if seasons and seasons[0].teams %}<p>Isto finaliza a {{ seasons[0].name }}: os {{ seasons[0].teams }} times passam para a nova, com nome, bandeira, uniformes e elenco. Cada dono tem {{ seasons[0].renew_days }} dias para renovar os contratos e recebe um e-mail. Os ajustes também são copiados.</p>{% endif %}
+<label>Nome<input name="nome" minlength="3" maxlength="60" required></label><label>Vagas<input type="number" name="vagas" min="2" max="{{ max_teams }}" value="{{ seasons[0].max_teams if seasons else 16 }}" required></label>
+<div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>Criar</button></div></form></dialog>
+{% endblock %}

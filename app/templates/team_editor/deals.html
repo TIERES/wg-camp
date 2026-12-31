@@ -1,0 +1,24 @@
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import deal_button, deal_state, head, player_card, team_head, variant_note, withdraw_form with context %}
+{% block title %}{{ team.name }} · Vendas e leilões{% endblock %}
+{% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
+{% set full = info.count + info.leading >= squad_max %}{% set here = url_for('team_editor.deals', season_id=season.id) %}
+<p class="muted">Para vender um jogador seu, use o botão Vender na aba Elenco.{% if info.reserved %} Você tem <strong>W$ {{ info.reserved }}</strong> em lances que está ganhando.{% endif %}</p>
+{% if full and season.status == 'open' %}<p class="notice">{% if info.leading %}Seu elenco e os leilões que você está ganhando já somam {{ squad_max }} jogadores.{% else %}Seu elenco já tem {{ squad_max }} jogadores: venda um para comprar outro.{% endif %}</p>{% endif %}
+<section class="te-group" id="leiloes"><h2>Leilões <span class="badge">{{ auctions|length }}</span></h2>
+{% if auctions %}<p class="muted">Cada lance vale {{ bid_hours }} horas. Se ninguém cobrir, o último leva. O valor do seu lance sai da carteira na hora e volta se alguém cobrir.</p>
+{% call carousel(track_cls='per-3') %}{% for d in auctions %}{% call player_card(d, 'Tabela ') %}<p class="te-owner">{{ 'Seu leilão' if d.seller_id == team.id else 'Do time ' ~ d.seller }}</p>{{ deal_state(d) }}
+  {% if season.status == 'open' %}{% if d.seller_id == team.id %}{% if not d.bids %}{{ withdraw_form(d, season, here) }}{% endif %}
+  {% elif d.top_id == team.id %}<p class="te-owner mine">O maior lance é seu</p>
+  {% elif d.person_key in variants %}{{ variant_note(variants[d.person_key]) }}
+  {% else %}{% set least = d.top_bid + 1 if d.bids else d.value %}<form method="post" class="te-bid" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='lance') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ here }}#leiloes"><input type="number" name="valor" min="{{ least }}" max="9999" step="1" value="{{ least }}" required inputmode="numeric" aria-label="Seu lance por {{ d.name }}">{{ deal_button(why(d, least), 'Dar lance', {}) }}</form>{% endif %}{% endif %}{% endcall %}{% endfor %}{% endcall %}
+{% else %}<p class="muted">Nenhum leilão aberto.</p>{% endif %}</section>
+<section class="te-group" id="fixas"><h2>Venda fixa <span class="badge">{{ sales|length }}</span></h2>
+{% if sales %}{% call carousel(track_cls='per-3') %}{% for d in sales %}{% call player_card(d, 'Tabela ') %}<p class="te-owner">{{ 'Sua venda' if d.seller_id == team.id else 'Do time ' ~ d.seller }}{% if d.pending %} · contrato não renovado{% endif %}</p>{{ deal_state(d) }}
+  {% if season.status == 'open' %}{% if d.seller_id == team.id %}{% if d.pending %}<a class="button secondary te-small" href="{{ url_for('team_editor.squad', season_id=season.id) }}">Ver no Elenco</a>{% else %}{{ withdraw_form(d, season, here) }}{% endif %}
+  {% elif d.person_key in variants %}{{ variant_note(variants[d.person_key]) }}
+  {% else %}<form method="post" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='comprar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ here }}#fixas">{{ deal_button(why(d, d.value), 'Comprar por W$ ' ~ d.value, {'name': 'valor', 'value': d.value, 'aria-label': 'Comprar ' ~ d.name ~ ' por W$ ' ~ d.value}) }}</form>{% endif %}{% endif %}{% endcall %}{% endfor %}{% endcall %}
+{% else %}<p class="muted">Nenhum jogador em venda fixa.</p>{% endif %}</section>
+{% if history %}<section class="te-group"><h2>Últimos negócios</h2><div class="table-scroll"><table class="standings"><thead><tr><th class="name">Jogador</th><th>De</th><th>Para</th><th>Valor</th><th>Tipo</th><th>Quando</th></tr></thead><tbody>
+{% for h in history %}<tr><td class="name">{{ h.name }}<small class="te-from">{{ h.teams or 'Sem time na ISO' }}</small></td><td>{{ h.seller or 'Time removido' }}</td><td>{{ h.buyer or 'Time removido' }}</td><td>{{ h.cents|wcash }}</td><td>{{ 'Leilão' if h.kind == 'auction' else 'Venda fixa' }}</td><td>{{ h.at|localtime }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+<script src="{{ url_for('static', filename='js/team-deals.js', v='20261231b') }}" defer></script>
+{% endblock %}

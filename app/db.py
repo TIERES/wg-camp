@@ -477,7 +477,9 @@ CREATE TABLE IF NOT EXISTS wallet_entries (
     player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
     amount_cents INTEGER NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('bonus_inicial', 'inscricao', 'reembolso', 'premio', 'vitoria', 'empate',
-                                       'derrota', 'estorno', 'ajuste_admin', 'recarga_pix')),
+                                       'derrota', 'estorno', 'ajuste_admin', 'recarga_pix', 'temporada_bonus',
+                                       'temporada_inscricao', 'temporada_compra', 'temporada_venda', 'temporada_lance',
+                                       'temporada_devolucao', 'temporada_renovacao')),
     ref_key TEXT NOT NULL UNIQUE,
     tournament_id INTEGER REFERENCES tournaments(id) ON DELETE SET NULL,
     match_id INTEGER REFERENCES tournament_matches(id) ON DELETE SET NULL,
@@ -948,6 +950,33 @@ def allow_tournament_formats(database):
         raise RuntimeError(f"tournaments: {len(broken)} referência(s) quebrada(s) depois de refazer a tabela")
 
 
+def allow_season_wallet(database):
+    """Bancos de antes da temporada (app/team_editor) têm o CHECK de wallet_entries.kind sem os
+    lançamentos dela: a tabela é refeita com os mesmos ids, como em allow_tournament_formats.
+    Nenhuma tabela aponta para wallet_entries."""
+    row = database.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'wallet_entries'").fetchone()
+    if row is None or "'temporada_renovacao'" in row["sql"]:
+        return
+    ddl = _table_ddl(TOURNAMENTS_DDL, "wallet_entries", "wallet_entries_new")
+    database.commit()
+    try:
+        database.executescript("DROP TABLE IF EXISTS wallet_entries_new;\n" + ddl)
+        columns = ", ".join(c["name"] for c in database.execute("PRAGMA table_info(wallet_entries)"))
+        database.executescript(f"""
+            BEGIN;
+            INSERT INTO wallet_entries_new ({columns}) SELECT {columns} FROM wallet_entries;
+            DROP TABLE wallet_entries;
+            ALTER TABLE wallet_entries_new RENAME TO wallet_entries;
+            CREATE INDEX IF NOT EXISTS wallet_entries_player_idx ON wallet_entries(player_id, id);
+            CREATE INDEX IF NOT EXISTS wallet_entries_tournament_idx ON wallet_entries(tournament_id, kind);
+            CREATE INDEX IF NOT EXISTS wallet_entries_match_idx ON wallet_entries(match_id);
+            COMMIT;
+        """)
+    except Exception:
+        database.rollback()  # a tabela antiga fica como estava
+        raise
+
+
 # A antiga Libertadores (a Copa com ida e volta como padrão), para os campeonatos que eram dela.
 LIBERTADORES_DEFAULTS = {"groups": 2, "group_legs": 2, "qualifiers": 2, "ko_legs": 2, "final_legs": 1,
                          "third_place": False}
@@ -1365,6 +1394,8 @@ def init_db():
     db.executescript(LIVE_DDL)
     ensure_live_columns(db)
     db.executescript(BROADCAST_DDL)
+    from .team_editor.store import DDL as EDITOR_DDL
+    db.executescript(EDITOR_DDL)
     from .tournament.teams import seed_teams
     from .tournament.games import seed_games
     seed_teams(db)
@@ -1406,6 +1437,12 @@ def init_app(app):
         game = get_or_create_game(get_db(), content_id, name or Path(path).name)
         get_db().commit()
         click.echo(f"{game['name']}: {game['content_id']}")
+
+    @app.cli.command("import-editor-catalog")
+    def import_editor_catalog():
+        """Temporada: lê os jogadores das ISOs de ARENA17_EDITOR_ISOS_DIR."""
+        from .team_editor.catalog import import_all
+        import_all(get_db(), app.config["EDITOR_ISOS_DIR"], app.config["EDITOR_DIR"], click.echo)
 
     @app.cli.command("migrate-db")
     def migrate_db_command():
@@ -1471,6 +1508,7 @@ def migrate_db():
     ensure_social_columns(database)
     ensure_tournament_columns(database)  # antes de refazer a tabela, para copiar as colunas novas
     allow_tournament_formats(database)
+    allow_season_wallet(database)
     database.executescript(TOURNAMENTS_DDL)
     ensure_tournament_columns(database)
     merge_cup_formats(database)
@@ -1495,6 +1533,8 @@ def migrate_db():
         if name not in highlight_columns:
             database.execute(f"ALTER TABLE broadcast_highlights ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
     database.executescript(BROADCAST_DDL)  # o índice da tabela refeita
+    from .team_editor.store import DDL as EDITOR_DDL
+    database.executescript(EDITOR_DDL)
     # Jogos dos amistosos com placar lido do jogo de antes da tabela friendly_games.
     from .live import backfill_friendly_games
     backfill_friendly_games(database)

@@ -1,0 +1,27 @@
+{% extends 'base.html' %}{% from 'team_editor/_macros.html' import head, team_head with context %}
+{% block title %}{{ team.name }} · Nome e bandeira{% endblock %}
+{% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
+<form method="post" enctype="multipart/form-data" class="te-editor" data-flag-editor>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="desenho"><input type="file" name="bandeira" hidden tabindex="-1" aria-hidden="true">
+  <div class="te-fields">
+    <div class="te-row"><label>Nome do time<input name="nome" value="{{ team.name }}" maxlength="12" required autocomplete="off" class="te-upper"></label>
+    <label class="te-abbr">Sigla<input name="sigla" value="{{ team.abbr }}" minlength="3" maxlength="3" required autocomplete="off" class="te-upper"></label></div>
+    <label>Desenho<select data-field="pattern"></select></label>
+    <div class="te-colors"><label>Cor 1<input type="color" data-field="a"></label><label>Cor 2<input type="color" data-field="b"></label><label>Cor 3<input type="color" data-field="c"></label></div>
+    <fieldset><legend>Imagem</legend>
+      <input type="file" accept="image/png,image/jpeg,image/webp" data-image aria-label="Escolher a imagem da bandeira">
+      <label>Encaixe<select data-field="fit"><option value="contain">Inteira, por cima do desenho</option><option value="cover">Preencher a bandeira</option></select></label>
+      <button type="button" class="secondary te-small" data-image-clear hidden>Remover imagem</button>
+      <small>No jogo a bandeira é pequena e tem 15 cores: escudos simples ficam melhores que fotos.</small></fieldset>
+  </div>
+  <div class="te-preview"><h2>Como fica no jogo</h2>
+    <div class="te-sizes"><figure><canvas data-size="big" width="64" height="28"></canvas><figcaption>Entrada em campo</figcaption></figure>
+    <figure><canvas data-size="menu" width="20" height="16"></canvas><figcaption>Menu</figcaption></figure>
+    <figure><canvas data-size="small" width="22" height="8"></canvas><figcaption>Placar</figcaption></figure></div>
+  </div>
+  {% if season.status == 'open' %}<div class="card-actions"><button>Salvar nome e bandeira</button></div>{% endif %}
+  <script type="application/json" data-design>{{ design|tojson }}</script>
+</form>
+<script src="{{ url_for('static', filename='js/team-flag.js', v='20261230a') }}" defer></script>
+{% endblock %}
