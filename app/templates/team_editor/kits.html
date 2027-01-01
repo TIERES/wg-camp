@@ -1,18 +1,22 @@
-{% extends 'base.html' %}{% from 'team_editor/_macros.html' import head, team_head with context %}
+{% extends 'base.html' %}{% from 'team_editor/_macros.html' import head, team_head with context %}{% from '_dialog.html' import info_button, info_dialog %}
 {% block title %}{{ team.name }} · Uniformes{% endblock %}
 {% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
 {% if visitor %}{% if team.home and team.away %}<div class="te-both">{% for key, label in (('home', 'Uniforme 1'), ('away', 'Uniforme 2')) %}<section class="te-preview"><h2>{{ label }}</h2>
-<canvas data-preview data-kit-view="{{ url_for('team_editor.image', team_id=team.id, kind=key, v=team.updated_at) }}" data-number="{{ design[key].number }}" width="610" height="300" role="img" aria-label="{{ label }} de frente, de costas e do goleiro"></canvas></section>{% endfor %}</div>
+<canvas data-preview data-kit-view="{{ url_for('team_editor.image', team_id=team.id, kind=key, v=team.updated_at) }}" width="660" height="300" role="img" aria-label="{{ label }} de frente, de costas e do goleiro"></canvas></section>{% endfor %}</div>
 {% else %}<p>Este time ainda não tem uniformes.</p>{% endif %}
-{% else %}<form method="post" enctype="multipart/form-data" class="te-editor" data-kit-editor data-name="{{ team.abbr }}">
+{% else %}
+<form method="post" enctype="multipart/form-data" class="te-editor" data-kit-editor data-name="{{ team.abbr }}"
+  data-ai="{{ url_for('team_editor.kit_ai_start', season_id=season.id) }}" data-player="{{ team.player_id }}" data-photo="{{ url_for('team_editor.kit_ai_photo', try_id=0) }}"
+  {% if team.home and team.away %}data-saved-home="{{ url_for('team_editor.image', team_id=team.id, kind='home', v=team.updated_at) }}" data-saved-away="{{ url_for('team_editor.image', team_id=team.id, kind='away', v=team.updated_at) }}"{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="desenho"><input type="file" name="uniforme1" hidden tabindex="-1" aria-hidden="true"><input type="file" name="uniforme2" hidden tabindex="-1" aria-hidden="true">
   <div class="te-fields">
     <div class="te-switch" role="group" aria-label="Uniforme"><button type="button" data-side="home" aria-pressed="true">Uniforme 1</button><button type="button" data-side="away" aria-pressed="false">Uniforme 2</button></div>
-    <div class="te-switch" role="group" aria-label="Modo"><button type="button" data-mode="simple" aria-pressed="true">Simples</button><button type="button" data-mode="advanced" aria-pressed="false">Avançado</button></div>
+    <div class="te-switch" role="group" aria-label="De quem"><button type="button" data-who="" aria-pressed="true">Jogadores</button><button type="button" data-who="_gk" aria-pressed="false">Goleiro</button></div>
+    <div class="te-switch" role="group" aria-label="Modo"><button type="button" data-mode="simple" aria-pressed="true">Simples</button><button type="button" data-mode="advanced" aria-pressed="false">Avançado</button><button type="button" data-mode="ai" aria-pressed="false">Modo IA</button></div>
     <div data-panel="simple"{% if not editing %} inert{% endif %}>
       <label>Desenho da camisa<select data-field="pattern"></select></label>
-      <div class="te-colors">{% for key, label in (('shirt', 'Camisa'), ('shirt2', 'Camisa 2'), ('sleeve', 'Mangas'), ('collar', 'Gola'), ('shorts', 'Calção'), ('socks', 'Meião'), ('keeper', 'Goleiro')) %}<label>{{ label }}<input type="color" data-field="{{ key }}"></label>{% endfor %}</div>
+      <div class="te-colors">{% for key, label in (('shirt', 'Camisa'), ('shirt2', 'Camisa 2'), ('sleeve', 'Mangas'), ('collar', 'Gola'), ('shorts', 'Calção'), ('socks', 'Meião')) %}<label>{{ label }}<input type="color" data-field="{{ key }}"></label>{% endfor %}<label data-only="_gk" hidden>Luvas<input type="color" data-field="gloves"></label></div>
       <fieldset><legend>Imagem na camisa</legend>
         <input type="file" accept="image/png,image/jpeg,image/webp" data-image aria-label="Escolher a imagem da camisa">
         <label>Onde<select data-field="place"><option value="chest">No peito</option><option value="print">Camisa inteira, frente e costas</option></select></label>
@@ -23,15 +27,63 @@
       <li>Pinte no seu programa de imagem, sem mudar o tamanho nem a proporção, e salve em PNG.</li>
       <li>Envie o molde pintado.<input type="file" accept="image/png" data-painted aria-label="Enviar o molde pintado"></li></ol>
       <p class="te-legend" data-legend></p>
-      <p class="muted" data-painted-note>Nenhum molde enviado: vale o uniforme do modo simples.</p>
+      <p class="muted">O molde é um só para os jogadores e o goleiro. Cada um usa o molde enviado quando está no modo Avançado.</p>
+      <p class="muted" data-painted-note></p>
       <button type="button" class="secondary te-small" data-painted-clear hidden>Remover molde</button>
     </div>
-    <div class="te-colors"{% if not editing %} inert{% endif %}><label>Número<input type="color" data-field="number"></label></div>
+    <div data-panel="ai" hidden{% if not editing %} inert{% endif %}>
+      <div class="te-key" data-ai-key-ask><label for="chave-google">Sua chave do Google (API key)</label>{{ info_button('como-chave', 'Como conseguir a chave do Google') }}
+        <div class="te-row"><input id="chave-google" type="password" autocomplete="off" spellcheck="false" placeholder="Cole a chave aqui" data-ai-key><button type="button" data-ai-key-save>Usar esta chave</button></div>
+        <p class="muted">O Modo IA usa a sua chave, que é grátis. Toque no (i) para ver como conseguir.</p></div>
+      <div class="te-fields" data-ai-send hidden>
+        <div class="te-key"><span>Chave do Google salva neste navegador.</span>{{ info_button('como-chave', 'Sobre a chave do Google') }} <button type="button" class="secondary te-small" data-ai-key-clear>Trocar chave</button></div>
+        <label>Foto do uniforme<input type="file" accept="image/png,image/jpeg,image/webp" data-ai-file></label>
+        <p class="muted">Use uma imagem da camisa aberta, de frente e inteira. Foto de pessoa vestindo costuma sair ruim. Se as costas e o calção estiverem na mesma imagem, entram também. A foto é enviada ao Gemini, a IA do Google.</p>
+        <p data-ai-name></p>
+        <button type="button" data-ai-go disabled>Gerar com IA</button>
+      </div>
+      <p class="te-ai-busy" data-ai-busy hidden>A IA está lendo a foto. Costuma levar menos de 1 minuto.</p>
+      <p data-ai-note role="status"></p>
+      <div class="te-fields" data-ai-result hidden>
+        <div class="te-switch" role="group" aria-label="Tentativa" data-ai-tries hidden></div>
+        <p class="muted" data-ai-gone hidden>A foto deste uniforme não está mais guardada: vale o uniforme como foi salvo.</p>
+        <div class="te-fields" data-ai-adjust>
+          <div class="te-switch" role="group" aria-label="Peça">{% for key, label in (('front', 'Frente'), ('back', 'Costas'), ('shorts', 'Calção'), ('crest', 'Escudo'), ('erase', 'Apagar')) %}<button type="button" data-ai-piece="{{ key }}" aria-pressed="false">{{ label }}</button>{% endfor %}</div>
+          <div class="te-photo" data-ai-photo><img alt="Foto enviada"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+          <label class="check" data-ai-use-row><input type="checkbox" data-ai-use><span data-ai-use-text></span></label>
+          <label class="check" data-ai-cover-row><input type="checkbox" data-ai-cover><span>Apagar os números, nomes e patrocínios que a IA achou</span></label>
+          <div class="te-colors">{% for key, label in (('collar', 'Gola'), ('sleeve', 'Mangas'), ('cuff', 'Punho'), ('shorts', 'Calção'), ('socks', 'Meião')) %}<label>{{ label }}<input type="color" data-ai-color="{{ key }}"></label>{% endfor %}<label data-only="_gk" hidden>Luvas<input type="color" data-field="gloves"></label></div>
+        </div>
+      </div>
+      <script type="application/json" data-tries>{{ ai|tojson }}</script>
+    </div>
+    <fieldset{% if not editing %} inert{% endif %}><legend>Número</legend>
+      <div class="te-row te-number"><label>Fonte<select data-field="font"></select></label><label>Cor<input type="color" data-field="number"></label></div>
+      <canvas data-digits width="69" height="12" role="img" aria-label="Os algarismos na fonte escolhida"></canvas>
+      <p class="muted" data-only="_gk" hidden>A fonte é a mesma dos jogadores. A cor é só do goleiro.</p>
+      <p class="muted" data-number-note hidden></p></fieldset>
   </div>
-  <div class="te-preview"><h2 data-title>Uniforme 1</h2><canvas data-preview width="610" height="300" role="img" aria-label="Uniforme de frente, de costas e do goleiro"></canvas>
+  <div class="te-preview"><h2 data-title>Uniforme 1</h2><canvas data-preview width="660" height="300" role="img" aria-label="Uniforme de frente, de costas e do goleiro"></canvas>
     <details><summary>Ver a camisa aberta</summary><canvas data-sheet width="128" height="256"></canvas></details></div>
   {% if editing %}<div class="card-actions"><button data-save disabled>Salvar uniformes</button></div>{% endif %}
   <script type="application/json" data-design>{{ design|tojson }}</script><script type="application/json" data-flag>{{ flag_design|tojson }}</script>
-</form>{% endif %}
-<script src="{{ url_for('static', filename='js/team-kit.js', v='20270104a') }}" data-map="{{ url_for('team_editor.kit_map') }}" defer></script>
+</form>
+{% call info_dialog('como-chave', 'Como conseguir a sua chave do Google') %}
+<p>A chave (API key) é um código grátis do Google. Com ela, o Modo IA lê as fotos usando a sua conta.</p>
+<ol>
+  <li>Abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> e entre com a sua conta do Google.</li>
+  <li>Aceite os termos. Em conta nova, o Google cria a primeira chave sozinho.</li>
+  <li>Se a lista estiver vazia, clique em <strong>Create API key</strong>. Se pedir um projeto, crie um com qualquer nome, como wecamp.</li>
+  <li>Copie a chave inteira.</li>
+  <li>Volte aqui, cole no campo e clique em <strong>Usar esta chave</strong>. Uma chave nova pode levar 1 minuto para funcionar.</li>
+</ol>
+<ul>
+  <li><strong>É grátis.</strong> Não ative a cobrança: se aparecer "Set up billing", ignore.</li>
+  <li><strong>Limite:</strong> o do plano grátis do Google, que volta todo dia. Quando acabar, tente no dia seguinte.</li>
+  <li><strong>Não mostre a chave a ninguém.</strong> Ela fica só neste navegador. O site a usa na hora de ler a foto e não guarda. Em outro aparelho, cole de novo.</li>
+  <li><strong>Regras do Google:</strong> é preciso ter 18 anos ou mais. No plano grátis, ele pode usar as fotos enviadas para melhorar os produtos dele, então não envie fotos de pessoas.</li>
+</ul>
+{% endcall %}{% endif %}
+<script src="{{ url_for('static', filename='js/team-kit-ai.js', v='20270101a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-kit.js', v='20270109b') }}" data-map="{{ url_for('team_editor.kit_map', v=2) }}" defer></script>
 {% endblock %}

@@ -6,6 +6,7 @@ import random
 import struct
 import tempfile
 import unittest
+import urllib.error
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +14,7 @@ from unittest import mock
 
 from app import mailer, wallet
 from app.db import get_db, init_db, now
-from app.team_editor import brand, cards, catalog, chd, contracts, flags, formation, kit, lz, market, origins, pixels, starters, store, trade
+from app.team_editor import brand, cards, catalog, chd, contracts, flags, formation, kit, kit_ai, lz, market, origins, pixels, starters, store, trade
 from tests.test_tournament_store import add_player, make_app
 
 CSRF = "test-csrf"
@@ -71,6 +72,46 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(struct.unpack("<16H", colors)[0], 0)
         self.assertEqual([len(drawn[b]) for b in (flags.BIG, flags.MENU, flags.SMALL)], [1792, 320, 176])
         self.assertTrue(all(1 <= v <= 15 for piece in drawn.values() for v in piece))
+
+    def test_digits_come_from_the_drawing(self):
+        """A fonte do número: os pontos opacos do desenho. Um desenho sem algarismos deixa os do molde."""
+        x0, y0, x1, y1 = kit.DIGITS
+        before = bytearray([7]) * (kit.WIDTH * kit.HEIGHT)
+        pixels_, drawn = bytearray(before), [(0, 0, 0, 0)] * len(before)
+        kit.draw_digits(pixels_, drawn)
+        self.assertEqual(pixels_, before)
+        drawn[y0 * kit.WIDTH + x0] = drawn[0] = (9, 9, 9, 255)
+        kit.draw_digits(pixels_, drawn)
+        self.assertEqual((pixels_[y0 * kit.WIDTH + x0], pixels_[(y1 - 1) * kit.WIDTH + x1 - 1], pixels_[0]), (2, 0, 7))
+        self.assertEqual(sum(a != b for a, b in zip(pixels_, before)), (x1 - x0) * (y1 - y0))
+
+    def test_goalkeeper_has_his_own_pieces(self):
+        """As peças do goleiro na folha, conferidas no jogo: calção, meião, antebraço e luva não são mais os do molde."""
+        spots = kit.parts(bytearray([7]) * (kit.WIDTH * kit.HEIGHT))
+        for spot, part in (((70, 15), kit.KEEPER), ((64, 30), kit.KEEPER_SHORTS), ((95, 47), kit.KEEPER_SHORTS), ((60, 50), kit.KEEPER_SHORTS), ((120, 2), kit.KEEPER_SHORTS),
+                           ((50, 60), kit.KEEPER), ((96, 30), kit.KEEPER_SOCKS), ((127, 47), kit.KEEPER_SOCKS), ((64, 48), kit.KEEPER_SLEEVE), ((100, 56), kit.KEEPER_SLEEVE),
+                           ((40, 190), kit.KEEPER_SLEEVE), ((100, 57), kit.GLOVES), ((127, 67), kit.GLOVES), ((30, 15), kit.SHIRT), ((10, 50), kit.SOCKS)):
+            self.assertEqual(spots[spot][0], part, spot)
+
+    def test_goalkeeper_number_has_its_own_color(self):
+        """O mesmo algarismo (a cor 2) sai com uma cor na paleta dos jogadores e outra na do goleiro."""
+        def block(data):
+            return data + bytes(-len(data) % 4)
+        out, heads, pointers = bytearray(48), [], []
+        for i in range(12):
+            image = i in (0, 2, 9, 10)
+            start = len(out)
+            out += block(lz.encode(bytes([7]) * (kit.WIDTH * kit.HEIGHT // 2)) if image else bytes(512))
+            pointers.append(len(out))
+            heads.append((10 if image else 9, 0, 0, 0, 0, 0, kit.TEX_BASE + start))
+            out += struct.pack("<6HI", *heads[-1]) + bytes(16)
+        sheet = [(200, 100, 0, 255)] * (kit.WIDTH * kit.HEIGHT)
+        tex, _home, _away = kit.build_tex((bytes(out), pointers, heads), sheet, sheet, ((255, 0, 0), (0, 255, 0)), ((0, 0, 255), (255, 255, 255)))
+        found = []
+        for i in (1, 4, 3, 5):
+            head = struct.unpack_from("<6HI", tex, struct.unpack_from("<I", tex, i * 4)[0] - kit.TEX_BASE)
+            found.append(struct.unpack_from("<H", tex, head[6] - kit.TEX_BASE + 4)[0])
+        self.assertEqual(found, [pixels.to15(c) for c in ((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255))])
 
     def test_brand_goes_to_the_menu_and_to_the_scoreboard(self):
         """A logo no menu e o selo AO VIVO como a última peça do placar, num disco de mentira."""
@@ -554,7 +595,7 @@ class SeasonTest(unittest.TestCase):
         self.assertIn(f'href="{base}/elenco" aria-label="Ver o time RAIO FC"', season)
         self.assertNotIn(">A5<", season)                       # sem nomes de jogadores no card
         for client in (self.client(self.players[1]), self.client(self.players[2]), self.client()):
-            for path, text in (("", "te-player"), ("elenco", "Venda fixa"), ("formacao", "te-view"), ("uniformes", 'data-number="#101010"')):
+            for path, text in (("", "te-player"), ("elenco", "Venda fixa"), ("formacao", "te-view"), ("uniformes", "data-kit-view")):
                 page = client.get(visit + path).get_data(as_text=True).split("<h1>")[1]
                 self.assertIn(text, page, path)
                 self.assertIn("Time de <strong>jog0</strong> · 23 jogadores", page)
@@ -701,6 +742,7 @@ class SeasonTest(unittest.TestCase):
                 "uniforme2": (io.BytesIO(png(size)), "b.png")}, follow_redirects=True).get_data(as_text=True)
         self.assertIn("128 x 256", send_kits((64, 64)))
         self.assertIn("cor do número", send_kits(design={"home": {"number": "red"}, "away": {}}))
+        self.assertIn("dois goleiros", send_kits(design={"home": {"number": "#ffffff", "gk": {"number": "azul"}}, "away": {"number": "#101010"}}))
         self.assertIn("Uniformes salvos", send_kits())
         html = client.post(page + "bandeira", data={"csrf_token": CSRF, "nome": "LOBOS", "sigla": "LOB", "desenho": '{"a": "</script>"}',
                                                     "bandeira": (io.BytesIO(png(flags.SHEET)), "f.png")}, follow_redirects=True).get_data(as_text=True)
@@ -710,6 +752,119 @@ class SeasonTest(unittest.TestCase):
         self.assertTrue(team["flag"] and team["home"] and team["away"])
         self.assertEqual(client.get(f"/temporada/time/{team['id']}/home.png").mimetype, "image/png")
         self.assertEqual(client.get(f"/temporada/time/{team['id']}/kit_design.png").status_code, 404)
+
+    KEY = "AIza-chave.de_teste-0123456789"
+
+    def test_kit_ai_uses_the_key_of_each_player(self):
+        """Modo IA: a foto é lida com a chave que veio no pedido, e a chave não fica em lugar nenhum."""
+        client, page = self.client(self.players[0]), f"/temporada/{self.season}/uniformes"
+        points = {k: [100 * i + 100, 200 + 300 * (k.startswith("right"))] for i, k in enumerate(kit_ai.POINTS)}
+        answer = {"front": points, "back": None, "shorts": {"left_top": [1]}, "crest": [300, 400, 350, 1200], "font": "fina",
+                  "cover": [{"what": "numero", "box": [10, 10, 90, 90]}, {"what": "torta", "box": [9, 9, 9, 9]}, "x"],
+                  "color_shirt": "#FFCC00", "color_number": "vermelho"}
+
+        def send(side="home", data=b"\xff\xd8\xff-foto", token=CSRF, key=self.KEY):
+            sent = client.post(page + "/ia", data={"csrf_token": token, "lado": side, "chave": key, "foto": (io.BytesIO(data), "f.jpg")})
+            return sent.get_json() if sent.is_json else sent.status_code
+        with mock.patch.object(kit_ai, "ask", return_value=answer) as ask:
+            self.assertIn("Foto não recebida", send(data=b"\x89PNG")["error"])
+            self.assertIn("Escolha o Uniforme", send("outro")["error"])
+            self.assertEqual(send(token="errado"), 400)
+            for bad in ("", "curta", "com espaço no meio da chave aqui", "chave-com-linha-nova\nX-Outro: 1"):
+                self.assertIn("Informe a sua chave do Google", send(key=bad)["error"])
+            self.assertEqual(ask.call_count, 0)
+            first = send()["id"]
+            ask.assert_called_once_with(self.KEY, b"\xff\xd8\xff-foto", False)
+            got = client.get(f"/temporada/uniformes/ia/{first}").get_json()
+            result = got["result"]
+            self.assertEqual((got["status"], result["found"], result["front"]["left_top"], result["back"], result["shorts"]), ("done", True, [200, 100], None, None))
+            self.assertEqual((result["crest"], result["cover"], result["colors"], result["font"]), ([400, 300, 1000, 350], [[10, 10, 90, 90]], {"shirt": "#ffcc00"}, "fina"))
+            self.assertEqual(client.get(f"/temporada/uniformes/ia/{first}.jpg").data, b"\xff\xd8\xff-foto")
+            for other in (self.client(self.players[1]), self.client()):      # a foto e o resultado são só de quem enviou
+                self.assertIn(other.get(f"/temporada/uniformes/ia/{first}.jpg").status_code, (302, 404))
+                self.assertIn(other.get(f"/temporada/uniformes/ia/{first}").status_code, (302, 404))
+            self.assertIn("id", send("home_gk"))
+            self.assertTrue(ask.call_args[0][2])      # o goleiro tem o pedido dele
+            html = client.get(page).get_data(as_text=True)
+            self.assertIn('id="como-chave"', html)
+            self.assertNotIn(self.KEY, html)
+            self.assertNotIn(self.KEY, "\n".join(self.db.iterdump()))
+            store.update_season(self.db, self.season, "closed")
+            self.assertIn("encerradas", send("away")["error"])
+
+    def test_kit_ai_keeps_the_last_photos(self):
+        """Ficam as últimas fotos lidas e a do uniforme salvo; a que falhou fica até a próxima, para marcar à mão."""
+        photo = lambda: mock.Mock(read=lambda _n: b"\xff\xd8\xff")
+
+        def start(side="home"):
+            return kit_ai.start(self.app, self.db, store.team_of(self.db, self.season, self.players[0]), side, photo(), self.KEY)
+
+        def kept():
+            return [row[0] for row in self.db.execute("SELECT id FROM editor_kit_ai WHERE photo IS NOT NULL ORDER BY id")]
+        with mock.patch.object(kit_ai, "ask", return_value={"front": None}) as ask:
+            saved, keeper = start(), start("home_gk")
+            self.db.execute("UPDATE editor_teams SET kit_design = ? WHERE id = ?", (json.dumps({"home": {"ai": {"id": saved}}}), self.one["id"]))
+            self.db.commit()
+            ask.side_effect = kit_ai.AiDown("HTTP 503")
+            failed = start()
+            self.assertEqual(kit_ai.status(self.db, self.players[0], failed), ("failed", {"why": ""}))
+            self.assertIn(failed, kept())
+            ask.side_effect = None
+            new = [start() for _ in range(kit_ai.KEEP + 1)]
+        self.assertEqual(kept(), [saved, keeper, *new[1:]])
+        self.assertEqual([t["id"] for t in kit_ai.tries(self.db, self.season, self.players[0])["done"]], kept())
+
+    def test_kit_ai_waits_its_turn_and_recovers(self):
+        insert = "INSERT INTO editor_kit_ai (season_id, player_id, side, status, photo, at) VALUES (?, ?, 'home', 'running', x'ffd8ff', ?)"
+        self.db.execute(insert, (self.season, self.players[0], now()))
+        self.db.commit()
+        photo = lambda: mock.Mock(read=lambda _n: b"\xff\xd8\xff")
+        self.fails("ainda está lendo", lambda db: kit_ai.start(self.app, db, self.one, "away", photo(), self.KEY))
+        self.db.execute("UPDATE editor_kit_ai SET at = '2020-01-01'")      # o servidor reiniciou no meio
+        self.db.commit()
+        self.assertEqual(kit_ai.tries(self.db, self.season, self.players[0]), {"done": [], "running": {}})
+        for _ in range(kit_ai.HOURLY):
+            self.db.execute("INSERT INTO editor_kit_ai (season_id, player_id, side, status, at) VALUES (?, ?, 'home', 'failed', ?)", (self.season, self.players[0], now()))
+        self.db.commit()
+        self.fails("Espere uma hora", lambda db: kit_ai.start(self.app, db, self.one, "away", photo(), self.KEY))
+
+    def test_kit_map_is_rebuilt_from_the_base_iso(self):
+        """Depois de uma atualização que muda o mapa do uniforme, a primeira visita o refaz."""
+        folder = Path(self.app.config["EDITOR_DIR"])
+        client = self.app.test_client()
+        with mock.patch.object(catalog, "prepare", side_effect=ValueError("Falta a ISO base")):
+            self.assertEqual(client.get("/temporada/mapa-uniforme.bin").status_code, 404)
+
+        def prepare(_isos, assets):
+            Path(assets).mkdir(parents=True, exist_ok=True)
+            (Path(assets) / kit.MAP_FILE).write_bytes(b"mapa")
+        with mock.patch.object(catalog, "prepare", side_effect=prepare) as call:
+            for _ in range(2):
+                with client.get("/temporada/mapa-uniforme.bin") as got:
+                    self.assertEqual(got.data, b"mapa")
+        self.assertEqual(call.call_count, 1)
+        self.assertTrue((folder / kit.MAP_FILE).exists())
+
+    def test_kit_ai_falls_back_to_the_next_model(self):
+        good = {"candidates": [{"content": {"parts": [{"text": '{"front": null}'}]}}]}
+        down = urllib.error.HTTPError("u", 503, "x", {}, io.BytesIO(b"cheio"))
+        with mock.patch.object(kit_ai.urllib.request, "urlopen", side_effect=[down, io.BytesIO(json.dumps(good).encode())]) as call:
+            self.assertEqual(kit_ai.ask("segredo", b"foto"), {"front": None})
+        self.assertIn(kit_ai.MODELS[1], call.call_args[0][0].full_url)
+        self.assertNotIn("segredo", call.call_args[0][0].full_url)
+        for last, reason in ((OSError("sem rede"), ""), (None, "full")):      # full: só se todos disserem que a cota acabou
+            down = [urllib.error.HTTPError("u", 429, "x", {}, io.BytesIO(b"cota")) for _ in kit_ai.MODELS]
+            down[-1] = last or down[-1]
+            with mock.patch.object(kit_ai.urllib.request, "urlopen", side_effect=down), self.assertRaisesRegex(kit_ai.AiDown, "429 cota") as caught:
+                kit_ai.ask("segredo", b"foto")
+            self.assertEqual(caught.exception.reason, reason)
+        for code, said in ((400, b'{"reason": "API_KEY_INVALID", "chave": "segredo"}'), (401, b"x"), (403, b"x")):      # chave recusada: nem tenta os outros
+            down = urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(said))
+            with mock.patch.object(kit_ai.urllib.request, "urlopen", side_effect=down) as call, self.assertRaises(kit_ai.AiDown) as caught:
+                kit_ai.ask("segredo", b"foto")
+            self.assertEqual((caught.exception.reason, call.call_count), ("key", 1))
+            self.assertNotIn("segredo", str(caught.exception))
+        self.assertFalse(kit_ai.clean({"front": None})["found"])
 
     def test_squad_cards_show_body_and_position_groups(self):
         # Altura: bits 20-25 (+148 cm); pé: bits 94-95.
@@ -765,6 +920,12 @@ class SeasonTest(unittest.TestCase):
         self.assertEqual(client.get(page + "elenco").get_data(as_text=True).count("O primeiro time que pagar o seu preço leva."), 2)      # só no (i): a dica e o nome acessível
         other = self.client(self.players[1]).get(page + "mercado?situacao=todos").get_data(as_text=True)      # nos outros, só a bandeira e o nome
         self.assertIn(f'<p class="te-foot" title="{self.one["name"]}">{self.one["name"]}</p>', other)
+        # O goleiro com uniforme próprio: a cor escolhida ou, no Modo IA, a que saiu da foto.
+        for keeper_kit, color in (({"shirt": "#112233"}, "112233"), ({"mode": "ai", "shirt": "#112233", "ai": {"colors": {"shirt": "#445566"}}}, "445566")):
+            design["home"]["gk"] = keeper_kit
+            self.db.execute("UPDATE editor_teams SET kit_design = ? WHERE id = ?", (json.dumps(design), self.one["id"]))
+            self.db.commit()
+            self.assertIn(f"/temporada/rosto/20-0-3-0-0-{color}.png", card("elenco", "muralha"))
         self.db.execute("UPDATE editor_teams SET kit_design = ? WHERE id = ?", (json.dumps({"home": {"keeper": '"><b>'}}), self.one["id"]))
         self.db.commit()
         self.assertIn(f"-{cards.PLAIN}.png", card("elenco", "muralha"))
@@ -909,10 +1070,11 @@ class SeasonTest(unittest.TestCase):
         out = lineup[:11] + bench[:10] + bench[12:] + bench[10:12]
         self.assertEqual(formation.clean({**value, "lineup": out}, players)["lineup"], out)
         self.db.execute("UPDATE editor_teams SET flag = x'01', home = x'01', away = x'01', tactics = ?, kit_design = ? WHERE id = ?",
-                        (json.dumps({**value, "lineup": out}), json.dumps({s: {"number": "#ffffff"} for s in ("home", "away")}), self.one["id"]))
+                        (json.dumps({**value, "lineup": out}), json.dumps({"home": {"number": "#ffffff", "gk": {"number": "#102030"}}, "away": {"number": "#000000"}}), self.one["id"]))
         built = store.for_build(self.db, self.season)
         self.assertEqual([p["id"] for p in built[0]["tactics"]["lineup"]], out[:23])
         self.assertEqual(len(built[0]["tactics"]["numbers"]), 23)
+        self.assertEqual((built[0]["home_numbers"], built[0]["away_numbers"]), (((255, 255, 255), (16, 32, 48)), ((0, 0, 0), (255, 255, 255))))
         page = self.client(self.players[0]).get(f"/temporada/{self.season}/formacao").get_data(as_text=True)
         self.assertIn("Fora da ISO", page)
         self.assertIn("<strong>25</strong> jogadores · 23 na ISO", page)

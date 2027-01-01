@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from app.db import get_db, init_db, now
-from app.team_editor import catalog, disc as layout, market, voice
+from app.team_editor import catalog, disc as layout, kit, market, voice
 from tests.test_tournament_store import add_player, make_app
 
 AREAS, ORIGIN, END = ((1200, 3200), (3200, 5200)), 1100, 5200      # os clipes perto do começo: o disco fica pequeno
@@ -119,7 +119,7 @@ class VoiceTest(unittest.TestCase):
             me = add_player(db, "dono")
             for name in ("editor", "isos", "editor/mercado"):
                 (self.folder / name).mkdir()
-            (self.folder / "editor" / "kit-map.bin").write_bytes(b"x")
+            (self.folder / "editor" / kit.MAP_FILE).write_bytes(b"x")
             self.base.replace(self.folder / "isos" / catalog.BASE_ISO)
             market.allow(db, me, True, 2, None)
             for key, tag in (("m1", "voz"), ("m2", "base")):
