@@ -11,5 +11,6 @@
 <td><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}"><input type="hidden" name="acao" value="{{ 'separar' if same else 'unir' }}"><button class="secondary te-small" name="jogador" value="{{ p.id }}">{{ 'Separar' if same else 'Unir' }}</button></form></td></tr>{% endfor %}{% endfor %}
 </tbody></table></div>{{ list_note(groups|length, total, 'nomes', filtered=request.args) }}
 <script type="application/json" data-namesakes>{{ data|tojson }}</script>
-<script src="{{ url_for('static', filename='js/team-namesakes.js', v='20270103b') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-card.js', v='20270106a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-namesakes.js', v='20270106a') }}" defer></script>
 {% endblock %}

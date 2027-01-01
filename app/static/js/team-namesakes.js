@@ -21,7 +21,8 @@
         var box = el('div'), value = el('dd', line[2], line[1]);
         box.append(el('dt', '', line[0]), value); list.append(box);
       });
-    card.append(top, el('h3', '', p.name), from, list);
+    var who = el('div', 'te-versus-who'), text = el('div'); text.append(el('h3', '', p.name), from); who.append(teamCard(p.card), text);
+    card.append(top, who, list);
     return card;
   }
 

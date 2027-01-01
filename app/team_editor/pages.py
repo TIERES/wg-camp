@@ -16,7 +16,7 @@ from ..players import current_player, player_required
 from ..security import login_required, safe_next, validate_csrf
 from ..tournament import iso, notify, store as tournaments
 from ..wallet import format_cents
-from . import catalog, championship, contracts, formation, market as isos, notices, starters, store, trade
+from . import cards, catalog, championship, contracts, formation, market as isos, notices, starters, store, trade
 from .disc import MIN_KEEPERS, SLOTS, SQUAD_MAX
 
 bp = Blueprint("team_editor", __name__, url_prefix="/temporada")
@@ -32,7 +32,15 @@ def _labels():
             "sources": g.get("editor_sources", {}), "team_flags": g.get("editor_flags", {}), "slots": SLOTS, "squad_max": SQUAD_MAX,
             "position_groups": catalog.POSITION_GROUPS, "feet": catalog.FEET, "game_order": catalog.GAME_ORDER,
             "bid_hours": trade.BID_HOURS, "contract_deadline": contracts.deadline, "min_keepers": MIN_KEEPERS, "skill_base": catalog.SKILL_BASE,
-            "prices": (catalog.MIN_PRICE, catalog.MAX_PRICE)}
+            "prices": (catalog.MIN_PRICE, catalog.MAX_PRICE), "card_of": card_of}
+
+
+def card_of(player):
+    """A nota, o tipo e a foto do card (cards.Deck.card), com o endereço da foto em "src"."""
+    if "editor_deck" not in g:
+        g.editor_deck = cards.Deck(get_db(), g.editor_season["organizer_id"], g.editor_season)
+    card = g.editor_deck.card(player)
+    return dict(card, src=url_for("team_editor.face", code=card["face"], v=cards.VERSION))
 
 
 def _season(db, season_id):
@@ -41,6 +49,8 @@ def _season(db, season_id):
     if over:
         notices.auctions_over(db, over)
     contracts.settle(db, season)
+    g.editor_season = season
+    g.pop("editor_deck", None)      # card_of monta o desta temporada
     g.editor_sources = {**isos.names(db, season["organizer_id"]), starters.SOURCE: starters.ORIGIN}
     g.editor_flags = dict(db.execute("SELECT id, updated_at FROM editor_teams WHERE season_id = ? AND flag IS NOT NULL", (season_id,)).fetchall())
     return season
@@ -333,7 +343,7 @@ def _tactics_screen(db, season, team, part):
         data = {"current": dict(current, lineup=[p["id"] for p in current["lineup"]]), "roles": formation.ROLES,
                 "positions": catalog.POSITIONS, "skills": [(catalog.SKILLS[i][1], i) for i in catalog.GAME_ORDER],
                 "base": catalog.SKILL_BASE, "feet": catalog.FEET,
-                "players": [{k: p[k] for k in ("id", "name", "position", "price", "height", "foot", "skills")} for p in players],
+                "players": [dict({k: p[k] for k in ("id", "name", "position", "price", "height", "foot", "skills")}, card=card_of(p)) for p in players],
                 **{"formacao": _schemes, "estrategia": _kickers}[part](len(players))}
     return _screen(part, season, team, store.summary(db, team, everyone), tab=part, data=data, rules=formation,
                    selling=[p for p in everyone if p["listed"]],
@@ -413,6 +423,12 @@ def kit_map():
     if not path.exists():
         abort(404)
     return send_file(path, mimetype="application/octet-stream", max_age=3600)
+
+
+@bp.get("/rosto/<code>.png")
+def face(code):
+    """A foto de um jogador. O endereço diz tudo o que ela tem: pode ficar guardada no navegador."""
+    return Response(cards.png(code) or abort(404), mimetype="image/png", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @bp.get("/time/<int:team_id>/<kind>.png")
