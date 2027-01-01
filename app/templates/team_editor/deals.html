@@ -9,13 +9,13 @@
 {% call carousel(track_cls='per-3', fit=false) %}{% for d in auctions %}{% set foot %}{% if d.seller_id == team.id %}Seu leilão{% else %}{{ team_tag(d.seller_id, d.seller) }}{% endif %}{% endset %}{% call player_card(d, foot) %}{{ deal_state(d) }}
   {% if editing %}{% if d.seller_id == team.id %}{% if not d.bids %}{{ withdraw_form(d, season, here) }}{% endif %}
   {% elif d.top_id == team.id %}<p class="te-owner mine">O maior lance é seu</p>
-  {% elif d.person_key in variants %}{{ variant_note(variants[d.person_key]) }}
+  {% elif d.person_key in variants %}{{ variant_note(variants[d.person_key], d) }}
   {% else %}{% set least = d.top_bid + 1 if d.bids else d.value %}<form method="post" class="te-bid" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='lance') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ here }}#leiloes"><input type="number" name="valor" min="{{ least }}" max="9999" step="1" value="{{ least }}" required inputmode="numeric" aria-label="Seu lance por {{ d.name }}">{{ deal_button(why(d, least), 'Dar lance', {}) }}</form>{% endif %}{% endif %}{% endcall %}{% endfor %}{% endcall %}
 {% else %}<p class="muted">Nenhum leilão aberto.</p>{% endif %}</section>
 <section class="te-group" id="fixas"><h2>Venda fixa <span class="badge">{{ sales|length }}</span></h2>
 {% if sales %}{% call carousel(track_cls='per-3', fit=false) %}{% for d in sales %}{% set foot %}{% if d.seller_id == team.id %}Sua venda{% else %}{{ team_tag(d.seller_id, d.seller) }}{% endif %}{% endset %}{% call player_card(d, foot) %}{{ deal_state(d) }}{% if d.pending %}<p class="te-owner">Contrato não renovado</p>{% endif %}
   {% if editing %}{% if d.seller_id == team.id %}{% if d.pending %}<a class="button secondary te-small" href="{{ url_for('team_editor.squad', season_id=season.id) }}">Ver no Elenco</a>{% else %}{{ withdraw_form(d, season, here) }}{% endif %}
-  {% elif d.person_key in variants %}{{ variant_note(variants[d.person_key]) }}
+  {% elif d.person_key in variants %}{{ variant_note(variants[d.person_key], d) }}
   {% else %}<form method="post" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='comprar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ here }}#fixas">{{ deal_button(why(d, d.value), 'Comprar por W$ ' ~ d.value, {'name': 'valor', 'value': d.value, 'aria-label': 'Comprar ' ~ d.name ~ ' por W$ ' ~ d.value}) }}</form>{% endif %}{% endif %}{% endcall %}{% endfor %}{% endcall %}
 {% else %}<p class="muted">Nenhum jogador em venda fixa.</p>{% endif %}</section>
 {% if history %}<section class="te-group"><h2>Últimos negócios</h2><div class="table-scroll"><table class="standings"><thead><tr><th class="name">Jogador</th><th>De</th><th>Para</th><th>Valor</th><th>Tipo</th><th>Quando</th></tr></thead><tbody>

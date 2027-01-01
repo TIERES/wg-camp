@@ -9,7 +9,7 @@ from ..db import now
 from ..wallet import format_cents
 from .store import EditorError, drop_listings, editable, exclusive, move, squad
 
-_LISTED = "SELECT catalog_id FROM editor_listings WHERE season_id = ?"
+_LISTED = "SELECT catalog_id FROM editor_listings WHERE seller_id = ?"
 
 
 def deadline(season):
@@ -37,16 +37,16 @@ def _pending(db, team, catalog_id):
     return player
 
 
-def _unlist(db, season_id, catalog_id):
+def _unlist(db, team, catalog_id):
     """O que tem contrato vencido só vai para venda fixa: não há lance a devolver."""
-    db.execute("DELETE FROM editor_listings WHERE season_id = ? AND catalog_id = ?", (season_id, catalog_id))
+    db.execute("DELETE FROM editor_listings WHERE seller_id = ? AND catalog_id = ?", (team["id"], catalog_id))
 
 
 def renew(db, team, catalog_id=None):
     """Renova um jogador ou, sem catalog_id, todos os que faltam e não estão à venda. Devolve (quantos, centavos)."""
     with exclusive(db):
         season = editable(db, team["season_id"])
-        listed = {row[0] for row in db.execute(_LISTED, (season["id"],))}
+        listed = {row[0] for row in db.execute(_LISTED, (team["id"],))}
         players = ([_pending(db, team, catalog_id)] if catalog_id else
                    [p for p in squad(db, team["id"]) if p["pending"] and p["id"] not in listed])
         if not players:
@@ -61,7 +61,7 @@ def renew(db, team, catalog_id=None):
             db.execute("UPDATE editor_squad SET pending = 0 WHERE team_id = ? AND catalog_id = ?", (team["id"], player["id"]))
             db.execute("INSERT INTO editor_deals (season_id, catalog_id, buyer_id, cents, kind, at) VALUES (?, ?, ?, ?, 'renewal', ?)",
                        (season["id"], player["id"], team["id"], cents, now()))
-            _unlist(db, season["id"], player["id"])
+            _unlist(db, team, player["id"])
         db.execute("UPDATE editor_teams SET updated_at = ? WHERE id = ?", (now(), team["id"]))
         return len(players), total
 
@@ -71,7 +71,7 @@ def sell(db, team, catalog_id):
     with exclusive(db):
         season = editable(db, team["season_id"])
         price = sale_price(season, _pending(db, team, catalog_id))
-        if db.execute(_LISTED + " AND catalog_id = ?", (season["id"], catalog_id)).fetchone():
+        if db.execute(_LISTED + " AND catalog_id = ?", (team["id"], catalog_id)).fetchone():
             raise EditorError("Esse jogador já está à venda.")
         db.execute("INSERT INTO editor_listings (season_id, catalog_id, seller_id, kind, value, created_at) VALUES (?, ?, ?, 'fixed', ?, ?)",
                    (season["id"], catalog_id, team["id"], price, now()))
@@ -85,7 +85,7 @@ def release(db, team, catalog_id):
         season = editable(db, team["season_id"])
         player = next((p for p in squad(db, team["id"]) if p["id"] == catalog_id and p["starter"]), None) or _pending(db, team, catalog_id)
         if not player["starter"]:
-            _unlist(db, season["id"], catalog_id)
+            _unlist(db, team, catalog_id)
         db.execute("DELETE FROM editor_squad WHERE team_id = ? AND catalog_id = ?", (team["id"], catalog_id))
         db.execute("UPDATE editor_teams SET updated_at = ? WHERE id = ?", (now(), team["id"]))
         return player
@@ -93,11 +93,12 @@ def release(db, team, catalog_id):
 
 def settle(db, season):
     """Passado o prazo, solta quem não foi renovado nem posto à venda. Roda ao abrir as páginas da temporada."""
-    late = f"season_id = ? AND pending = 1 AND catalog_id NOT IN ({_LISTED})"
+    late = ("season_id = ? AND pending = 1 AND NOT EXISTS (SELECT 1 FROM editor_listings l "
+            "WHERE l.seller_id = editor_squad.team_id AND l.catalog_id = editor_squad.catalog_id)")
     if (season["status"] == "open" and expired(season)
-            and db.execute(f"SELECT 1 FROM editor_squad WHERE {late}", (season["id"], season["id"])).fetchone()):
+            and db.execute(f"SELECT 1 FROM editor_squad WHERE {late}", (season["id"],)).fetchone()):
         with exclusive(db):
-            db.execute(f"DELETE FROM editor_squad WHERE {late}", (season["id"], season["id"]))
+            db.execute(f"DELETE FROM editor_squad WHERE {late}", (season["id"],))
 
 
 def close(db, season_id):

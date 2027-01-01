@@ -54,8 +54,8 @@
 {{ tip('A nota compara o jogador com os da mesma posição. Bronze: até 64. Prata: de 65 a 74. Ouro: de 75 a 89. Raro: tem uma habilidade 19 ou duas 18. Preto (Alto nível): só por sorteio. Azul (Craque) e branco (Lenda): nota 90 ou mais.') }}
 {%- endmacro %}
 
-{# O filtro do mercado (pages.market_groups). clear: a página sem filtro. #}
-{% macro market_filter(origins, state, clear) -%}
+{# O filtro do mercado (pages.market_groups). states: pages.market_states; clear: a página sem filtro. #}
+{% macro market_filter(origins, states, state, clear) -%}
 {% set a = request.args %}
 <form method="get" action="#mercado" class="te-market-filter">
   <input type="search" name="nome" value="{{ a.get('nome', '') }}" placeholder="Nome do jogador" aria-label="Nome do jogador">
@@ -63,14 +63,14 @@
   <select name="origem" aria-label="Origem"><option value="">Todas as origens</option>{% for k, n in origins %}<option value="{{ k }}"{% if a.get('origem') == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
   <input type="number" name="ate" min="{{ prices[0] }}" max="{{ prices[1] }}" value="{{ a.get('ate', '') }}" placeholder="Preço até" aria-label="Preço até">
   <select name="ordem" aria-label="Ordem">{% for k, n in (('preco', 'Mais caros'), ('barato', 'Mais baratos'), ('nome', 'Nome')) %}<option value="{{ k }}"{% if a.get('ordem') == k %} selected{% endif %}>{{ n }}</option>{% endfor %}{% for k, n in skill_names %}<option value="{{ k }}"{% if a.get('ordem') == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
-  <select name="situacao" aria-label="Situação">{% for k, n in (('', 'Sem dono'), ('sorteio', 'Somente por sorteio'), ('donos', 'Com dono'), ('todos', 'Todas as situações')) %}<option value="{{ k }}"{% if state == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+  <select name="situacao" aria-label="Situação">{% for k, n in states %}<option value="{{ k }}"{% if state == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
   <div class="card-actions"><button>Filtrar</button>{% if a %}<a class="button secondary btn-left" href="{{ clear }}#mercado">Limpar</a>{% endif %}</div>
 </form>
 {%- endmacro %}
 
-{# A outra versão do jogador que o time já tem (trade.variants), que impede a compra. own: é o time de quem está vendo. #}
-{% macro variant_note(other, own=True) -%}
-<p class="te-owner te-variant" title="{{ other.teams or 'sem time na ISO' }}">{{ ('Você' if own else 'O time') ~ ' está ganhando o leilão de uma variante' if other.leading else 'Uma variante já existe no ' ~ ('seu ' if own else '') ~ 'elenco' }}: {{ other.teams or 'sem time na ISO' }}</p>
+{# A versão do jogador p que o time já tem (trade.variants), que impede a compra: outra ou, com shared_players, a mesma. own: é o time de quem está vendo. #}
+{% macro variant_note(other, p, own=True) -%}
+{% if other.id == p.id %}<p class="te-owner te-variant">{{ ('Você' if own else 'O time') ~ ' está ganhando um leilão dele' if other.leading else 'Já está no ' ~ ('seu ' if own else '') ~ 'elenco' }}</p>{% else %}<p class="te-owner te-variant" title="{{ other.teams or 'sem time na ISO' }}">{{ ('Você' if own else 'O time') ~ ' está ganhando o leilão de uma variante' if other.leading else 'Uma variante já existe no ' ~ ('seu ' if own else '') ~ 'elenco' }}: {{ other.teams or 'sem time na ISO' }}</p>{% endif %}
 {%- endmacro %}
 
 {# Botão de compra ou lance; why: o motivo de não poder, na dica (ao passar o mouse, tocar ou focar). #}
@@ -107,6 +107,7 @@
 <div class="form-row"><label>Inscrição (W$)<input type="number" name="inscricao" min="0" max="{{ max_fee }}" value="{{ form.get('inscricao', 0) }}" required{% if fee_locked %} readonly{% endif %}><small>{% if fee_locked %}Já há times inscritos: não muda mais.{% else %}De 0 a {{ max_fee }}. A soma das inscrições é o prêmio.{% endif %}</small></label>
   <label>Divisão do prêmio (1º / 2º / 3º, em %)<select name="premio">{% for s in splits %}<option value="{{ s }}"{% if form.get('premio') == s %} selected{% endif %}>{{ s.replace(',', ' / ') }}</option>{% endfor %}</select></label></div>
 <label class="check"><input type="checkbox" name="artilheiros" value="1"{% if form.get('artilheiros') %} checked{% endif %}> <span><strong>Premiar o artilheiro e o líder de assistências</strong> <small class="muted">O W$ de cada jogo vira um bônus, e no fim cada um leva metade. Só contam os gols lidos pelo RetroArch TIERES.</small></span></label>
+<label class="check"><input type="checkbox" name="repetidos" value="1"{% if form.get('repetidos') %} checked{% endif %}> <span><strong>O mesmo jogador em vários times</strong> <small class="muted">Todos podem comprar o mesmo jogador, e o Mercado não mostra quem já o tem. Desmarcado, cada versão de um jogador tem um dono só.</small></span></label>
 {%- endmacro %}
 
 {# Um número das Configurações (store.RULES). #}

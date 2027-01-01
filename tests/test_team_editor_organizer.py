@@ -81,7 +81,7 @@ class OrganizerTest(unittest.TestCase):
     def upload(self, name, players, legends=0, size=SECTORS):
         """Envia uma ISO pelo site, em partes; a leitura devolve players."""
         client, data = self.client(self.boss), bytes(size)
-        with mock.patch.object(catalog, "read", return_value=players):
+        with mock.patch.object(catalog, "read", return_value=players), mock.patch.object(market.voice, "extract", return_value=0):
             answer = self.post(client, "/temporada/mercado/enviar", nome=name, lendas=legends, arquivo=f"{name}.bin", tamanho=size).get_json()
             if "error" in answer:
                 return answer
@@ -426,6 +426,18 @@ class OrganizerTest(unittest.TestCase):
         self.post(client, f"/temporada/{season['id']}/editar", **{**good, "nome": "Outono", "artilheiros": 1})
         season = store.season(self.db, season["id"])
         self.assertEqual((season["name"], season["scorer_prize"], bool(season["image"])), ("Outono", 1, True))
+        # O mesmo jogador em vários times: desligado por padrão, muda na temporada aberta, e a próxima já vem marcada.
+        self.assertEqual(season["shared_players"], 0)
+        page = f"/temporada/{season['id']}"
+        self.assertIn("tem um dono só", client.get(page).get_data(as_text=True))
+        self.post(client, page + "/editar", **good, repetidos=1)
+        self.assertEqual(store.season(self.db, season["id"])["shared_players"], 1)
+        self.assertIn('name="repetidos" value="1" checked', client.get(page + "/gerenciar").get_data(as_text=True))
+        self.assertIn("pode estar em vários times", client.get(page).get_data(as_text=True))
+        self.assertIn('name="repetidos" value="1" checked', client.get("/temporada/nova").get_data(as_text=True))
+        store.update_season(self.db, season["id"], "closed")
+        self.post(client, "/temporada/nova", **good, repetidos=1)
+        self.assertEqual([row[0] for row in self.db.execute("SELECT shared_players FROM editor_seasons ORDER BY id")], [1, 1])
 
     def test_closing_creates_the_championship(self):
         season = self.season(fee=10)
