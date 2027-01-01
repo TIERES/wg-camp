@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import current_app
 
 from ..db import get_db, now
-from . import catalog, origins, voice
+from . import catalog, kit, origins, voice
 from .disc import SECTOR, DiscError
 from .store import EditorError, exclusive
 
@@ -88,7 +88,7 @@ def mine(db, organizer_id, key):
 
 def start(db, app, permit, name, legends, filename, size):
     """Começa (ou continua) o envio de uma ISO. Devolve a linha."""
-    if not (Path(app.config["EDITOR_DIR"]) / "kit-map.bin").exists() and not (Path(app.config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO).exists():
+    if not (Path(app.config["EDITOR_DIR"]) / kit.MAP_FILE).exists() and not (Path(app.config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO).exists():
         raise EditorError("A administração ainda não colocou a ISO base no servidor.")
     name, filename = " ".join((name or "").split()), (filename or "").replace("\\", "/").rsplit("/", 1)[-1][:120]
     if not 2 <= len(name) <= 24:
@@ -160,7 +160,7 @@ def _read(app, key):
         try:
             source = db.execute("SELECT * FROM editor_sources WHERE key = ?", (key,)).fetchone()
             assets = Path(app.config["EDITOR_DIR"])
-            if not (assets / "kit-map.bin").exists():
+            if not (assets / kit.MAP_FILE).exists():
                 catalog.prepare(app.config["EDITOR_ISOS_DIR"], assets)
             digest = hashlib.md5()
             with path.open("rb") as file:

@@ -10,7 +10,7 @@ from unittest import mock
 from app import mailer, wallet
 from app.broadcaster import _hash
 from app.db import get_db, init_db, now
-from app.team_editor import catalog, championship, contracts, flags, market, pixels, starters, store, trade
+from app.team_editor import catalog, championship, contracts, flags, kit, market, pixels, starters, store, trade
 from tests.test_team_editor import CSRF, add_catalog, details, png
 from tests.test_tournament_store import add_player, make_app
 
@@ -32,7 +32,7 @@ class OrganizerTest(unittest.TestCase):
         (root / "editor").mkdir()
         (root / "escudos").mkdir()
         (root / "isos").mkdir()
-        for file in (root / "editor" / "kit-map.bin", root / "editor" / catalog.BASE_CHD, root / "isos" / catalog.BASE_ISO):
+        for file in (root / "editor" / kit.MAP_FILE, root / "editor" / catalog.BASE_CHD, root / "isos" / catalog.BASE_ISO):
             file.write_bytes(b"x")
         for name, value in (("MIN_SIZE", 1), ("PART", 2352)):
             patch = mock.patch.object(market, name, value)

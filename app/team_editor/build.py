@@ -13,7 +13,7 @@ MENU, MENU_BASE, MENU_SIZE = 1050, 0x800CB000, 271540
 GRID, FLAG, CLUB, SHIRT = 0x259A8, 0x2BBE0, 0x2BE6A, 0x2A040
 NAV, NAV_END = 0x800D10EC, 0x800D150C
 NAMES_AT = 0x8007EB38
-KIT_VERSION = 2              # muda quando a textura gerada mudar (o cache guarda as prontas)
+KIT_VERSION = 3              # muda quando a textura gerada mudar (o cache guarda as prontas)
 
 
 def _navigation(neighbours):
@@ -125,7 +125,7 @@ def _squad(patch, team, players):
 
 def _texture(team, template, cache):
     """O TEX do time; o já feito com as mesmas imagens sai do cache (são segundos por time)."""
-    digest = hashlib.sha256(repr((KIT_VERSION, team["home_number"], team["away_number"])).encode())
+    digest = hashlib.sha256(repr((KIT_VERSION, team["home_numbers"], team["away_numbers"])).encode())
     digest.update(hashlib.sha256(template[0]).digest())
     for side in ("home", "away"):
         digest.update(hashlib.sha256(team[side]).digest())
@@ -135,7 +135,7 @@ def _texture(team, template, cache):
         if len(blob) == kit.TEX_MAX + 64:
             return blob[:-64], blob[-64:]
     home, away = (read_png(team[side], kit.SIZE)[2] for side in ("home", "away"))
-    tex, menu_home, menu_away = kit.build_tex(template, home, away, team["home_number"], team["away_number"])
+    tex, menu_home, menu_away = kit.build_tex(template, home, away, team["home_numbers"], team["away_numbers"])
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(".part")
     partial.write_bytes(tex + menu_home + menu_away)

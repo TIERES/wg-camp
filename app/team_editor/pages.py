@@ -16,7 +16,7 @@ from ..players import current_player, player_required
 from ..security import login_required, safe_next, validate_csrf
 from ..tournament import iso, notify, store as tournaments
 from ..wallet import format_cents
-from . import cards, catalog, championship, contracts, formation, kit_ai, market as isos, notices, starters, store, trade
+from . import cards, catalog, championship, contracts, formation, kit, kit_ai, market as isos, notices, starters, store, trade
 from .disc import MIN_KEEPERS, SLOTS, SQUAD_MAX
 
 bp = Blueprint("team_editor", __name__, url_prefix="/temporada")
@@ -395,8 +395,7 @@ def kits(season_id):
 
 def _kits(db, season, team):
     own = team["player_id"] == session.get("player_id")
-    return _screen("kits", season, team, store.summary(db, team, store.squad(db, team["id"])), tab="uniformes", ai_on=kit_ai.enabled(current_app),
-                   ai=kit_ai.tries(db, season["id"], team["player_id"]) if own else None,
+    return _screen("kits", season, team, store.summary(db, team, store.squad(db, team["id"])), tab="uniformes", ai=kit_ai.tries(db, season["id"], team["player_id"]) if own else None,
                    design=json.loads(team["kit_design"] or "null"), flag_design=json.loads(team["flag_design"] or "null"))
 
 
@@ -408,7 +407,7 @@ def kit_ai_start(season_id):
     db = get_db()
     _season_row, team = _mine(db, season_id)
     try:
-        new_id = kit_ai.start(current_app._get_current_object(), db, team, request.form.get("lado"), request.files.get("foto"))
+        new_id = kit_ai.start(current_app._get_current_object(), db, team, request.form.get("lado"), request.files.get("foto"), (request.form.get("chave") or "").strip())
     except store.EditorError as error:
         return jsonify(error=str(error)), 400
     return jsonify(id=new_id)
@@ -450,9 +449,12 @@ def team_page(season_id, team_id, page="elenco"):
 
 @bp.get("/mapa-uniforme.bin")
 def kit_map():
-    path = Path(current_app.config["EDITOR_DIR"]) / "kit-map.bin"
-    if not path.exists():
-        abort(404)
+    path = Path(current_app.config["EDITOR_DIR"]) / kit.MAP_FILE
+    if not path.exists():      # o mapa mudou de versão: refaz uma vez, da ISO base
+        try:
+            catalog.prepare(current_app.config["EDITOR_ISOS_DIR"], current_app.config["EDITOR_DIR"])
+        except (ValueError, OSError):
+            abort(404)
     return send_file(path, mimetype="application/octet-stream", max_age=3600)
 
 

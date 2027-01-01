@@ -4,9 +4,10 @@ Ela não desenha nada: devolve pontos (axilas, barra, gola), caixas (escudo, nú
 patrocínios), as cores e a fonte do número. Quem recorta a foto e monta a camisa aberta é o
 navegador (static/js/team-kit-ai.js), e a pessoa ainda pode arrastar os pontos.
 
-São LIMIT tentativas por uniforme em cada temporada. Só conta quando a IA responde: se ela
-falhar, a tentativa volta e a foto fica, para a pessoa marcar os pontos à mão. A chamada roda fora da requisição (o gunicorn só tem 2 threads) e a
-página consulta o andamento.
+Cada pessoa usa a sua chave do Google (plano grátis), que fica só no navegador dela: vem junto com a foto,
+vive na memória até a resposta e não vai para o banco nem para o registro. Se a IA falhar, a foto fica, para
+a pessoa marcar os pontos à mão. A chamada roda fora da requisição (o gunicorn só tem 2 threads) e a página
+consulta o andamento.
 """
 import base64
 import json
@@ -20,15 +21,16 @@ from datetime import datetime, timedelta, timezone
 from ..db import get_db, now
 from .store import EditorError, editable, exclusive
 
-LIMIT = 2
-SIDES = {"home": "Uniforme 1", "away": "Uniforme 2"}
+SIDES = ("home", "away", "home_gk", "away_gk")      # Uniforme 1, Uniforme 2 e os goleiros deles
+KEEP = 3                            # fotos guardadas de cada um, além da que está no uniforme salvo
+KEY_RE = re.compile(r"^[\w.\-]{20,200}$", re.ASCII)
 # Cada modelo tem a sua cota no plano grátis do Gemini (20 fotos por dia no 3.8, medido em 01/01/2027): quando um
 # está cheio ou fora do ar, vai o seguinte. Os cinco acertaram os pontos nas fotos de teste; os "flash-lite" erraram.
 MODELS = ("gemini-3.8-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash")
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 TIMEOUT, DEADLINE = 40, 150         # segundos: de cada modelo, e para desistir de tentar o próximo
 STALLED = timedelta(minutes=4)      # a resposta que não chegou nesse prazo se perdeu (servidor reiniciado)
-HOURLY = 12                         # pedidos de um jogador por hora, contando os que falharam
+HOURLY = 20                         # pedidos de um jogador por hora, contando os que falharam
 PHOTO_MAX = 700_000
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 POINTS = ("left_top", "right_top", "left_bottom", "right_bottom", "middle")
@@ -55,18 +57,15 @@ PROMPT = """A imagem mostra um uniforme de futebol. Localize as peças. Esquerda
 - cover: tudo que está por cima do tecido e não é desenho da camisa: cada número, nome de jogador, patrocínio, marca do fabricante, etiqueta e texto, com uma caixa justa para cada um. Não inclua o escudo nem a estampa.
 - color_*: a cor principal do tecido de cada peça, sem sombra (shirt = camisa, collar = gola, sleeve = mangas, cuff = punho das mangas, shorts = calção, socks = meião, number = número). Se a peça não aparece, escolha uma cor que combine com a camisa. O número precisa contrastar com a camisa.
 - font: a fonte mais parecida com a dos números da camisa. Sem número na imagem, use padrao. Opções: """ + "; ".join(f"{k} = {v}" for k, v in FONTS.items()) + "."
+KEEPER_PROMPT = PROMPT + "\nÉ o uniforme do goleiro. Se a imagem mostra mais de um uniforme, use só o do goleiro."
 
 
 class AiDown(Exception):
-    """A IA não respondeu: a tentativa não conta. full: acabou a cota de hoje de todos os modelos."""
+    """A IA não respondeu. reason: "full" (acabou a cota de hoje de todos os modelos), "key" (chave recusada) ou ""."""
 
-    def __init__(self, why, full=False):
+    def __init__(self, why, reason=""):
         super().__init__(why)
-        self.full = full
-
-
-def enabled(app):
-    return bool(app.config.get("GEMINI_API_KEY"))
+        self.reason = reason
 
 
 def _expire(db, player_id):
@@ -76,19 +75,18 @@ def _expire(db, player_id):
 
 
 def tries(db, season_id, player_id):
-    """O que a página precisa saber: quantas restam, o que já foi gerado e o que está em andamento."""
+    """O que a página precisa saber: o que já foi gerado e o que está em andamento."""
     _expire(db, player_id)
-    rows = db.execute("SELECT id, side, status, result FROM editor_kit_ai WHERE season_id = ? AND player_id = ? AND status != 'failed' ORDER BY id",
+    rows = db.execute("SELECT id, side, status, result FROM editor_kit_ai WHERE season_id = ? AND player_id = ? AND status != 'failed' AND photo IS NOT NULL ORDER BY id",
                       (season_id, player_id)).fetchall()
-    return {"limit": LIMIT, "left": {side: max(0, LIMIT - sum(row["side"] == side for row in rows)) for side in SIDES},
-            "done": [{"id": row["id"], "side": row["side"], "result": json.loads(row["result"])} for row in rows if row["status"] == "done"],
+    return {"done": [{"id": row["id"], "side": row["side"], "result": json.loads(row["result"])} for row in rows if row["status"] == "done"],
             "running": {row["side"]: row["id"] for row in rows if row["status"] == "running"}}
 
 
-def start(app, db, team, side, upload):
-    """Reserva a tentativa e chama a IA. Devolve o número dela."""
-    if not enabled(app):
-        raise EditorError("O Modo IA está desligado. Use o modo Simples ou o Avançado.")
+def start(app, db, team, side, upload, key):
+    """Guarda a foto e chama a IA. Devolve o número da tentativa."""
+    if not KEY_RE.match(key or ""):
+        raise EditorError("Informe a sua chave do Google para usar o Modo IA.")
     if side not in SIDES:
         raise EditorError("Escolha o Uniforme 1 ou o Uniforme 2.")
     photo = upload.read(PHOTO_MAX + 1) if upload else b""
@@ -97,28 +95,27 @@ def start(app, db, team, side, upload):
     _expire(db, team["player_id"])
     with exclusive(db):
         editable(db, team["season_id"])
-        rows = db.execute("SELECT side, status FROM editor_kit_ai WHERE season_id = ? AND player_id = ? AND status != 'failed'",
-                          (team["season_id"], team["player_id"])).fetchall()
-        if any(row["status"] == "running" for row in rows):
+        if db.execute("SELECT 1 FROM editor_kit_ai WHERE player_id = ? AND status = 'running'", (team["player_id"],)).fetchone():
             raise EditorError("A IA ainda está lendo a foto anterior. Espere terminar.")
-        if sum(row["side"] == side for row in rows) >= LIMIT:
-            raise EditorError(f"Você já usou as {LIMIT} tentativas do {SIDES[side]} nesta temporada.")
         hour = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
         if db.execute("SELECT COUNT(*) FROM editor_kit_ai WHERE player_id = ? AND at > ?", (team["player_id"], hour)).fetchone()[0] >= HOURLY:
             raise EditorError("Muitos pedidos seguidos. Espere uma hora e tente de novo.")
-        used = re.findall(r'"id": (\d+)', team["kit_design"])      # as fotos que falharam antes e não estão no uniforme salvo saem
-        db.execute("UPDATE editor_kit_ai SET photo = NULL WHERE player_id = ? AND side = ? AND status = 'failed' "
-                   f"AND id NOT IN ({','.join('?' * len(used))})", (team["player_id"], side, *map(int, used)))
+        # Ficam as últimas fotos que a IA leu (KEEP, com esta) e as que estão no uniforme salvo.
+        whose = (team["season_id"], team["player_id"], side)
+        last = db.execute("SELECT id FROM editor_kit_ai WHERE season_id = ? AND player_id = ? AND side = ? AND status = 'done' ORDER BY id DESC LIMIT ?", (*whose, KEEP - 1))
+        used = [int(i) for i in re.findall(r'"id": (\d+)', team["kit_design"])] + [row["id"] for row in last]
+        db.execute("UPDATE editor_kit_ai SET photo = NULL WHERE season_id = ? AND player_id = ? AND side = ? "
+                   f"AND id NOT IN ({','.join('?' * len(used))})", (*whose, *used))
         new_id = db.execute("INSERT INTO editor_kit_ai (season_id, player_id, side, status, photo, at) VALUES (?, ?, ?, 'running', ?, ?)",
                             (team["season_id"], team["player_id"], side, photo, now())).lastrowid
     if app.config.get("TESTING"):
-        _run(app, new_id)
+        _run(app, new_id, key)
     else:
-        threading.Thread(target=_run, args=(app, new_id), daemon=True, name="uniforme-ia").start()
+        threading.Thread(target=_run, args=(app, new_id, key), daemon=True, name="uniforme-ia").start()
     return new_id
 
 
-def _run(app, row_id):
+def _run(app, row_id, key):
     with _slots, app.app_context():
         db = get_db()
         try:
@@ -126,21 +123,21 @@ def _run(app, row_id):
             db.commit()
             if not waiting:
                 return
-            data = db.execute("SELECT photo FROM editor_kit_ai WHERE id = ?", (row_id,)).fetchone()[0]
-            result = clean(ask(app.config["GEMINI_API_KEY"], data))
+            data, side = db.execute("SELECT photo, side FROM editor_kit_ai WHERE id = ?", (row_id,)).fetchone()
+            result = clean(ask(key, data, side.endswith("_gk")))
             db.execute("UPDATE editor_kit_ai SET status = 'done', result = ? WHERE id = ? AND status = 'running'", (json.dumps(result), row_id))
             db.commit()
-        except Exception as error:  # noqa: BLE001 - serviço de fora: qualquer erro devolve a tentativa
+        except Exception as error:  # noqa: BLE001 - serviço de fora: a foto fica para marcar à mão
             db.rollback()
             app.logger.warning("Uniforme por IA %s: %s", row_id, error if isinstance(error, AiDown) else repr(error))
-            db.execute("UPDATE editor_kit_ai SET status = 'failed', result = ? WHERE id = ?", (json.dumps({"full": getattr(error, "full", False)}), row_id))
+            db.execute("UPDATE editor_kit_ai SET status = 'failed', result = ? WHERE id = ?", (json.dumps({"why": getattr(error, "reason", "")}), row_id))
             db.commit()
 
 
-def ask(key, photo):
+def ask(key, photo, keeper=False):
     """A resposta da IA, como veio. A chave vai só no cabeçalho."""
     body = json.dumps({"contents": [{"parts": [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(photo).decode()}},
-                                               {"text": PROMPT}]}],
+                                               {"text": KEEPER_PROMPT if keeper else PROMPT}]}],
                        "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA, "temperature": 0,
                                             "thinkingConfig": {"thinkingLevel": "low"}}}).encode()
     why, full, begin = "", True, time.monotonic()
@@ -153,12 +150,15 @@ def ask(key, photo):
                 answer = json.load(response)
             return json.loads(answer["candidates"][0]["content"]["parts"][-1]["text"])
         except urllib.error.HTTPError as error:
+            said = " ".join(error.read(2000).decode("utf-8", "replace").split()).replace(key, "***")
+            if error.code in (401, 403) or "API_KEY_INVALID" in said:      # vale para todos os modelos
+                raise AiDown(f"HTTP {error.code} {said[:200]}", "key") from None
             full = full and error.code == 429
-            why += f"{model}: HTTP {error.code} {' '.join(error.read(600).decode('utf-8', 'replace').split())[:200]}. "
+            why += f"{model}: HTTP {error.code} {said[:200]}. "
         except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
             full = False
             why += f"{model}: {error!r}. "
-    raise AiDown(why, full)
+    raise AiDown(why, "full" if full else "")
 
 
 def clean(answer):

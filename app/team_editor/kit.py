@@ -1,8 +1,8 @@
 """Uniforme de um time: o arquivo de textura (TEX) da partida.
 
 O navegador monta a camisa aberta (PNG de 128 x 256, nos dois modos do editor) e o
-servidor só troca as partes do time - camisa, gola, mangas, calção, meião e a
-camisa do goleiro - e os algarismos (DIGITS). O resto (braçadeira, chuteira) continua o do jogo.
+servidor só troca as partes do time - camisa, gola, mangas, calção e meião dos
+jogadores e do goleiro, e as luvas - e os algarismos (DIGITS). O resto (braçadeira, chuteira) continua o do jogo.
 """
 import struct
 
@@ -14,8 +14,8 @@ SIZE = (WIDTH, HEIGHT)
 TEX_LBA, TEX_STEP, TEX_MAX, TEX_BASE = 8400, 20, 40960, 0x800F0000
 TEMPLATE = 10                # time da ISO base que serve de molde
 # Partes da textura (o mapa que o navegador recebe; static/js/team-kit.js usa os mesmos números).
-KEPT, SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR, NUMBER, EMPTY = range(10)
-TEAM_PARTS = (SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR)
+KEPT, SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR, NUMBER, EMPTY, KEEPER_SHORTS, KEEPER_SLEEVE, KEEPER_SOCKS, GLOVES = range(14)
+MAP_FILE = "kit-map-2.bin"   # browser_map() guardado; o número muda junto com o mapa, e o servidor refaz sozinho
 DIGITS = (64, 68, 124, 80)    # os algarismos de 0 a 9, de 6 x 12 pontos cada: cada uniforme tem a sua fonte
 HOME, AWAY = (0, 9, 1, 4), (2, 10, 3, 5)   # imagem de cima, de baixo, paleta, paleta do goleiro
 
@@ -49,7 +49,7 @@ def parts(base):
             if empty(x, y):
                 continue
             if x >= 44 and y < 5:
-                out[x, y] = SHORTS, (x, y)
+                out[x, y], out[x + 64, y] = (SHORTS, (x, y)), (KEEPER_SHORTS, (x, y))
                 continue
             collar = (50 <= x < 59 and 5 <= y < 8) or any(
                 0 <= x + a < 64 and y + b >= 0 and 17 <= x + a <= 26 and empty(x + a, y + b)
@@ -59,32 +59,40 @@ def parts(base):
     for y in range(30, 48):
         for x in range(64):
             out[x, y] = SHORTS, (x, y)
+        # O calção do goleiro é uma perna só (as duas usam a mesma): do meio da frente (x 64) ao meio das costas (x 95).
+        for x in range(32):
+            out[x + 64, y] = KEEPER_SHORTS, (x + 22, y)
+            out[x + 96, y] = KEEPER_SOCKS, (x, y + 18)
     for y in range(48, 66):
         for x in range(32):
             out[x, y] = SOCKS, (x, y)
         for x in range(32, 48):
             out[x, y] = SHORTS, (x, y)
         for x in range(48, 64):
-            if x >= 56 or y < 56:
-                out[x, y] = KEEPER, (x - 16, y)
+            out[x, y] = KEEPER_SHORTS if x >= 56 else KEEPER, (x - 16, y)
     for y in range(66, 80):
         for x in range(64):
             out[x, y] = SLEEVE, (x, y)
     for y in range(48, 63):
         for x in range(64, 96):
-            out[x, y] = KEEPER, (x - 64, min(y + 18, 79))
+            out[x, y] = KEEPER_SLEEVE, (x - 64, min(y + 18, 79))
+    for y in range(48, 68):
+        for x in range(96, 128):
+            # Boa parte dos times do jogo tem uma cotoveleira preta ali: a sombra vem do outro lado da manga.
+            out[x, y] = KEEPER_SLEEVE if y < 57 else GLOVES, (223 - x if x < 104 and y < 56 else x, y)
     for y in range(107):
         for x in range(32, 64):
             if _captain(y) or (84 <= y < 93 and 40 <= x < 56):
                 continue
             if 56 <= y < 70:
-                out[x, y + 128] = KEEPER, (x, 170 + (y - 56) % 14)
+                out[x, y + 128] = KEEPER_SLEEVE, (x, 170 + (y - 56) % 14)
             else:
                 out[x, y + 128] = SLEEVE, (x, y + 128)
     return out
 
 
 _REGIONS = (((0, 0, 64, 30),), ((0, 66, 64, 80),), ((0, 30, 64, 48), (32, 48, 48, 66)), ((0, 48, 32, 66),))
+_KEEPER_REGIONS = (((96, 48, 128, 57),), ((96, 57, 128, 68),))       # antebraço e luvas, na paleta do goleiro
 
 
 def _shades(disc):
@@ -92,18 +100,18 @@ def _shades(disc):
     seen = {}
     for team in range(54):
         data, _p, heads = open_tex(disc, team)
-        for top, bottom, colors, _keeper in (HOME, AWAY):
-            light = [max(v & 31, v >> 5 & 31, v >> 10 & 31) for v in _palette(data, heads, colors)]
+        for top, bottom, colors, keeper in (HOME, AWAY):
+            light, second = ([max(v & 31, v >> 5 & 31, v >> 10 & 31) for v in _palette(data, heads, p)] for p in (colors, keeper))
             pixels = _image(data, heads, top)
-            for region in _REGIONS:
+            for region, light_of in [(r, light) for r in _REGIONS] + [(r, second) for r in _KEEPER_REGIONS]:
                 spots = [(x, y, pixels[y * WIDTH + x]) for x0, y0, x1, y1 in region
                          for y in range(y0, y1) for x in range(x0, x1)]
-                top_light = sorted(light[i] for _x, _y, i in spots)[int(len(spots) * .95)]
+                top_light = sorted(light_of[i] for _x, _y, i in spots)[int(len(spots) * .95)]
                 if top_light < 16:
                     continue
                 for x, y, i in spots:
                     if i:
-                        seen.setdefault((x, y), []).append(light[i] / top_light)
+                        seen.setdefault((x, y), []).append(light_of[i] / top_light)
             pixels = _image(data, heads, bottom)
             sleeve = sorted(light[pixels[y * WIDTH + x]] for y in range(28, 56) for x in range(32, 64))
             top_light = sleeve[int(len(sleeve) * .95)]
@@ -166,15 +174,15 @@ def draw_digits(pixels, drawn):
             pixels[i] = 2 if drawn[i][3] > 127 else 0
 
 
-def build_tex(template, home, away, home_number, away_number):
+def build_tex(template, home, away, home_numbers, away_numbers):
     """(arquivo TEX, camisa do menu em casa, camisa do menu fora).
 
     template: open_tex(disc, TEMPLATE); home e away: 32768 pontos (r, g, b, a);
-    números: (r, g, b). Imagem com detalhe demais perde cores até caber."""
+    números: as cores (r, g, b) do número dos jogadores e do goleiro. Imagem com detalhe demais perde cores até caber."""
     data, pointers, heads = template
     for limit in (200, 128, 80, 48, 24, 12):
         blobs, menus = {}, []
-        for (top, bottom, colors, keeper), drawn, number in ((HOME, home, home_number), (AWAY, away, away_number)):
+        for (top, bottom, colors, keeper), drawn, numbers in ((HOME, home, home_numbers), (AWAY, away, away_numbers)):
             pixels = bytearray(_image(data, heads, top) + _image(data, heads, bottom))
             spots = {k: v for k, v in parts(pixels).items() if pixels[k[1] * WIDTH + k[0]]}
             draw_digits(pixels, drawn)
@@ -187,7 +195,7 @@ def build_tex(template, home, away, home_number, away_number):
                 pixels[y * WIDTH + x] = free[index_of[value]]
             for i, value in enumerate(palette):
                 main[free[i]] = second[free[i]] = value or 0x421
-            main[2] = to15(number) or 0x421
+            main[2], second[2] = (to15(number) or 0x421 for number in numbers)
             half = len(pixels) // 2
             blobs[top], blobs[bottom] = lz.encode(pixels[:half]), lz.encode(pixels[half:])
             blobs[colors], blobs[keeper] = struct.pack("<256H", *main), struct.pack("<256H", *second)

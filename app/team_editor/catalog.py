@@ -174,7 +174,9 @@ def prepare(folder, assets):
         raise ValueError(f"Falta a ISO base em {folder}: {BASE_ISO}")
     assets.mkdir(parents=True, exist_ok=True)
     with Disc(base) as disc:
-        (assets / "kit-map.bin").write_bytes(kit.browser_map(disc))
+        partial = assets / (kit.MAP_FILE + ".part")
+        partial.write_bytes(kit.browser_map(disc))
+        partial.replace(assets / kit.MAP_FILE)
         size = disc.files[flags.STADIUM_BROKEN + ";1"][1]
     if europe.exists():
         with Disc(europe) as disc:

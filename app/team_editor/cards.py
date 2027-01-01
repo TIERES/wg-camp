@@ -73,7 +73,10 @@ class Deck:
         self.shirts = {row[0]: (row[1], row[2]) for row in db.execute(
             # No Modo IA, as cores são as que saíram da foto.
             "SELECT id, COALESCE(CASE json_extract(kit_design, '$.home.mode') WHEN 'ai' THEN json_extract(kit_design, '$.home.ai.colors.shirt') END, "
-            "json_extract(kit_design, '$.home.shirt')), json_extract(kit_design, '$.home.keeper') FROM editor_teams "
+            "json_extract(kit_design, '$.home.shirt')), "
+            # $.home.keeper: os uniformes salvos quando o goleiro só tinha uma cor.
+            "COALESCE(CASE json_extract(kit_design, '$.home.gk.mode') WHEN 'ai' THEN json_extract(kit_design, '$.home.gk.ai.colors.shirt') END, "
+            "json_extract(kit_design, '$.home.gk.shirt'), json_extract(kit_design, '$.home.keeper')) FROM editor_teams "
             "WHERE season_id = ? AND kit_design != ''", (season["id"],))} if season else {}
         self._db, self._nations, self._flags = db, None, {}
 

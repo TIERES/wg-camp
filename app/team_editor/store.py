@@ -173,13 +173,13 @@ CREATE TABLE IF NOT EXISTS editor_invites (
     created_at TEXT NOT NULL,
     PRIMARY KEY (season_id, player_id)
 );
--- Modo IA dos uniformes (kit_ai.py). O limite é do jogador na temporada, não do time: sair e voltar não devolve tentativas.
+-- Modo IA dos uniformes (kit_ai.py): as fotos de um jogador na temporada. A chave do Google dele não fica aqui.
 CREATE TABLE IF NOT EXISTS editor_kit_ai (
     id INTEGER PRIMARY KEY,
     season_id INTEGER NOT NULL REFERENCES editor_seasons(id) ON DELETE CASCADE,
     player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-    side TEXT NOT NULL CHECK (side IN ('home', 'away')),
-    status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),      -- failed: a IA não respondeu, não conta
+    side TEXT NOT NULL CHECK (side IN ('home', 'away', 'home_gk', 'away_gk')),      -- _gk: o goleiro
+    status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),      -- failed: a IA não respondeu
     photo BLOB,
     result TEXT NOT NULL DEFAULT '',
     at TEXT NOT NULL
@@ -435,6 +435,9 @@ def save_kits(db, team, home, away, design):
     for side in ("home", "away"):
         if not isinstance(value.get(side), dict) or not COLOR_RE.match(str(value[side].get("number", ""))):
             raise EditorError("Escolha a cor do número dos dois uniformes.")
+        keeper = value[side].get("gk", {"number": "#ffffff"})
+        if not isinstance(keeper, dict) or not COLOR_RE.match(str(keeper.get("number", ""))):
+            raise EditorError("Escolha a cor do número dos dois goleiros.")
     home, away = _png(home, kit.SIZE, "Uniforme 1"), _png(away, kit.SIZE, "Uniforme 2")
     db.execute("UPDATE editor_teams SET home = ?, away = ?, kit_design = ?, updated_at = ? WHERE id = ?",
                (home, away, json.dumps(value), now(), team["id"]))
@@ -482,9 +485,10 @@ def for_build(db, season_id):
             tactics = formation.resolve(formation.load(team["tactics"]), roster(p for p in active(players) if not p["pending"]))
             tactics.update({key: tactics[key][:SLOTS] for key in ("lineup", "numbers")})      # os outros ficam fora da ISO
             design = json.loads(team["kit_design"])
+            # Um uniforme salvo antes de o goleiro ter as suas cores: o número dele é o do jogo, branco.
+            numbers = {side: (color(design[side]["number"]), color(design[side].get("gk", {}).get("number", "#ffffff"))) for side in ("home", "away")}
             out.append({"id": team["id"], "name": team["name"], "abbr": team["abbr"], "flag": team["flag"], "home": team["home"],
-                        "away": team["away"], "home_number": color(design["home"]["number"]),
-                        "away_number": color(design["away"]["number"]),
+                        "away": team["away"], "home_numbers": numbers["home"], "away_numbers": numbers["away"],
                         "tactics": tactics})
     return out
 
