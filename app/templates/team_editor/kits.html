@@ -2,14 +2,17 @@
 {% block title %}{{ team.name }} · Uniformes{% endblock %}
 {% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
 {% if visitor %}{% if team.home and team.away %}<div class="te-both">{% for key, label in (('home', 'Uniforme 1'), ('away', 'Uniforme 2')) %}<section class="te-preview"><h2>{{ label }}</h2>
-<canvas data-preview data-kit-view="{{ url_for('team_editor.image', team_id=team.id, kind=key, v=team.updated_at) }}" data-number="{{ design[key].number }}" width="610" height="300" role="img" aria-label="{{ label }} de frente, de costas e do goleiro"></canvas></section>{% endfor %}</div>
+<canvas data-preview data-kit-view="{{ url_for('team_editor.image', team_id=team.id, kind=key, v=team.updated_at) }}" width="610" height="300" role="img" aria-label="{{ label }} de frente, de costas e do goleiro"></canvas></section>{% endfor %}</div>
 {% else %}<p>Este time ainda não tem uniformes.</p>{% endif %}
-{% else %}<form method="post" enctype="multipart/form-data" class="te-editor" data-kit-editor data-name="{{ team.abbr }}">
+{% else %}{% set ai_mode = ai_on or (design and 'ai' in (design.home.mode, design.away.mode)) %}
+<form method="post" enctype="multipart/form-data" class="te-editor" data-kit-editor data-name="{{ team.abbr }}"
+  data-ai="{{ url_for('team_editor.kit_ai_start', season_id=season.id) }}" data-photo="{{ url_for('team_editor.kit_ai_photo', try_id=0) }}"
+  {% if team.home and team.away %}data-saved-home="{{ url_for('team_editor.image', team_id=team.id, kind='home', v=team.updated_at) }}" data-saved-away="{{ url_for('team_editor.image', team_id=team.id, kind='away', v=team.updated_at) }}"{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="desenho"><input type="file" name="uniforme1" hidden tabindex="-1" aria-hidden="true"><input type="file" name="uniforme2" hidden tabindex="-1" aria-hidden="true">
   <div class="te-fields">
     <div class="te-switch" role="group" aria-label="Uniforme"><button type="button" data-side="home" aria-pressed="true">Uniforme 1</button><button type="button" data-side="away" aria-pressed="false">Uniforme 2</button></div>
-    <div class="te-switch" role="group" aria-label="Modo"><button type="button" data-mode="simple" aria-pressed="true">Simples</button><button type="button" data-mode="advanced" aria-pressed="false">Avançado</button></div>
+    <div class="te-switch" role="group" aria-label="Modo"><button type="button" data-mode="simple" aria-pressed="true">Simples</button><button type="button" data-mode="advanced" aria-pressed="false">Avançado</button>{% if ai_mode %}<button type="button" data-mode="ai" aria-pressed="false">Modo IA</button>{% endif %}</div>
     <div data-panel="simple"{% if not editing %} inert{% endif %}>
       <label>Desenho da camisa<select data-field="pattern"></select></label>
       <div class="te-colors">{% for key, label in (('shirt', 'Camisa'), ('shirt2', 'Camisa 2'), ('sleeve', 'Mangas'), ('collar', 'Gola'), ('shorts', 'Calção'), ('socks', 'Meião'), ('keeper', 'Goleiro')) %}<label>{{ label }}<input type="color" data-field="{{ key }}"></label>{% endfor %}</div>
@@ -26,12 +29,37 @@
       <p class="muted" data-painted-note>Nenhum molde enviado: vale o uniforme do modo simples.</p>
       <button type="button" class="secondary te-small" data-painted-clear hidden>Remover molde</button>
     </div>
-    <div class="te-colors"{% if not editing %} inert{% endif %}><label>Número<input type="color" data-field="number"></label></div>
+    {% if ai_mode %}<div data-panel="ai" hidden{% if not editing %} inert{% endif %}>
+      {% if ai_on %}<div class="notice"><strong>São {{ ai.limit }} tentativas para o Uniforme 1 e {{ ai.limit }} para o Uniforme 2 em toda a temporada.</strong> <span data-ai-left></span> Mudar os pontos e as cores depois não gasta tentativa.</div>
+      <label>Foto do uniforme<input type="file" accept="image/png,image/jpeg,image/webp" data-ai-file></label>
+      <p class="muted">Use uma imagem da camisa aberta, de frente e inteira. Foto de pessoa vestindo costuma sair ruim. Se as costas e o calção estiverem na mesma imagem, entram também. A foto é enviada ao Gemini, a IA do Google.</p>
+      <p data-ai-name></p>
+      <button type="button" data-ai-go disabled>Gerar com IA</button>{% else %}<p class="notice">O Modo IA está desligado agora. Você ainda pode mudar os pontos e as cores.</p><span hidden><span data-ai-left></span><input type="file" data-ai-file><span data-ai-name></span><button type="button" data-ai-go disabled></button></span>{% endif %}
+      <p class="te-ai-busy" data-ai-busy hidden>A IA está lendo a foto. Costuma levar menos de 1 minuto.</p>
+      <p data-ai-note role="status"></p>
+      <div class="te-fields" data-ai-result hidden>
+        <div class="te-switch" role="group" aria-label="Tentativa" data-ai-tries hidden></div>
+        <p class="muted" data-ai-gone hidden>A foto deste uniforme não está mais guardada: vale o uniforme como foi salvo.</p>
+        <div class="te-fields" data-ai-adjust>
+          <div class="te-switch" role="group" aria-label="Peça">{% for key, label in (('front', 'Frente'), ('back', 'Costas'), ('shorts', 'Calção'), ('crest', 'Escudo'), ('erase', 'Apagar')) %}<button type="button" data-ai-piece="{{ key }}" aria-pressed="false">{{ label }}</button>{% endfor %}</div>
+          <div class="te-photo" data-ai-photo><img alt="Foto enviada"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+          <label class="check" data-ai-use-row><input type="checkbox" data-ai-use><span data-ai-use-text></span></label>
+          <label class="check" data-ai-cover-row><input type="checkbox" data-ai-cover><span>Apagar os números, nomes e patrocínios que a IA achou</span></label>
+          <div class="te-colors">{% for key, label in (('collar', 'Gola'), ('sleeve', 'Mangas'), ('cuff', 'Punho'), ('shorts', 'Calção'), ('socks', 'Meião')) %}<label>{{ label }}<input type="color" data-ai-color="{{ key }}"></label>{% endfor %}<label>Goleiro<input type="color" data-field="keeper"></label></div>
+        </div>
+      </div>
+      <script type="application/json" data-tries>{{ ai|tojson }}</script>
+    </div>{% endif %}
+    <fieldset{% if not editing %} inert{% endif %}><legend>Número</legend>
+      <div class="te-row te-number"><label>Fonte<select data-field="font"></select></label><label>Cor<input type="color" data-field="number"></label></div>
+      <canvas data-digits width="69" height="12" role="img" aria-label="Os algarismos na fonte escolhida"></canvas>
+      <p class="muted" data-number-note hidden>Esta cor quase some no calção, que usa o mesmo número.</p></fieldset>
   </div>
   <div class="te-preview"><h2 data-title>Uniforme 1</h2><canvas data-preview width="610" height="300" role="img" aria-label="Uniforme de frente, de costas e do goleiro"></canvas>
     <details><summary>Ver a camisa aberta</summary><canvas data-sheet width="128" height="256"></canvas></details></div>
   {% if editing %}<div class="card-actions"><button data-save disabled>Salvar uniformes</button></div>{% endif %}
   <script type="application/json" data-design>{{ design|tojson }}</script><script type="application/json" data-flag>{{ flag_design|tojson }}</script>
 </form>{% endif %}
-<script src="{{ url_for('static', filename='js/team-kit.js', v='20270104a') }}" data-map="{{ url_for('team_editor.kit_map') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-kit-ai.js', v='20270101a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-kit.js', v='20270108a') }}" data-map="{{ url_for('team_editor.kit_map') }}" defer></script>
 {% endblock %}

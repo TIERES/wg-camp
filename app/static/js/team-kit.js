@@ -1,5 +1,5 @@
 // Uniformes do time (/temporada/<id>/uniformes) e as camisas dos cards (/temporada).
-// Os dois modos terminam no mesmo lugar: a camisa aberta, um PNG de 128 x 256 com os pontos
+// Os três modos terminam no mesmo lugar: a camisa aberta, um PNG de 128 x 256 com os pontos
 // na posição em que o jogo os lê. O mapa (app/team_editor/kit.py: browser_map) diz, para cada
 // ponto, a parte, quanto ele escurece o tecido, a coluna da estampa e a cor original.
 (function () {
@@ -19,6 +19,23 @@
     xadrez: ['Xadrez', function (u, y) { return (Math.floor((u + 16) / 6) + Math.floor(y / 6)) % 2 === 0; }],
     laterais: ['Laterais', function (u) { return Math.abs(u) > 10; }]
   };
+  // Os algarismos da textura: dez de 6 x 12 pontos, em x 64, y 68. Cada um são 72 bits, linha por linha.
+  // As fontes Padrão, Redonda, Recortada e Moderna são as do jogo. As chaves são as de kit_ai.py (FONTS).
+  var DIGITS = { x: 64, y: 68, w: 6, h: 12 }, FONTS = {
+    padrao: ['Padrão', '7bfcf3cf3cf3cf3fde 71c30c30c30c30c30c 7bfcf30c739ce30fff fffcc31ce3830f3fde 30c618db6db6fff186 fffc30fbfcc30f3fde 7bfcf3c3eff3cf3fde fff0c30c738c618618 7bfcf3cde7b3cf3fde 7bfcf3cff7c30f3fde'],
+    quadrada: ['Quadrada', 'fffcf3cf3cf3cf3fff f3c30c30c30c30cfff fff0c30ffff0c30fff fff0c30df7c30c3fff cf3cf3cfffc30c30c3 fffc30c3ffc30c3fff fffc30c3fff3cf3fff fff0c30c30c30c30c3 fffcf3cffff3cf3fff fffcf3cfffc30c3fff'],
+    redonda: ['Redonda', '7b3cf3cf3cf3cf3cde 31c30c30c30c30c31e 7b7dc71c718c619fef 7b3edb0c60c36fbcde 08218639e5a6fc6186 75f79040e0c36fbcde 3996fbe3eefbedb6ce f7ffe108638e79c708 7b3cf3cdecf3cf3cde 7b3cf3cf37c36fbc9e'],
+    recortada: ['Recortada', '7df6db4d3cf6db6fbe 08638e18618c30c30c 7df0c30cf7b8c30fbe 7df0c30df7c6186fbe 0c738e69acfff8c30c 7dfc30c3ffc30c3ffe 7df618e3fff3cf3ffe 7df0c30c618c30c618 7df6db4dfff2db6fbe 7ffcf3cfffc7186fbe'],
+    moderna: ['Moderna', '7bfcf3cf3cf3cf3fde 61c30c30c30c30c30c 7bfcc318630c618fff 79f0c30de7c30c37de 18630c61b6dbfff0c3 fffc30fbf0c3cf3fde 7bfcf3c3eff3cf3fde fffcc30c618c30c618 7bfcf3cffff3cf3fde 7bfcf3cff7c3cf3fde'],
+    universitaria: ['Universitária', '7bfcf3cf3cf3cf3fde 31cf0c30c30c30cfff 7bfcc318c630c33fff fffcc638f0c3cf3fde 18e796db6dbffc63cf fffc30fbf0c3cf3fde 7bfcf3c3eff3cf3fde fffcc318630c618618 7bfcf3cde7b3cf3fde 7bfcf3cff7c30f3fde'],
+    fina: ['Fina', '7a186186186186185e 10c50410410410411f 7a184104210842083f 7a104104e04104185e 08618a2924a2fc2082 fe0820fa104104185e 7a182083e86186185e fc1042084104208208 7a186185e86186185e 7a18618617c104185e']
+  };
+  // As linhas do punho: manga curta, antebraço e capitão. As outras faixas são o braço da manga comprida, sem punho (como nos times do jogo).
+  var CUFFS = [78, 79, 140, 141, 154, 155, 233, 234];
+  function inked(font, x, y) {
+    var digit = Math.floor((x - DIGITS.x) / DIGITS.w), bit = (y - DIGITS.y) * DIGITS.w + (x - DIGITS.x) % DIGITS.w;
+    return parseInt((FONTS[font] || FONTS.padrao)[1].split(' ')[digit].charAt(bit >> 2), 16) >> (3 - bit % 4) & 1;
+  }
   function rgb(hex) { return [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); }); }
   function canvasOf(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
   function image(url) {
@@ -50,30 +67,33 @@
       else g.drawImage(sheet, side < 0 ? 8 : 40, 66, 12, 14, (side < 0 ? -8 : 0) * k, 0, 8 * k, 13 * k);
       g.restore();
     });
-    piece(0, 30, 32, 18, 8, 29, 28, 15);                                                          // calção
+    if (back) { piece(left + 38, 30, 26, 18, 8, 29, 22.75, 15); piece(left, 30, 6, 18, 30.75, 29, 5.25, 15); }   // calção
+    else piece(left + 6, 30, 32, 18, 8, 29, 28, 15);
     if (back) { piece(left + 38, 5, 26, 25, 8, 0, 22.75, 30); piece(left, 5, 6, 25, 30.75, 0, 5.25, 30); }      // o alto das costas é calção
     else piece(left + 6, 0, 32, 30, 8, 0, 28, 30);
     g.fillStyle = '#c68863'; g.fillRect(x + 12 * k, y + 44 * k, 6 * k, 3 * k); g.fillRect(x + 26 * k, y + 44 * k, 6 * k, 3 * k);
     piece(4, 48, 12, 18, 11.5, 47, 7, 14); piece(4, 48, 12, 18, 25.5, 47, 7, 14);                  // meião
   }
 
-  // Frente, costas e goleiro lado a lado, com o número na cor dele.
-  function paint(canvas, sheet, number) {
+  // Frente, costas e goleiro lado a lado, com o número na fonte e na cor da folha.
+  function paint(canvas, sheet) {
     var g = canvas.getContext('2d'), k = 4;
     g.clearRect(0, 0, canvas.width, canvas.height);
     ['Frente', 'Costas', 'Goleiro'].forEach(function (label, n) {
       var x = 26 + n * 190;
       mannequin(g, sheet, x, 40, k, n === 1, n === 2);
-      g.fillStyle = number; g.textAlign = 'center'; g.font = '800 ' + (n === 1 ? 56 : 18) + 'px system-ui,sans-serif';
-      if (n === 1) g.fillText('10', x + 22 * k, 40 + 20 * k);
-      else if (n === 0) g.fillText('10', x + 28 * k, 40 + 39 * k);
-      g.fillStyle = '#9ca3af'; g.font = '14px system-ui,sans-serif'; g.fillText(label, x + 22 * k, 20);
+      [1, 0].forEach(function (digit, i) {
+        var sx = DIGITS.x + digit * DIGITS.w;
+        if (n === 1) g.drawImage(sheet, sx, DIGITS.y, DIGITS.w, DIGITS.h, x + 15 * k + i * 30, 40 + 8 * k, 26, 52);
+        else if (n === 0) g.drawImage(sheet, sx, DIGITS.y, DIGITS.w, DIGITS.h, x + 26 * k + i * 11, 40 + 35 * k, 9, 18);
+      });
+      g.textAlign = 'center'; g.fillStyle = '#9ca3af'; g.font = '14px system-ui,sans-serif'; g.fillText(label, x + 22 * k, 20);
     });
   }
 
   // O time de outra pessoa: os uniformes como foram salvos.
   document.querySelectorAll('canvas[data-kit-view]').forEach(function (canvas) {
-    image(canvas.dataset.kitView).then(function (img) { if (img) paint(canvas, img, canvas.dataset.number); });
+    image(canvas.dataset.kitView).then(function (img) { if (img) paint(canvas, img); });
   });
   // Cards da temporada: só a camisa titular de frente.
   document.querySelectorAll('canvas[data-kit]').forEach(function (canvas) {
@@ -89,26 +109,46 @@
   if (first === second) second = first === '#ffffff' ? '#111827' : '#ffffff';
   function start(a, b) {
     return { mode: 'simple', pattern: 'lisa', shirt: a, shirt2: b, sleeve: a, collar: b, shorts: b, socks: a, keeper: '#f59e0b',
-      number: b, place: 'chest', image: '', painted: '' };
+      number: b, font: 'padrao', place: 'chest', image: '', painted: '', ai: null };
   }
   var design = { home: Object.assign(start(first, second), saved.home), away: Object.assign(start(second, first), saved.away) };
   var sheets = { home: null, away: null };
 
   function part(i) { return map[i * 6]; }
 
-  // Camisa aberta a partir das escolhas (o molde pintado, se houver, entra por cima das partes do time).
+  // As fotos do Modo IA, pelo número da tentativa. null: não está mais guardada.
+  var photos = {};
+  function photoUrl(id) { return form.dataset.photo.replace('/0.jpg', '/' + id + '.jpg'); }
+  function photoOf(id) {
+    photos[id] = photos[id] || image(photoUrl(id)).then(function (img) { return img && pixels(img, img.width, img.height); });
+    return photos[id];
+  }
+
+  // Camisa aberta a partir das escolhas (o molde pintado, se houver, entra por cima das partes do time). No Modo IA, a
+  // camisa e o calção são a foto recortada; sem a foto, vale o uniforme que já estava salvo.
   function compose(kit) {
-    return Promise.all([image(kit.image), kit.mode === 'advanced' ? image(kit.painted) : null]).then(function (loaded) {
+    var ai = kit.mode === 'ai' ? kit.ai : null;
+    return Promise.all([ai ? null : image(kit.image), kit.mode === 'advanced' ? image(kit.painted) : null, ai && photoOf(ai.id)]).then(function (loaded) {
+      return ai && !loaded[2] ? image(form.dataset[kit === design.home ? 'savedHome' : 'savedAway']).then(function (old) { return [null, old, null]; }) : loaded;
+    }).then(function (loaded) {
+      var cut = loaded[2] && KitPhoto.cut(loaded[2], ai);
       var out = new ImageData(W, H), d = out.data, colors = {}, number = rgb(kit.number);
       colors[COLLAR] = rgb(kit.collar); colors[SHORTS] = rgb(kit.shorts); colors[SLEEVE] = rgb(kit.sleeve);
       colors[SOCKS] = rgb(kit.socks); colors[KEEPER] = rgb(kit.keeper); colors[KEEPER_COLLAR] = [32, 32, 32];
+      if (ai) { colors[COLLAR] = rgb(ai.colors.collar); colors[SHORTS] = rgb(ai.colors.shorts); colors[SLEEVE] = rgb(ai.colors.sleeve); colors[SOCKS] = rgb(ai.colors.socks); }
+      var cuff = ai && rgb(ai.colors.cuff);
       var shirt = rgb(kit.shirt), shirt2 = rgb(kit.shirt2), pattern = (PATTERNS[kit.pattern] || PATTERNS.lisa)[1];
       var art = loaded[0] && pixels(loaded[0], loaded[0].width, loaded[0].height), print = kit.place === 'print';
       for (var i = 0; i < W * H; i++) {
         var p = part(i), shade = map[i * 6 + 1] / 255, x = i % W, y = (i - x) / W, o = i * 4, color;
+        if (x >= DIGITS.x && x < DIGITS.x + 10 * DIGITS.w && y >= DIGITS.y && y < DIGITS.y + DIGITS.h) p = inked(kit.font, x, y) ? NUMBER : EMPTY;
         if (p === EMPTY) continue;
         if (p === KEPT) color = [map[i * 6 + 3], map[i * 6 + 4], map[i * 6 + 5]];
         else if (p === NUMBER) color = number;
+        else if (cut && (p === SHIRT || cut.shorts && p === SHORTS && y >= 30 && y < 48 && x >= 6 && x < 38)) {
+          var dot = p === SHORTS ? cut.shorts[(y - 30) * 32 + map[i * 6 + 2]] : (x >= 6 && x < 38 ? cut.front : cut.back)[y * 32 + map[i * 6 + 2]];
+          color = dot.map(function (c) { return c * (.55 + .45 * shade); });      // a foto já tem as sombras dela
+        } else if (cuff && p === SLEEVE && CUFFS.indexOf(y) >= 0) color = cuff.map(function (c) { return c * shade; });
         else {
           var column = map[i * 6 + 2];
           color = (p === SHIRT ? (pattern(column - 16, y) ? shirt2 : shirt) : colors[p]).map(function (c) { return c * shade; });
@@ -138,7 +178,11 @@
   }
 
   function preview(sheet) {
-    paint(form.querySelector('[data-preview]'), sheet, design[side].number);
+    paint(form.querySelector('[data-preview]'), sheet);
+    var strip = form.querySelector('[data-digits]').getContext('2d'), kit = design[side], shorts = rgb(kit.mode === 'ai' && kit.ai ? kit.ai.colors.shorts : kit.shorts);
+    strip.clearRect(0, 0, 69, 12);
+    for (var d = 0; d < 10; d++) strip.drawImage(sheet, DIGITS.x + d * DIGITS.w, DIGITS.y, DIGITS.w, DIGITS.h, d * 7, 0, DIGITS.w, DIGITS.h);
+    form.querySelector('[data-number-note]').hidden = rgb(kit.number).reduce(function (sum, c, i) { return sum + Math.abs(c - shorts[i]); }, 0) > 90;
     var open = form.querySelector('[data-sheet]').getContext('2d');
     open.clearRect(0, 0, W, H); open.drawImage(sheet, 0, 0);
   }
@@ -159,6 +203,7 @@
     form.querySelector('[data-painted-clear]').hidden = !kit.painted;
     form.querySelector('[data-painted-note]').textContent = kit.painted ? 'Vale o molde enviado.' : 'Nenhum molde enviado: vale o uniforme do modo simples.';
     form.querySelector('[data-title]').textContent = (side === 'home' ? 'Uniforme 1' : 'Uniforme 2') + (advanced && kit.painted ? ' (molde pintado)' : '');
+    if (showAi) showAi();
     return refresh();
   }
 
@@ -190,7 +235,7 @@
     out.getContext('2d').drawImage(c, -x0, -y0);
     return out;
   }
-  var originals = { home: null, away: null };
+  var originals = { home: null, away: null }, showAi = null;
   function setImage(kit, source) {
     kit.image = (kit.place === 'print' ? shrinkTo(source, 32, 30, true) : shrinkTo(trim(source), 18, 14)).toDataURL('image/png');
   }
@@ -219,6 +264,7 @@
     return canvas;
   }
 
+  Object.keys(FONTS).forEach(function (key) { form.querySelector('[data-field=font]').add(new Option(FONTS[key][0], key)); });
   Object.keys(PATTERNS).forEach(function (key) { form.querySelector('[data-field=pattern]').add(new Option(PATTERNS[key][0], key)); });
   form.querySelector('[data-legend]').innerHTML = GUIDE.map(function (row) { return '<span><i style="background:' + row[2] + '"></i>' + row[1] + '</span>'; }).join('');
   form.querySelectorAll('[data-side]').forEach(function (b) { b.addEventListener('click', function () { side = b.dataset.side; show(); }); });
@@ -269,6 +315,96 @@
     }).catch(function () { complain(input, 'Não foi possível abrir essa imagem.'); });
   });
   form.querySelector('[data-painted-clear]').addEventListener('click', function () { design[side].painted = ''; show(); });
+  if (form.querySelector('[data-panel=ai]')) showAi = aiPanel(form.querySelector('[data-panel=ai]'));
+
+  // Modo IA: envia a foto, acompanha a leitura e deixa acertar os pontos e as cores. Devolve a função que atualiza o painel.
+  function aiPanel(panel) {
+    var NAMES = { home: 'Uniforme 1', away: 'Uniforme 2' }, tries = JSON.parse(panel.querySelector('[data-tries]').textContent);
+    var chosen = { home: null, away: null }, notes = { home: '', away: '' }, edited = {}, piece = 'front', timer = 0;
+    function q(name) { return panel.querySelector('[data-ai-' + name + ']'); }
+    var draw = KitPhoto.editor(q('photo'), function () { clearTimeout(timer); timer = setTimeout(refresh, 60); });
+
+    // Uma tentativa na tela: as peças, as cores e a fonte que a IA achou (ou como a pessoa deixou).
+    function use(key, id, result) {
+      var kit = design[key];
+      if (kit.ai) edited[kit.ai.id] = { ai: kit.ai, number: kit.number, font: kit.font };
+      if (edited[id]) Object.assign(kit, edited[id]);
+      else {
+        kit.ai = KitPhoto.spec(id, result);
+        kit.font = result.font || kit.font; kit.number = (result.colors || {}).number || kit.number;
+      }
+      kit.mode = 'ai';
+    }
+    function follow(key, id) {
+      fetch(photoUrl(id).replace('.jpg', '')).then(function (r) { if (!r.ok) throw r; return r.json(); }).then(function (answer) {
+        if (answer.status === 'running') { setTimeout(function () { follow(key, id); }, 2000); return; }
+        delete tries.running[key];
+        if (answer.status === 'done') {
+          tries.done.push({ id: id, side: key, result: answer.result });
+          notes[key] = answer.result.found ? 'Pronto. Confira e salve. Se algum ponto ficou fora do lugar, arraste.'
+            : 'A IA não encontrou uma camisa inteira nesta foto. Arraste os pontos para marcar à mão, ou tente com outra foto.';
+        } else {
+          tries.left[key]++;
+          notes[key] = (answer.result && answer.result.full ? 'O limite de uso da IA por hoje acabou e esta tentativa não foi gasta. Tente de novo amanhã' : 'A IA não respondeu e esta tentativa não foi gasta. Tente de novo mais tarde') + (design[key].ai ? '.' : ', ou arraste os pontos para marcar a camisa à mão.');
+        }
+        if (answer.status === 'done' || !design[key].ai) use(key, id, answer.status === 'done' ? answer.result : {});
+        show();
+      }).catch(function () { setTimeout(function () { follow(key, id); }, 5000); });      // a internet caiu: a leitura continua no servidor
+    }
+    function update() {
+      var kit = design[side], left = tries.left[side], busy = tries.running[side], other = Object.keys(tries.running).length && !busy, mine = tries.done.filter(function (t) { return t.side === side; });
+      if (kit.mode === 'ai' && !kit.ai && mine.length) { use(side, mine[mine.length - 1].id, mine[mine.length - 1].result); panel.closest('form').querySelector('[data-field=font]').value = kit.font; panel.closest('form').querySelector('[data-field=number]').value = kit.number; }
+      var ai = kit.ai;
+      q('left').textContent = 'Restam: ' + Object.keys(NAMES).map(function (key) { return NAMES[key] + ', ' + tries.left[key] + ' de ' + tries.limit; }).join(' · ') + '.';
+      q('go').textContent = 'Gerar ' + NAMES[side] + ' com IA'; q('go').disabled = !chosen[side] || !left || !!busy || !!other;
+      q('name').textContent = chosen[side] ? 'Foto escolhida: ' + chosen[side].name : '';
+      q('busy').hidden = !busy;
+      q('note').textContent = busy ? '' : other ? 'A IA está lendo a foto do outro uniforme. Espere terminar.' : [notes[side], !left ? 'Você já usou as ' + tries.limit + ' tentativas do ' + NAMES[side] + ' nesta temporada. Ainda dá para mudar os pontos e as cores.'
+        : ai || notes[side] ? '' : 'Nenhuma foto ainda: vale o uniforme do modo Simples.'].join(' ').trim();
+      q('result').hidden = !ai;
+      q('tries').hidden = mine.length < 2; q('tries').innerHTML = '';
+      mine.forEach(function (t, i) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Tentativa ' + (i + 1); b.setAttribute('aria-pressed', !!ai && ai.id === t.id);
+        b.addEventListener('click', function () { use(side, t.id, t.result); show(); }); q('tries').appendChild(b);
+      });
+      if (!ai) { draw(null); return; }
+      var img = q('photo').querySelector('img'), url = photoUrl(ai.id);
+      if (img.getAttribute('src') !== url) img.src = url;
+      photoOf(ai.id).then(function (found) { q('adjust').hidden = !found; q('gone').hidden = !!found; });
+      panel.querySelectorAll('[data-ai-piece]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.aiPiece === piece); });
+      q('use-row').hidden = piece === 'front';
+      if (piece !== 'front') { q('use').checked = ai.use[piece]; q('use-text').textContent = { back: 'Usar as costas da foto', shorts: 'Usar o calção da foto', crest: 'Usar o escudo da foto', erase: 'Apagar o que está neste quadro' }[piece]; }
+      q('cover-row').hidden = !ai.cover.length; q('cover').checked = ai.use.cover;
+      panel.querySelectorAll('[data-ai-color]').forEach(function (f) { f.value = ai.colors[f.dataset.aiColor]; });
+      draw(ai, piece, piece !== 'front' && !ai.use[piece]);
+    }
+
+    q('file').addEventListener('change', function () {
+      var input = this, at = side, file = input.files[0];
+      input.setCustomValidity('');
+      if (!file) return;
+      createImageBitmap(file).then(function (bitmap) {
+        var k = Math.min(1, 900 / Math.max(bitmap.width, bitmap.height)), c = canvasOf(Math.round(bitmap.width * k), Math.round(bitmap.height * k)), g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(bitmap, 0, 0, c.width, c.height);
+        c.toBlob(function (blob) { chosen[at] = { name: file.name, blob: blob }; notes[at] = ''; input.value = ''; update(); }, 'image/jpeg', .88);
+      }).catch(function () { complain(input, 'Não foi possível abrir essa imagem.'); });
+    });
+    q('go').addEventListener('click', function () {
+      var at = side, data = new FormData();
+      data.append('csrf_token', form.elements.csrf_token.value); data.append('lado', at); data.append('foto', chosen[at].blob, 'foto.jpg');
+      this.disabled = true;
+      fetch(form.dataset.ai, { method: 'POST', body: data }).then(function (r) { return r.json(); }).then(function (answer) {
+        if (answer.error) { notes[at] = answer.error; update(); return; }
+        tries.running[at] = answer.id; tries.left[at]--; notes[at] = ''; chosen[at] = null; update(); follow(at, answer.id);
+      }).catch(function () { notes[at] = 'Não foi possível enviar a foto. Confira a internet e tente de novo.'; update(); });
+    });
+    panel.querySelectorAll('[data-ai-piece]').forEach(function (b) { b.addEventListener('click', function () { piece = b.dataset.aiPiece; update(); }); });
+    q('use').addEventListener('change', function () { design[side].ai.use[piece] = this.checked; update(); refresh(); });
+    q('cover').addEventListener('change', function () { design[side].ai.use.cover = this.checked; refresh(); });
+    panel.querySelectorAll('[data-ai-color]').forEach(function (f) { f.addEventListener('input', function () { design[side].ai.colors[f.dataset.aiColor] = f.value; refresh(); }); });
+    Object.keys(tries.running).forEach(function (key) { follow(key, tries.running[key]); });
+    return update;
+  }
   form.addEventListener('submit', function (e) {
     if (form.dataset.sent) return;
     e.preventDefault();

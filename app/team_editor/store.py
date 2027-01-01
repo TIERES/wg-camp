@@ -173,6 +173,18 @@ CREATE TABLE IF NOT EXISTS editor_invites (
     created_at TEXT NOT NULL,
     PRIMARY KEY (season_id, player_id)
 );
+-- Modo IA dos uniformes (kit_ai.py). O limite é do jogador na temporada, não do time: sair e voltar não devolve tentativas.
+CREATE TABLE IF NOT EXISTS editor_kit_ai (
+    id INTEGER PRIMARY KEY,
+    season_id INTEGER NOT NULL REFERENCES editor_seasons(id) ON DELETE CASCADE,
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    side TEXT NOT NULL CHECK (side IN ('home', 'away')),
+    status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),      -- failed: a IA não respondeu, não conta
+    photo BLOB,
+    result TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS editor_kit_ai_player_idx ON editor_kit_ai (player_id, season_id);
 """
 # Os jogadores do mercado de uma temporada (p = editor_players); o parâmetro é o organizer_id dela.
 MARKET = "p.source IN (SELECT key FROM editor_sources WHERE organizer_id = ?)"

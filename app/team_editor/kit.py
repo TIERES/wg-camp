@@ -2,7 +2,7 @@
 
 O navegador monta a camisa aberta (PNG de 128 x 256, nos dois modos do editor) e o
 servidor só troca as partes do time - camisa, gola, mangas, calção, meião e a
-camisa do goleiro. O resto (números, braçadeira, chuteira) continua o do jogo.
+camisa do goleiro - e os algarismos (DIGITS). O resto (braçadeira, chuteira) continua o do jogo.
 """
 import struct
 
@@ -16,6 +16,7 @@ TEMPLATE = 10                # time da ISO base que serve de molde
 # Partes da textura (o mapa que o navegador recebe; static/js/team-kit.js usa os mesmos números).
 KEPT, SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR, NUMBER, EMPTY = range(10)
 TEAM_PARTS = (SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR)
+DIGITS = (64, 68, 124, 80)    # os algarismos de 0 a 9, de 6 x 12 pontos cada: cada uniforme tem a sua fonte
 HOME, AWAY = (0, 9, 1, 4), (2, 10, 3, 5)   # imagem de cima, de baixo, paleta, paleta do goleiro
 
 
@@ -156,6 +157,15 @@ def menu_shirt(pixels, spots):
                        collar, shorts, shorts, shorts, shorts, shirt)
 
 
+def draw_digits(pixels, drawn):
+    """Passa para a textura a fonte que veio no desenho (os pontos opacos). Sem nenhum ponto, fica a do molde."""
+    x0, y0, x1, y1 = DIGITS
+    spots = [y * WIDTH + x for y in range(y0, y1) for x in range(x0, x1)]
+    if any(drawn[i][3] > 127 for i in spots):
+        for i in spots:
+            pixels[i] = 2 if drawn[i][3] > 127 else 0
+
+
 def build_tex(template, home, away, home_number, away_number):
     """(arquivo TEX, camisa do menu em casa, camisa do menu fora).
 
@@ -167,6 +177,7 @@ def build_tex(template, home, away, home_number, away_number):
         for (top, bottom, colors, keeper), drawn, number in ((HOME, home, home_number), (AWAY, away, away_number)):
             pixels = bytearray(_image(data, heads, top) + _image(data, heads, bottom))
             spots = {k: v for k, v in parts(pixels).items() if pixels[k[1] * WIDTH + k[0]]}
+            draw_digits(pixels, drawn)
             used = {i for n, i in enumerate(pixels) if (n % WIDTH, n // WIDTH) not in spots} | {0, 1, 2}
             free = [i for i in range(256) if i not in used]
             wanted = {(x, y): to15(drawn[y * WIDTH + x]) or 0x421 for x, y in spots}

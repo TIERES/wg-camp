@@ -6,6 +6,7 @@ import random
 import struct
 import tempfile
 import unittest
+import urllib.error
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +14,7 @@ from unittest import mock
 
 from app import mailer, wallet
 from app.db import get_db, init_db, now
-from app.team_editor import brand, cards, catalog, chd, contracts, flags, formation, kit, lz, market, origins, pixels, starters, store, trade
+from app.team_editor import brand, cards, catalog, chd, contracts, flags, formation, kit, kit_ai, lz, market, origins, pixels, starters, store, trade
 from tests.test_tournament_store import add_player, make_app
 
 CSRF = "test-csrf"
@@ -71,6 +72,18 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(struct.unpack("<16H", colors)[0], 0)
         self.assertEqual([len(drawn[b]) for b in (flags.BIG, flags.MENU, flags.SMALL)], [1792, 320, 176])
         self.assertTrue(all(1 <= v <= 15 for piece in drawn.values() for v in piece))
+
+    def test_digits_come_from_the_drawing(self):
+        """A fonte do número: os pontos opacos do desenho. Um desenho sem algarismos deixa os do molde."""
+        x0, y0, x1, y1 = kit.DIGITS
+        before = bytearray([7]) * (kit.WIDTH * kit.HEIGHT)
+        pixels_, drawn = bytearray(before), [(0, 0, 0, 0)] * len(before)
+        kit.draw_digits(pixels_, drawn)
+        self.assertEqual(pixels_, before)
+        drawn[y0 * kit.WIDTH + x0] = drawn[0] = (9, 9, 9, 255)
+        kit.draw_digits(pixels_, drawn)
+        self.assertEqual((pixels_[y0 * kit.WIDTH + x0], pixels_[(y1 - 1) * kit.WIDTH + x1 - 1], pixels_[0]), (2, 0, 7))
+        self.assertEqual(sum(a != b for a, b in zip(pixels_, before)), (x1 - x0) * (y1 - y0))
 
     def test_brand_goes_to_the_menu_and_to_the_scoreboard(self):
         """A logo no menu e o selo AO VIVO como a última peça do placar, num disco de mentira."""
@@ -554,7 +567,7 @@ class SeasonTest(unittest.TestCase):
         self.assertIn(f'href="{base}/elenco" aria-label="Ver o time RAIO FC"', season)
         self.assertNotIn(">A5<", season)                       # sem nomes de jogadores no card
         for client in (self.client(self.players[1]), self.client(self.players[2]), self.client()):
-            for path, text in (("", "te-player"), ("elenco", "Venda fixa"), ("formacao", "te-view"), ("uniformes", 'data-number="#101010"')):
+            for path, text in (("", "te-player"), ("elenco", "Venda fixa"), ("formacao", "te-view"), ("uniformes", "data-kit-view")):
                 page = client.get(visit + path).get_data(as_text=True).split("<h1>")[1]
                 self.assertIn(text, page, path)
                 self.assertIn("Time de <strong>jog0</strong> · 23 jogadores", page)
@@ -710,6 +723,99 @@ class SeasonTest(unittest.TestCase):
         self.assertTrue(team["flag"] and team["home"] and team["away"])
         self.assertEqual(client.get(f"/temporada/time/{team['id']}/home.png").mimetype, "image/png")
         self.assertEqual(client.get(f"/temporada/time/{team['id']}/kit_design.png").status_code, 404)
+
+    def test_kit_ai_tries_are_limited_per_kit(self):
+        """Modo IA: duas tentativas para cada uniforme na temporada, e a que falha não conta."""
+        self.app.config["GEMINI_API_KEY"] = "chave-secreta"
+        client, page = self.client(self.players[0]), f"/temporada/{self.season}/uniformes"
+        points = {k: [100 * i + 100, 200 + 300 * (k.startswith("right"))] for i, k in enumerate(kit_ai.POINTS)}
+        answer = {"front": points, "back": None, "shorts": {"left_top": [1]}, "crest": [300, 400, 350, 1200], "font": "fina",
+                  "cover": [{"what": "numero", "box": [10, 10, 90, 90]}, {"what": "torta", "box": [9, 9, 9, 9]}, "x"],
+                  "color_shirt": "#FFCC00", "color_number": "vermelho"}
+
+        def send(side="home", data=b"\xff\xd8\xff-foto", token=CSRF, who=client):
+            sent = who.post(page + "/ia", data={"csrf_token": token, "lado": side, "foto": (io.BytesIO(data), "f.jpg")})
+            return sent.get_json() if sent.is_json else sent.status_code
+
+        def left():
+            return kit_ai.tries(self.db, self.season, self.players[0])["left"]
+        with mock.patch.object(kit_ai, "ask", return_value=answer) as ask:
+            self.assertIn("Foto não recebida", send(data=b"\x89PNG")["error"])
+            self.assertIn("Escolha o Uniforme", send("outro")["error"])
+            self.assertEqual(send(token="errado"), 400)
+            self.assertEqual((ask.call_count, left()), (0, {"home": 2, "away": 2}))
+            first = send()["id"]
+            ask.assert_called_once_with("chave-secreta", b"\xff\xd8\xff-foto")
+            got = client.get(f"/temporada/uniformes/ia/{first}").get_json()
+            result = got["result"]
+            self.assertEqual((got["status"], result["found"], result["front"]["left_top"], result["back"], result["shorts"]), ("done", True, [200, 100], None, None))
+            self.assertEqual((result["crest"], result["cover"], result["colors"], result["font"]), ([400, 300, 1000, 350], [[10, 10, 90, 90]], {"shirt": "#ffcc00"}, "fina"))
+            self.assertEqual(client.get(f"/temporada/uniformes/ia/{first}.jpg").data, b"\xff\xd8\xff-foto")
+            for other in (self.client(self.players[1]), self.client()):      # a foto e o resultado são só de quem enviou
+                self.assertIn(other.get(f"/temporada/uniformes/ia/{first}.jpg").status_code, (302, 404))
+                self.assertIn(other.get(f"/temporada/uniformes/ia/{first}").status_code, (302, 404))
+            ask.side_effect = kit_ai.AiDown("HTTP 503")
+            failed = send()["id"]
+            self.assertEqual((client.get(f"/temporada/uniformes/ia/{failed}").get_json()["status"], left()), ("failed", {"home": 1, "away": 2}))
+            self.assertEqual(client.get(f"/temporada/uniformes/ia/{failed}.jpg").status_code, 200)      # dá para marcar à mão
+            ask.side_effect = None
+            send()
+            self.assertEqual(client.get(f"/temporada/uniformes/ia/{failed}.jpg").status_code, 404)
+            self.assertIn("já usou as 2 tentativas do Uniforme 1", send()["error"])
+            self.assertEqual(left(), {"home": 0, "away": 2})
+            # Sair da temporada e voltar com outro time não devolve as tentativas.
+            self.db.execute("DELETE FROM editor_teams WHERE id = ?", (self.one["id"],))
+            self.db.commit()
+            store.join(self.db, self.season, self.players[0], "VOLTEI", "VOL")
+            self.assertIn("já usou", send()["error"])
+            self.assertIn("id", send("away"))
+            html = client.get(page).get_data(as_text=True)
+            self.assertIn("São 2 tentativas para o Uniforme 1 e 2 para o Uniforme 2 em toda a temporada", html)
+            self.assertNotIn("chave-secreta", html)
+            store.update_season(self.db, self.season, "closed")
+            self.assertIn("encerradas", send("away")["error"])
+
+    def test_kit_ai_waits_its_turn_and_recovers(self):
+        self.app.config["GEMINI_API_KEY"] = "k"
+        insert = "INSERT INTO editor_kit_ai (season_id, player_id, side, status, photo, at) VALUES (?, ?, 'home', 'running', x'ffd8ff', ?)"
+        self.db.execute(insert, (self.season, self.players[0], now()))
+        self.db.commit()
+        photo = lambda: mock.Mock(read=lambda _n: b"\xff\xd8\xff")
+        self.fails("ainda está lendo", lambda db: kit_ai.start(self.app, db, self.one, "away", photo()))
+        self.db.execute("UPDATE editor_kit_ai SET at = '2020-01-01'")      # o servidor reiniciou no meio
+        self.db.commit()
+        self.assertEqual(kit_ai.tries(self.db, self.season, self.players[0]), {"limit": 2, "left": {"home": 2, "away": 2}, "done": [], "running": {}})
+        for _ in range(kit_ai.HOURLY):
+            self.db.execute("INSERT INTO editor_kit_ai (season_id, player_id, side, status, at) VALUES (?, ?, 'home', 'failed', ?)", (self.season, self.players[0], now()))
+        self.db.commit()
+        self.fails("Espere uma hora", lambda db: kit_ai.start(self.app, db, self.one, "away", photo()))
+
+    def test_kit_ai_mode_needs_the_key(self):
+        client, page = self.client(self.players[0]), f"/temporada/{self.season}/uniformes"
+        self.assertNotIn('data-mode="ai"', client.get(page).get_data(as_text=True))
+        sent = client.post(page + "/ia", data={"csrf_token": CSRF, "lado": "home", "foto": (io.BytesIO(b"\xff\xd8\xff"), "f.jpg")})
+        self.assertIn("desligado", sent.get_json()["error"])
+        # Quem já salvou um uniforme no Modo IA continua podendo abrir e acertar.
+        self.db.execute("UPDATE editor_teams SET kit_design = ? WHERE id = ?", (json.dumps({"home": {"mode": "ai", "number": "#ffffff"}, "away": {}}), self.one["id"]))
+        self.db.commit()
+        html = client.get(page).get_data(as_text=True)
+        self.assertIn('data-mode="ai"', html)
+        self.assertIn("O Modo IA está desligado agora", html)
+
+    def test_kit_ai_falls_back_to_the_next_model(self):
+        good = {"candidates": [{"content": {"parts": [{"text": '{"front": null}'}]}}]}
+        down = urllib.error.HTTPError("u", 503, "x", {}, io.BytesIO(b"cheio"))
+        with mock.patch.object(kit_ai.urllib.request, "urlopen", side_effect=[down, io.BytesIO(json.dumps(good).encode())]) as call:
+            self.assertEqual(kit_ai.ask("segredo", b"foto"), {"front": None})
+        self.assertIn(kit_ai.MODELS[1], call.call_args[0][0].full_url)
+        self.assertNotIn("segredo", call.call_args[0][0].full_url)
+        for last, full in ((OSError("sem rede"), False), (None, True)):      # full: só se todos disserem que a cota acabou
+            down = [urllib.error.HTTPError("u", 429, "x", {}, io.BytesIO(b"cota")) for _ in kit_ai.MODELS]
+            down[-1] = last or down[-1]
+            with mock.patch.object(kit_ai.urllib.request, "urlopen", side_effect=down), self.assertRaisesRegex(kit_ai.AiDown, "429 cota") as caught:
+                kit_ai.ask("segredo", b"foto")
+            self.assertEqual(caught.exception.full, full)
+        self.assertFalse(kit_ai.clean({"front": None})["found"])
 
     def test_squad_cards_show_body_and_position_groups(self):
         # Altura: bits 20-25 (+148 cm); pé: bits 94-95.

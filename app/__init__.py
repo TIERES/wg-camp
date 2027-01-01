@@ -58,6 +58,7 @@ def create_app(test_config=None):
         # Base dos links enviados por e-mail (confirmação, nova senha), ex.
         # "https://we2002.wgs.dev.br" - atrás do Caddy o Flask só vê http.
         PUBLIC_URL=os.environ.get("ARENA17_PUBLIC_URL", ""),
+        GEMINI_API_KEY=os.environ.get("ARENA17_GEMINI_API_KEY", ""),      # Modo IA dos uniformes (team_editor/kit_ai.py); vazia = desligado
         SMTP_HOST=os.environ.get("ARENA17_SMTP_HOST", ""),
         SMTP_PORT=int(os.environ.get("ARENA17_SMTP_PORT", "587")),
         SMTP_USER=os.environ.get("ARENA17_SMTP_USER", ""),
