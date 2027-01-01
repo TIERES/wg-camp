@@ -12,8 +12,8 @@
 {% set here = url_for('team_editor.team_players', season_id=season.id, team_id=team.id) %}
 {% for title, inside in position_groups %}{% set group = players|selectattr('position', 'in', inside)|list %}{% if group %}
 <section class="te-group" id="elenco-{{ loop.index }}"><h2>{{ title }} <span class="badge">{{ group|length }}</span></h2>
-  {% call carousel(track_cls='per-3') %}{% for p in group %}{% call player_card(p) %}{% set d = selling.get(p.id) %}
-  <p class="te-owner mine">{{ 'O dono pagou W$ ' ~ p.paid if p.paid else ('Não custa nem se vende' if p.starter else 'Entrou sem custo') }}{% if p.pending %} · contrato a renovar{% endif %}</p>{{ price_note(p) }}{% if d %}{{ deal_state(d) }}{% endif %}
+  {% call carousel(track_cls='per-3', fit=false) %}{% for p in group %}{% set d = selling.get(p.id) %}{% call player_card(p, foot='O dono pagou W$ ' ~ p.paid if p.paid else ('Não custa nem se vende' if p.starter else 'Entrou sem custo')) %}
+  {% if p.pending %}<p class="te-owner">Contrato a renovar</p>{% endif %}{{ price_note(p) }}{% if d %}{{ deal_state(d) }}{% endif %}
   <div{% if not p.starter %} class="te-pair"{% endif %}><button type="button" class="danger te-small{{ ' te-wide' if p.starter }}" data-dialog="tirar" data-fill data-id="{{ p.id }}" data-name="{{ p.name }}" data-from="{{ p.teams or 'Sem time na ISO' }}" data-back="{{ (p.paid * 100)|wcash if p.paid }}"{% if d %} data-sale="{{ 'bid' if d.bids else 'open' }}"{% endif %} {% if not p.starter %} data-market="1"{% endif %} aria-label="Remover {{ p.name }} do elenco">Remover</button>{% if not p.starter %}{{ price_button(p) }}{% endif %}</div>{% endcall %}{% endfor %}{% endcall %}
 </section>{% endif %}{% endfor %}
 {% if not players %}<p class="muted">O elenco está vazio.</p>{% endif %}
@@ -24,8 +24,9 @@
 {% if groups|selectattr('total', 'gt', limit)|list %}<p class="muted">Cada grupo mostra até {{ limit }} jogadores, na ordem escolhida. Use os filtros para achar os outros.</p>{% endif %}
 {% for g in groups %}
 <section class="te-group" id="grupo-{{ g.number }}"><h2>{{ g.title }} <span class="badge">{{ g.total }}</span></h2>
-  {% call carousel(track_cls='per-3') %}{% for p in g.players %}{% call player_card(p) %}
-  {% if p.owner %}<p class="te-owner">{% if team and p.owner_id == team.id %}Já está neste time{% else %}Do time {{ team_tag(p.owner_id, p.owner) }}{% endif %}{% if p.listed %} · {{ 'em leilão' if p.listed == 'auction' else 'à venda' }}{% endif %}</p>
+  {% call carousel(track_cls='per-3', fit=false) %}{% for p in g.players %}
+  {% set foot %}{% if p.owner %}{% if team and p.owner_id == team.id %}Já está neste time{% else %}{{ team_tag(p.owner_id, p.owner) }}{% endif %}{% if p.listed %} · {{ 'em leilão' if p.listed == 'auction' else 'à venda' }}{% endif %}{% endif %}{% endset %}
+  {% call player_card(p, foot=foot) %}{% if p.owner %}
   {% elif p.person_key in variants %}{{ variant_note(variants[p.person_key], own=False) }}
   {% elif p.id in locked %}<p class="te-owner">Somente por sorteio</p>{% endif %}{{ price_note(p) }}
   {% if team and not p.owner and p.person_key not in variants %}<div class="te-pair">{{ price_button(p) }}<form method="post" action="{{ url_for('team_editor.team_player', season_id=season.id, team_id=team.id, action='incluir') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}#grupo-{{ g.number }}">{{ deal_button(why(p), 'Incluir', {'name': 'jogador', 'value': p.id, 'aria-label': 'Incluir ' ~ p.name ~ ', ' ~ p.teams}) }}</form></div>

@@ -28,7 +28,8 @@
   <fieldset class="te-radar"><legend>Cor no radar</legend>{% for name in ('Uniforme 1', 'Uniforme 2') %}<label><span><i class="te-dot" data-dot="{{ loop.index0 }}"></i> {{ name }}</span><select data-radar="{{ loop.index0 }}"{% if not editing %} disabled{% endif %}><option value="-1">Igual à camisa</option>{% for i, color, hex in radar %}<option value="{{ i }}" data-color="{{ hex }}">{{ color }}</option>{% endfor %}</select></label>{% endfor %}</fieldset>
   <script type="application/json" data-values>{{ data|tojson }}</script>
 </form>
-<script src="{{ url_for('static', filename='js/team-drag.js', v='20270104a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-card.js', v='20270106a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-drag.js', v='20270106a') }}" defer></script>
 <script src="{{ url_for('static', filename='js/team-formation.js', v='20270104a') }}" defer></script>
 {% endif %}
 {% endblock %}

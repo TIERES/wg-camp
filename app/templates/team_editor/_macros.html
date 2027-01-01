@@ -28,15 +28,30 @@
 {% if id in team_flags %}<span class="te-flag-mini"><img src="{{ url_for('team_editor.image', team_id=id, kind='flag', v=team_flags[id]) }}" alt="" loading="lazy"></span> {% endif %}{{ name }}
 {%- endmacro %}
 
-{# Card do jogador (elenco e mercado); o {% call %} é a ação, embaixo. #}
-{% macro player_card(p, price='') -%}
-<article class="te-player" data-name="{{ p.search }}" data-position="{{ p.position }}"{% if p.listed %} data-listed{% endif %}>
-  <header><span class="te-pos p{{ p.position }}" title="{{ position_names[p.position] }}">{{ positions[p.position] }}</span><h3>{{ p.name }}</h3>{% if not p.starter %}<strong>{{ price }}W$ {{ p.price }}</strong>{% endif %}</header>
+{# Card do jogador (elenco e mercado). À direita da foto, o preço de tabela e a ação, que é o {% call %}; foot: de quem ele é, na ponta de baixo. #}
+{% macro player_card(p, foot='') -%}
+{% set card = card_of(p) %}<article class="te-player" data-name="{{ p.search }}" data-position="{{ p.position }}"{% if p.listed %} data-listed{% endif %}>
+  <div class="te-fut {{ card.css }}"><div class="te-fut-in">
+  <div class="te-fut-top"><div class="te-fut-side"><strong class="te-note" title="Nota na posição dele, de 40 a 99"><span class="visually-hidden">Nota </span>{{ card.note }}</strong><span class="te-fut-pos" title="{{ position_names[p.position] }}">{{ positions[p.position] }}</span>{% if card.flag %}<img class="te-fut-flag" src="{{ url_for('static', filename='flags/' ~ card.flag) }}" width="40" height="27" alt="" loading="lazy">{% endif %}<small class="te-fut-kind">{{ card.kind }}</small></div>
+  <img class="te-face" src="{{ card.src }}" width="168" height="184" alt="" loading="lazy" decoding="async">
+  <div class="te-fut-act">{% if not p.starter %}<strong class="te-price" tabindex="-1" data-tip="Preço de tabela"><span class="visually-hidden">Preço de tabela: </span>W$ {{ p.price }}</strong>{% endif %}<div class="te-fut-do">{{ caller() }}</div></div></div>
+  <h3>{{ p.name }}</h3>
   <p class="te-from" title="{{ p.teams or 'Sem time na ISO' }}">{{ p.teams or 'Sem time na ISO' }}</p>
   <dl class="te-body"><div><dt>Altura</dt><dd>{{ p.height }} cm</dd></div><div><dt>Pé preferido</dt><dd>{{ feet[p.foot] }}</dd></div><div><dt>Origem</dt><dd>{{ sources[p.source] }}</dd></div></dl>
   <dl class="te-skills">{% for i in game_order %}<div><dt>{{ skill_names[i][1] }}</dt><dd class="s{{ p.skills[i] }}">{{ p.skills[i] + skill_base }}</dd></div>{% endfor %}</dl>
-  {{ caller() }}
+  <p class="te-foot"{% if foot %} title="{{ foot|striptags }}"{% endif %}>{{ foot }}</p>
+  </div></div>
 </article>
+{%- endmacro %}
+
+{# Uma explicação na dica do (i), que abre embaixo dele. #}
+{% macro tip(text) -%}
+<span class="tip-badge te-info" tabindex="0" role="note" aria-label="{{ text }}" data-tip="{{ text }}">i</span>
+{%- endmacro %}
+
+{# O que quer dizer a cor do card (cards.kind). #}
+{% macro kinds_tip() -%}
+{{ tip('A nota compara o jogador com os da mesma posição. Bronze: até 64. Prata: de 65 a 74. Ouro: de 75 a 89. Raro: tem uma habilidade 19 ou duas 18. Preto (Alto nível): só por sorteio. Azul (Craque) e branco (Lenda): nota 90 ou mais.') }}
 {%- endmacro %}
 
 {# O filtro do mercado (pages.market_groups). clear: a página sem filtro. #}
@@ -55,7 +70,7 @@
 
 {# A outra versão do jogador que o time já tem (trade.variants), que impede a compra. own: é o time de quem está vendo. #}
 {% macro variant_note(other, own=True) -%}
-<p class="te-owner">{{ ('Você' if own else 'O time') ~ ' está ganhando o leilão de uma variante' if other.leading else 'Uma variante já existe no ' ~ ('seu ' if own else '') ~ 'elenco' }}: {{ other.teams or 'sem time na ISO' }}</p>
+<p class="te-owner te-variant" title="{{ other.teams or 'sem time na ISO' }}">{{ ('Você' if own else 'O time') ~ ' está ganhando o leilão de uma variante' if other.leading else 'Uma variante já existe no ' ~ ('seu ' if own else '') ~ 'elenco' }}: {{ other.teams or 'sem time na ISO' }}</p>
 {%- endmacro %}
 
 {# Botão de compra ou lance; why: o motivo de não poder, na dica (ao passar o mouse, tocar ou focar). #}
@@ -74,7 +89,7 @@
 <form method="post" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='cancelar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}"><button class="secondary te-small" aria-label="Cancelar a venda de {{ d.name }}">Cancelar venda</button></form>
 {%- endmacro %}
 
-{% macro head() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team-editor.css', v='20270105b') }}">{% endmacro %}
+{% macro head() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team-editor.css', v='20270106f') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/player-card.css', v='20270106f') }}">{% endmacro %}
 
 {% macro access_label(season) %}{{ {'public': 'Pública', 'friends': 'Somente amigos', 'invited': 'Somente convidados'}[season.access] }}{% endmacro %}
 

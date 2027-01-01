@@ -13,7 +13,7 @@ from unittest import mock
 
 from app import mailer, wallet
 from app.db import get_db, init_db, now
-from app.team_editor import brand, catalog, chd, contracts, flags, formation, kit, lz, market, origins, pixels, starters, store, trade
+from app.team_editor import brand, cards, catalog, chd, contracts, flags, formation, kit, lz, market, origins, pixels, starters, store, trade
 from tests.test_tournament_store import add_player, make_app
 
 CSRF = "test-csrf"
@@ -235,6 +235,54 @@ class EngineTest(unittest.TestCase):
         for position in range(8):
             for level in range(8):
                 self.assertTrue(3 <= cost(position, level) <= 50)
+
+    def test_card_look_reads_the_game_bits(self):
+        # O Pelé de 1962 da ISO de lendas: cabelo curto e rente, sem barba, pele escura.
+        self.assertEqual(cards.look(bytes.fromhex("460170a56b587dfff37fdb84")), (20, 0, 3, 0, 0))
+        every = (31, 6, 3, 7, 6)
+        hair, beard, skin, hair_color, beard_color = every
+        attr = bytes(((hair & 15) << 4, hair >> 4 | hair_color << 1 | beard << 5, beard_color << 1, 0, skin, *[0] * 7))
+        self.assertEqual(cards.look(attr), every)
+        self.assertEqual(cards.look(b"\xff" * 12), every)      # 7 não existe na barba nem na cor dela: fica a última
+
+    def test_card_photo(self):
+        def photo(code):
+            width, height, points = pixels.read_png(cards.png(code), (cards.WIDTH, cards.HEIGHT))
+            return points
+        plain, other = photo("20-0-0-0-0-102030"), photo("20-0-3-0-0-102030")
+        self.assertEqual(plain[0][3], 0)                        # fundo transparente
+        self.assertIn((0x10, 0x20, 0x30, 255), plain)           # a camisa do time
+        self.assertEqual([p[3] for p in plain], [p[3] for p in other])      # a pele só muda a cor
+        self.assertNotEqual(plain, other)
+        self.assertNotEqual(plain, photo("20-5-0-0-0-102030"))
+        self.assertIn((0x30, 0x30, 0x30, 255), plain)           # cabelo preto
+        for code in ("32-0-0-0-0-102030", "1-7-0-0-0-102030", "1-0-4-0-0-102030", "1-0-0-8-0-102030", "1-0-0-0-7-102030", "1-0-0-0-0-10203", "1-0-0-0-0-10203g", "", "../1"):
+            self.assertIsNone(cards.png(code), code)
+        for hair in range(cards.HAIRS):
+            self.assertTrue(cards.png(f"{hair}-{hair % cards.BEARDS}-1-1-1-ffffff"))
+
+    def test_card_rating_and_kind(self):
+        def player(position, level, **changes):
+            return {"position": position, "skills": [level] * 16, "price": 20, "price_fixed": 0, "source": "pw26", **changes}
+        for position in range(8):
+            notes = [cards.rating(player(position, level)) for level in range(8)]
+            self.assertEqual(notes, sorted(notes))
+            self.assertTrue(all(cards.LOW <= note <= cards.HIGH for note in notes))
+            # A régua é da posição: o jogador do meio vale 65 em qualquer uma.
+            with mock.patch.object(catalog, "worth", return_value=cards.SCALE[position][0]):
+                self.assertEqual(cards.rating(player(position, 4)), 65)
+        # Preço corrigido pelo organizador: a nota acompanha.
+        cheap, fixed = player(6, 3), player(6, 3, price=50, price_fixed=1)
+        self.assertLess(cards.rating(cheap), cards.rating(fixed))
+        common, strong, twice = [4] * 16, [4] * 15 + [7], [4] * 14 + [6, 6]
+        for note, skills, limits, legends, expected in (
+                (64, common, {}, False, ("k-bronze", "Bronze")), (65, common, {}, True, ("k-prata", "Prata")), (75, common, {}, False, ("k-ouro", "Ouro")),
+                (74, strong, {}, False, ("k-prata k-raro", "Prata rara")), (89, twice, {}, False, ("k-ouro k-raro", "Ouro raro")),
+                (80, strong, {6: 20}, True, ("k-ouro k-elite", "Alto nível")), (80, common, {6: 21}, False, ("k-ouro", "Ouro")),
+                (90, common, {6: 20}, False, ("k-craque", "Craque")), (99, strong, {}, True, ("k-lenda", "Lenda"))):
+            self.assertEqual(cards.kind(dict(player(6, 4), skills=skills), note, limits, legends), expected)
+        # O elenco inicial não entra no sorteio: nunca é de alto nível.
+        self.assertEqual(cards.kind(dict(player(6, 4), source=starters.SOURCE), 70, {6: 1}, False)[1], "Prata")
 
     def test_namesakes(self):
         def one(name, price, level, position=6, height=180):
@@ -650,6 +698,46 @@ class SeasonTest(unittest.TestCase):
             self.assertIn("No seu time", card)
             self.assertNotIn("Comprar", card)
 
+    def test_player_card(self):
+        add_catalog(self.db, "Arda", attr="460170a56b587dfff37fdb84", price=10, teams="Real Madrid · Turkiye")
+        add_catalog(self.db, "Danilo", price=10, teams="América 2026")
+        keeper = add_catalog(self.db, "Muralha", position=0, attr="400170a56b587dfff37fdb84", price=10, teams="Turquia 2002")
+        client, page = self.client(self.players[0]), f"/temporada/{self.season}/"
+
+        def card(path, name):
+            html = client.get(page + path).get_data(as_text=True)
+            return html[html.index(f'data-name="{name}"'):].split("</article>")[0]
+        free = card("mercado", "arda")
+        self.assertIn(f"/temporada/rosto/20-0-3-0-0-{cards.PLAIN}.png", free)
+        self.assertIn("flags/tr.svg", free)
+        # O preço e a ação ficam dentro do card, à direita da foto: antes do nome. Na ponta de baixo, de quem ele é.
+        top, rest = free.split("<h3>")
+        self.assertLess(top.index("te-face"), top.index("W$ 10"))
+        self.assertLess(top.index("W$ 10"), top.index(">Comprar</button>"))
+        self.assertIn('data-tip="Preço de tabela"', top)
+        self.assertNotIn("<button", rest)
+        self.assertIn('<p class="te-foot"></p>', rest)
+        self.assertNotIn("flags/", card("mercado", "danilo"))      # "América" é clube, não os Estados Unidos
+        # No time, a foto veste o uniforme dele, e o goleiro, o de goleiro. Cor inválida não chega ao endereço.
+        trade.buy(self.db, self.one, keeper)
+        design = {"home": {"shirt": "#0A7A2A", "keeper": "#f59e0b"}}
+        self.db.execute("UPDATE editor_teams SET kit_design = ? WHERE id = ?", (json.dumps(design), self.one["id"]))
+        self.db.commit()
+        for path in ("elenco", "mercado?situacao=todos"):
+            self.assertIn("/temporada/rosto/20-0-3-0-0-f59e0b.png", card(path, "muralha"))
+        self.assertIn('<p class="te-foot" title="No seu time">No seu time</p>', card("mercado?situacao=todos", "muralha"))
+        self.assertIn(">Vender</button>", card("elenco", "muralha").split("<h3>")[0])
+        self.assertEqual(client.get(page + "elenco").get_data(as_text=True).count("O primeiro time que pagar o seu preço leva."), 2)      # só no (i): a dica e o nome acessível
+        other = self.client(self.players[1]).get(page + "mercado?situacao=todos").get_data(as_text=True)      # nos outros, só a bandeira e o nome
+        self.assertIn(f'<p class="te-foot" title="{self.one["name"]}">{self.one["name"]}</p>', other)
+        self.db.execute("UPDATE editor_teams SET kit_design = ? WHERE id = ?", (json.dumps({"home": {"keeper": '"><b>'}}), self.one["id"]))
+        self.db.commit()
+        self.assertIn(f"-{cards.PLAIN}.png", card("elenco", "muralha"))
+        photo = self.app.test_client().get(f"/temporada/rosto/20-0-3-0-0-{cards.PLAIN}.png")      # sem login: a página do time é pública
+        self.assertEqual((photo.status_code, photo.mimetype), (200, "image/png"))
+        self.assertIn("immutable", photo.headers["Cache-Control"])
+        self.assertEqual(self.app.test_client().get("/temporada/rosto/99-0-0-0-0-ffffff.png").status_code, 404)
+
     def test_market_groups_show_up_to_100(self):
         for i in range(120):
             add_catalog(self.db, f"Zaga{i:03}", position=1 + i % 2, price=10 + i)
@@ -738,7 +826,12 @@ class SeasonTest(unittest.TestCase):
         trade.take(self.db, self.two, trade.listings(self.db, self.season)[0]["listing_id"], 50)
         before = wallet.balance(self.db, self.players[1])
         client, base = self.client(self.players[1]), f"/temporada/{self.season}/"
-        self.assertIn('data-quick="40,00"', client.get(base + "elenco").get_data(as_text=True))
+        squad = client.get(base + "elenco").get_data(as_text=True)
+        self.assertIn('data-quick="40,00"', squad)
+        ask = squad[squad.index('id="vender-rapida"'):].split("</dialog>")[0]      # a pergunta antes de vender, com o próprio formulário
+        self.assertIn(f'action="{base}vender"', ask)
+        self.assertIn('name="tipo" value="rapida"', ask)
+        self.assertIn("Não dá para desfazer.", ask)
         page = client.post(base + "vender", data={"csrf_token": CSRF, "jogador": zico, "tipo": "rapida"}, follow_redirects=True).get_data(as_text=True)
         self.assertIn("Você recebeu W$40,00", page)      # 80% dos 50 que este dono pagou, não da tabela
         self.assertEqual(wallet.balance(self.db, self.players[1]) - before, 4000)

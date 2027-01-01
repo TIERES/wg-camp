@@ -3,7 +3,7 @@ fechamento do mercado, que gera a ISO e o campeonato."""
 import re
 from functools import wraps
 
-from flask import abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import abort, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
 
 from .. import images
 from ..db import get_db
@@ -12,9 +12,9 @@ from ..security import deny, validate_csrf
 from ..tournament import friends, store as tournaments
 from ..tournaments import PRIZE_SPLITS
 from ..wallet import format_cents, setting
-from . import catalog, championship, market, notices, store, trade
+from . import cards, catalog, championship, market, notices, store, trade
 from .flags import MAX_TEAMS
-from .pages import (MARKET_LIMIT, _attempt, _back, _iso_state, _season, admin_bp, bp, can_manage, change_namesake, check_base, market_groups, market_origins,
+from .pages import (MARKET_LIMIT, _attempt, _back, _iso_state, _season, admin_bp, bp, can_manage, card_of, change_namesake, check_base, market_groups, market_origins,
                     namesake_groups, start_generation)
 
 __all__ = ("admin_bp", "bp")
@@ -113,10 +113,11 @@ def namesakes(permit):
         change_namesake(db, permit["player_id"])
         return _back(url_for("team_editor.namesakes"))
     rows, total = namesake_groups(db, permit["player_id"])
+    g.editor_deck = cards.Deck(db, permit["player_id"])
     return render_template("team_editor/namesakes.html", groups=rows, total=total, data={
         "positions": catalog.POSITIONS, "skills": [name for _short, name in catalog.SKILLS], "order": catalog.GAME_ORDER,
         "base": catalog.SKILL_BASE, "feet": catalog.FEET,
-        "players": {p["id"]: {k: p[k] for k in ("name", "teams", "position", "price", "height", "foot", "skills")}
+        "players": {p["id"]: dict({k: p[k] for k in ("name", "teams", "position", "price", "height", "foot", "skills")}, card=card_of(p))
                     for group in rows for p in store.roster(group)}})
 
 

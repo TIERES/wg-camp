@@ -15,18 +15,28 @@
     document.addEventListener('click', function (e) {
       var button = e.target.closest('[data-sell]');
       if (!button) return;
-      var card = button.closest('.te-player'), from = card.querySelector('.te-from'), title = dialog.querySelector('[data-sell-from]');
+      var card = button.closest('.te-player');
       form.reset(); price.disabled = false;
       form.elements.jogador.value = button.dataset.sell;
       quick = button.dataset.quick; price.type = 'number'; price.value = button.dataset.price; kind();
       dialog.querySelector('[data-sell-name]').textContent = button.dataset.name;
       dialog.querySelector('[data-sell-price]').textContent = 'W$ ' + button.dataset.price;
       dialog.querySelector('[data-sell-paid]').textContent = 'W$ ' + button.dataset.paid;
-      title.textContent = title.title = from.textContent;
-      // Os status são os do card.
-      dialog.querySelector('[data-sell-status]').replaceChildren(...Array.from(card.querySelectorAll('.te-body, .te-skills'), function (n) { return n.cloneNode(true); }));
+      var copy = card.querySelector('.te-fut').cloneNode(true);
+      copy.querySelector('.te-fut-do').remove();      // só o card: o botão Vender abriria a janela de novo
+      dialog.querySelector('[data-sell-card]').replaceChildren(copy);
     }, true);
     form.addEventListener('change', function (e) { if (e.target.name === 'tipo') kind(); });
+    // A venda rápida não tem volta: pergunta antes, numa janela por cima, que tem o próprio formulário.
+    form.addEventListener('submit', function (e) {
+      if (form.elements.tipo.value !== 'rapida') return;
+      e.preventDefault();
+      var ask = document.getElementById('vender-rapida');
+      ask.querySelector('[name=jogador]').value = form.elements.jogador.value;
+      ask.querySelector('[data-quick-name]').textContent = dialog.querySelector('[data-sell-name]').textContent;
+      ask.querySelector('[data-quick-value]').textContent = 'W$' + quick;
+      ask.showModal();
+    });
   }
   document.addEventListener('click', function (e) {
     var button = e.target.closest('[data-release]');

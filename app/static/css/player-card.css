@@ -1,0 +1,69 @@
+/* O card do jogador da temporada (macro player_card), no estilo dos jogos de futebol: a silhueta de escudo, a foto montada
+   pelo servidor (app/team_editor/cards.py) e uma cor por tipo. Cada tipo só troca as variáveis:
+   --hi, --md, --lo: o metal, do claro ao escuro; --ink: o texto; --line: os fios; --rim: a borda. */
+.te-fut { --shield:polygon(0% 1.75rem,0.9% 1.66rem,2.1% 1.52rem,3.5% 1.35rem,5% 1.1rem,6.6% .82rem,8% .6rem,8.9% .48rem,9.6% .42rem,11% .42rem,13.4% .52rem,16.6% .68rem,20% .78rem,23.9% .79rem,28% .75rem,32% .66rem,35.6% .51rem,38.9% .32rem,42% .16rem,45.1% .08rem,48% .03rem,50% 0,52% .03rem,54.9% .08rem,58% .16rem,61.1% .32rem,64.4% .51rem,68% .66rem,72% .75rem,76.1% .79rem,80% .78rem,83.4% .68rem,86.6% .52rem,89% .42rem,90.4% .42rem,91.1% .48rem,92% .6rem,93.4% .82rem,95% 1.1rem,96.5% 1.35rem,97.9% 1.52rem,99.1% 1.66rem,100% 1.75rem,100% calc(100% - 3.3rem),99.5% calc(100% - 3.07rem),98.7% calc(100% - 2.75rem),97.5% calc(100% - 2.45rem),95.9% calc(100% - 2.23rem),93.9% calc(100% - 2.04rem),91% calc(100% - 1.85rem),86.6% calc(100% - 1.67rem),81.3% calc(100% - 1.49rem),76% calc(100% - 1.3rem),70.9% calc(100% - 1.09rem),65.7% calc(100% - .88rem),61% calc(100% - .66rem),56.6% calc(100% - .42rem),52.7% calc(100% - .17rem),50% 100%,47.3% calc(100% - .17rem),43.4% calc(100% - .42rem),39% calc(100% - .66rem),34.3% calc(100% - .88rem),29.1% calc(100% - 1.09rem),24% calc(100% - 1.3rem),18.7% calc(100% - 1.49rem),13.4% calc(100% - 1.67rem),9% calc(100% - 1.85rem),6.1% calc(100% - 2.04rem),4.1% calc(100% - 2.23rem),2.5% calc(100% - 2.45rem),1.3% calc(100% - 2.75rem),0.5% calc(100% - 3.07rem),0% calc(100% - 3.3rem));
+  position:relative; padding:3px; clip-path:var(--shield); background:var(--rim); color:var(--ink) }
+.te-fut-in { position:relative; display:grid; grid-template-rows:1fr; padding:1.5rem 1rem 1.5rem; clip-path:var(--shield); background:var(--face) }
+.te-fut-top { position:relative; display:grid; grid-template-columns:4.2rem minmax(0,1fr) 6.7rem; min-height:11.5rem }
+.te-fut-side { display:grid; justify-items:center; align-content:start; gap:.3rem; padding-top:.35rem; text-align:center }
+.te-note { font-size:2.7rem; line-height:.95; font-weight:800; letter-spacing:-.04em; font-variant-numeric:tabular-nums }
+.te-fut-pos { font-size:1.05rem; line-height:1.1; font-weight:700; letter-spacing:.04em }
+.te-fut-flag { width:40px; height:27px; object-fit:cover; border-radius:2px; box-shadow:0 0 0 1px #0004; margin-top:.15rem }
+.te-fut-kind { color:inherit; font-size:.72rem; line-height:1.15; font-weight:700; margin-top:.15rem }
+.te-face { align-self:end; justify-self:center; width:calc(100% + 1.5rem); max-width:none; height:9.6rem; margin-inline:-.75rem; object-fit:contain; object-position:50% 100% }
+/* À direita da foto: o preço e o que se faz com o jogador. Tudo na cor do card, porque o metal muda. */
+.te-fut-act { position:relative; z-index:1; display:grid; align-content:start; gap:.45rem; min-width:0; padding-top:.45rem }
+.te-price { position:relative; cursor:help; font-size:1.45rem; line-height:1.1; font-weight:800; text-align:center; white-space:nowrap; font-variant-numeric:tabular-nums }
+.te-fut-do { display:grid; grid-template-columns:minmax(0,1fr); gap:.4rem } .te-fut-do form { display:grid; gap:.4rem; margin:0 } .te-fut-do :is(button,.button) { width:100%; padding:.4rem .3rem; font-size:.8rem; line-height:1.2; text-align:center; text-wrap:balance; box-shadow:0 1px 3px #0006 }
+.te-fut-do :is(.te-pair,.te-contract) { display:grid; grid-template-columns:minmax(0,1fr); gap:.4rem } .te-fut-do form.te-bid { grid-template-columns:minmax(0,1fr) } .te-fut-do .te-bid input { text-align:center; font-weight:700 }
+.te-fut-do .te-owner { padding:0; color:inherit; font-size:.75rem; line-height:1.25; font-weight:600; text-wrap:balance; overflow-wrap:anywhere } .te-fut-do .te-variant { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; overflow:hidden }
+.te-fut-do .te-deal { display:grid; grid-template-columns:minmax(0,1fr); gap:.2rem; padding:.3rem .2rem; text-align:center; background:var(--band) } .te-fut-do .te-deal dt { font-size:.7rem; line-height:1.15 } .te-fut-do .te-deal dd { font-size:.8rem; line-height:1.2; overflow-wrap:anywhere }
+/* As dicas abrem para baixo e para dentro: o escudo corta o que sair dele. */
+.te-fut .te-why::after { left:auto; right:0; bottom:auto; top:calc(100% + .35rem); width:12.5rem }
+.te-price::after { content:attr(data-tip); position:absolute; z-index:5; top:calc(100% + .35rem); right:0; padding:.35rem .6rem; border-radius:6px; background:#431407; border:1px solid #ea580c; color:#fed7aa; font-size:.8rem; line-height:1.3; font-weight:400; box-shadow:0 4px 12px #0006; opacity:0; visibility:hidden; transition:opacity .12s; pointer-events:none } .te-price:is(:hover,:focus)::after { opacity:1; visibility:visible } .te-price:focus:not(:focus-visible) { outline:none }
+.te-foot { margin:.25rem 0 0; min-height:1.2rem; padding-inline:1.3rem; font-size:.8rem; line-height:1.2rem; font-weight:700; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.te-fut h3 { margin:0; padding-top:.45rem; border-top:2px solid var(--line); font-size:1.3rem; line-height:1.2; font-weight:800; text-align:center; text-transform:uppercase; letter-spacing:.02em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.te-fut .te-from { margin:0; color:inherit; text-align:center; font-size:.85rem }
+.te-fut dl, .te-fut dd { margin:0 } .te-fut dt, .te-fut dd { color:inherit }
+.te-fut .te-body { gap:.5rem; margin-top:.4rem; padding:.3rem .15rem; border-block:1px solid var(--line) } .te-fut .te-body div { min-width:0 } .te-fut .te-body dt { font-size:.72rem; line-height:1.2 } .te-fut .te-body dd { font-size:.85rem; line-height:1.25; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.te-fut .te-skills { grid-auto-columns:minmax(0,.84fr) minmax(0,1.16fr); column-gap:.8rem; margin-top:.3rem; font-size:.8rem; line-height:1.3rem }
+.te-fut .te-skills div { padding:0 .15rem 0 .25rem; align-items:center } .te-fut .te-skills div:nth-child(odd) { background:var(--band) }
+.te-fut .te-skills dt { overflow:hidden; text-overflow:ellipsis } .te-fut .te-skills dd { flex:none; min-width:1.55rem; border-radius:3px; line-height:1.1rem; text-align:center; font-weight:800 }
+.te-fut .te-skills :is(.s0,.s1,.s2) { color:inherit; opacity:.8; font-weight:600 } .te-fut .te-skills .s6 { color:var(--chip); background:var(--ink) } .te-fut .te-skills .s7 { color:#fff; background:#b91c1c }
+
+/* Metais: o comum é fosco e claro; o raro, mais vivo, com brilho e riscos. */
+.k-bronze { --hi:#ecd0b6; --md:#cfa27e; --lo:#b07f5a; --ink:#2b1204; --chip:#f6dfca; --line:#7a43204d; --rim:linear-gradient(160deg,#f3dcc8,#8d5a37 55%,#5f3519) }
+.k-prata { --hi:#e9ecef; --md:#c6ccd3; --lo:#a4acb6; --ink:#1b2430; --chip:#f4f6f8; --line:#4b55634d; --rim:linear-gradient(160deg,#ffffff,#8b949e 55%,#59616b) }
+.k-ouro { --hi:#f6ebba; --md:#e3cd80; --lo:#c9ab4f; --ink:#332200; --chip:#fbf1c8; --line:#7a560b4d; --rim:linear-gradient(160deg,#fff7d6,#b38d2c 55%,#74540d) }
+:is(.te-fut,.te-mini-fut) { --band:#00000012; --face:radial-gradient(120% 46% at 66% 14%,var(--hi),transparent),linear-gradient(180deg,var(--md),var(--hi) 62%,var(--md) 84%,var(--lo)) }
+.k-bronze.k-raro { --hi:#f2bd92; --md:#cf8450; --lo:#a8622f; --line:#5f28084d } .k-prata.k-raro { --hi:#fbfdff; --md:#b3bfcc; --lo:#7f8c9b } .k-ouro.k-raro { --hi:#ffe98a; --md:#efbf33; --lo:#c48d10; --line:#6b45064d }
+.k-raro { --band:#ffffff2e; --face:linear-gradient(112deg,transparent 24%,#ffffff66 36%,#ffffff14 43%,transparent 43.5%),repeating-linear-gradient(112deg,#ffffff14 0 2px,transparent 2px 9px),radial-gradient(90% 40% at 68% 16%,var(--hi),transparent),linear-gradient(180deg,var(--md),var(--hi) 64%,var(--md) 86%,var(--lo)) }
+/* Alto nível: preto, com o metal só atrás da foto: a nota, o preço e os avisos ficam no escuro, dos dois lados. */
+.k-elite { --ink:#f3dfa0; --chip:#17130a; --line:#d9b23c80; --band:#ffffff12; --g1:#ffe27a; --g2:#d09a1c; --g3:#6d4a06; --rim:linear-gradient(160deg,var(--g1),var(--g2) 40%,var(--g3) 75%,var(--g1));
+  --hex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0v8L0 16v16l14 8v8M14 8l14 8v16l-14 8' fill='none' stroke='%23fff' stroke-opacity='.1'/%3E%3C/svg%3E");
+  --glow:linear-gradient(103deg,#0c0b09 27%,var(--g3) 36%,var(--g2) 44%,var(--g1) 49%,var(--g2) 55%,var(--g3) 62%,#0c0b09 70%); --face:var(--hex),var(--glow) }
+.k-elite .te-fut-in { background:var(--hex),linear-gradient(180deg,#0c0b09,#1d1910 70%,#0c0b09) } .k-elite .te-fut-top::before { content:""; position:absolute; z-index:-1; inset:-1.5rem -1rem 0; background:var(--face) }
+.k-prata.k-elite { --ink:#e8edf2; --chip:#14181d; --line:#b6c0ca80; --g1:#ffffff; --g2:#a3aeba; --g3:#48525d } .k-bronze.k-elite { --ink:#f5cfae; --chip:#1b0f07; --line:#c9814d80; --g1:#f6bd8d; --g2:#b46a34; --g3:#5c2d0f }
+/* Nota 90 ou mais: azul, e branco com ouro nas ISOs de lendas. */
+.k-craque { --ink:#eef5ff; --chip:#0a2472; --line:#8fc0ff80; --band:#ffffff17; --rim:linear-gradient(160deg,#e3f1ff,#3f86f0 45%,#0a2b80 75%,#9fceff);
+  --face:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0v8L0 16v16l14 8v8M14 8l14 8v16l-14 8' fill='none' stroke='%23fff' stroke-opacity='.16'/%3E%3C/svg%3E"),radial-gradient(75% 34% at 68% 18%,#7cc4ff,#2f77ea 55%,transparent),linear-gradient(180deg,#1747b8,#0c2f8c 55%,#071c5c) }
+.k-lenda { --ink:#4d3804; --chip:#fffaf0; --line:#c9a13c; --band:#c9a13c26; --rim:linear-gradient(160deg,#fff3c4,#d2a534 40%,#8d680f 75%,#f5d67a);
+  --face:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0v8L0 16v16l14 8v8M14 8l14 8v16l-14 8' fill='none' stroke='%23b8902c' stroke-opacity='.16'/%3E%3C/svg%3E"),radial-gradient(70% 32% at 68% 18%,#f7e3a4,transparent),linear-gradient(180deg,#ffffff,#fbf6e8 60%,#f1e3b8) }
+@media (max-width:380px) { .te-fut .te-skills { column-gap:.5rem; font-size:.75rem } }
+/* Card estreito: as colunas dos lados encolhem, para a foto caber. */
+@container te-card (max-width:20.2rem) { .te-fut-top { grid-template-columns:3.5rem minmax(0,1fr) 5.9rem } .te-note { font-size:2.3rem } .te-price { font-size:1.25rem } .te-fut-do .te-deal dd { font-size:.72rem } .te-foot { padding-inline:.9rem; font-size:.74rem } .te-fut .te-skills { column-gap:.5rem; font-size:.75rem } }
+/* Na janela Vender do celular, o card é mais baixo, para o formulário aparecer. */
+@media (max-width:700px) { .te-sell-card .te-fut-top { min-height:7rem } .te-sell-card .te-face { width:100%; height:7rem; margin-inline:0 } .te-sell-card .te-note { font-size:2rem } .te-sell-card .te-fut-flag { width:30px; height:20px } }
+
+/* O card é o escudo: a moldura dos outros cards do site sai, e os da mesma linha ficam da mesma altura. */
+.te-player, .te-sell-card { container:te-card / inline-size } .te-player { padding:0; background:none; border:0 } .te-fut { display:grid }
+@media (min-width:860px) and (max-width:960px) { .te-group .carousel-track.per-3 > * { flex-basis:calc((100% - 1rem) / 2) } }
+/* As setas ficam na altura do nome: mais acima, cobririam os botões. Nos leilões, o alto do card é maior. */
+.te-group .carousel { --carousel-arrow-top:15rem } #leiloes .carousel { --carousel-arrow-top:17.4rem }
+.te-info.tip-badge { margin:0 0 0 .5rem } h2 > .te-info.tip-badge { vertical-align:.25em } .te-info.tip-badge::after { right:auto; left:50%; top:calc(100% + .4rem); transform:translateX(-40%); max-width:min(19rem, 70vw); z-index:5 }
+/* Na janela Vender, a dica se prende à linha da opção, para não passar da borda no celular. */
+.te-kind > div { position:relative } .te-kind .te-info.tip-badge { position:static; margin:0 } .te-kind .te-info.tip-badge::after { left:0; transform:none; max-width:100% }
+
+/* A miniatura, nas comparações (team-card.js). */
+.te-mini-fut { position:relative; display:block; width:4.6rem; height:4.9rem; margin:0 0 .3rem auto; overflow:hidden; border-radius:6px 6px 10px 10px; background:var(--face); color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--line) }
+.te-mini-fut img { position:absolute; right:-.35rem; bottom:0; height:4.3rem; width:auto } .te-mini-fut b { position:absolute; left:.3rem; top:.2rem; font-size:1.05rem; line-height:1; font-weight:800 }

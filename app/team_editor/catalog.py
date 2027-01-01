@@ -82,10 +82,14 @@ RULE = (
 )
 
 
+def worth(player):
+    """O valor do jogador na régua, sem os limites. Só se compara dentro da mesma posição."""
+    return sum(c * v for c, v in zip(RULE[player["position"]], player["skills"] + [1]))
+
+
 def price(player):
     """A régua vai de 5 a 99; o preço é ela reduzida na mesma proporção, para o mais caro custar MAX_PRICE."""
-    value = sum(c * v for c, v in zip(RULE[player["position"]], player["skills"] + [1]))
-    return round(max(5, min(99, value)) * MAX_PRICE / 99)
+    return round(max(5, min(99, worth(player))) * MAX_PRICE / 99)
 
 
 def normal(name):

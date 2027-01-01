@@ -27,7 +27,7 @@ function teamDrag(root, how) {
     top.append(cell('th', ''));
     players.forEach(function (p) {
       var th = cell('th', p.name);
-      th.append(cell('small', how.data.positions[p.position] + ' · W$ ' + p.price)); top.append(th);
+      th.prepend(teamCard(p.card)); th.append(cell('small', how.data.positions[p.position] + ' · W$ ' + p.price)); top.append(th);
     });
     [['Altura', function (p) { return p.height + ' cm'; }], ['Pé preferido', function (p) { return how.data.feet[p.foot]; }]].forEach(function (line) {
       var row = body.insertRow();

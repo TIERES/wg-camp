@@ -148,11 +148,13 @@ NATIONAL_ALIASES = {
     "alemania": "germany", "japon": "japan", "francia": "france", "espana": "spain", "suiza": "switzerland",
     "gales": "wales", "camerun": "cameroon", "marruecos": "morocco", "rumania": "romania", "rusia": "russia",
     "belgique": "belgium", "deutschland": "germany", "nippon": "japan", "brasil": "brazil",
+    "turkiye": "turkey", "cape verde": "cabo-verde", "dr congo": "congo-dr", "fiji island": "fiji", "new zeland": "new-zealand",
+    "caledonia": "new-caledonia", "papua n gui": "papua-new-guinea", "saud arabia": "saudi-arabia", "southafrica": "south-africa",
 }
 _TRUNCATED_MIN = 10  # nome cortado pelo jogo ("United Arab Emir"): vale o começo, se só uma seleção bater
 
 
-def _national_keys(db):
+def national_keys(db):
     """{nome comparável: linha da seleção} - o da base, o do source_key e os apelidos."""
     rows = db.execute("SELECT * FROM teams WHERE kind = 'national' AND is_active = 1 ORDER BY id").fetchall()
     by_slug, keys = {}, {}
@@ -170,14 +172,15 @@ def _national_keys(db):
     return keys
 
 
-def find_national(db, name):
+def find_national(db, name, keys=None):
     """A seleção da base com o nome que o jogo mostra (português, inglês, espanhol ou
     apelido; sem acentos, maiúsculas e pontuação), ou None. Nome cortado pelo jogo
-    (a partir de _TRUNCATED_MIN letras) vale pelo começo, quando só uma seleção bate."""
+    (a partir de _TRUNCATED_MIN letras) vale pelo começo, quando só uma seleção bate.
+    keys: national_keys, para quem procura vários nomes de uma vez."""
     wanted = " ".join(re.sub(r"[^a-z0-9 ]", " ", plain_name(name)).split())
     if len(wanted) < 2:
         return None
-    keys = _national_keys(db)
+    keys = keys or national_keys(db)
     if wanted in keys:
         return keys[wanted]
     if len(wanted) >= _TRUNCATED_MIN:

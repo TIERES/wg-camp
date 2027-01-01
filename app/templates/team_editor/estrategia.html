@@ -31,7 +31,8 @@
   {% if editing %}<p class="muted">As mudanças são salvas sozinhas.</p>{% endif %}
   <script type="application/json" data-values>{{ data|tojson }}</script>
 </form>
-<script src="{{ url_for('static', filename='js/team-drag.js', v='20270104a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-card.js', v='20270106a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-drag.js', v='20270106a') }}" defer></script>
 <script src="{{ url_for('static', filename='js/team-plan.js', v='20270104a') }}" defer></script>
 {% endif %}
 {% endblock %}
