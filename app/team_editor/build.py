@@ -164,6 +164,7 @@ def build(base_iso, base_chd, target, teams, cache, sounds, stadium=None, progre
             progress(6, "Bandeiras")
             flags.write(patch, [read_png(t["flag"], flags.SHEET)[2] for t in teams], cluts, stadium)
             brand.write(patch)
+            formation.install(patch)
             template = kit.open_tex(disc, kit.TEMPLATE)
             for t, team in enumerate(teams):
                 progress(20 + 60 * t // len(teams), f"Elenco e uniformes: {team['name']}")

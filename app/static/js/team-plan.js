@@ -1,10 +1,10 @@
-// Cobranças e estratégia (/temporada/<id>/estrategia): cada cobrança vai para um titular (arrastando, ou clicando nos dois e confirmando) e cada botão do controle até uma estratégia.
+// Cobranças e estratégia (/temporada/<id>/estrategia): cada cobrança vai para um titular (arrastando, ou clicando nos dois e confirmando) e cada botão do controle até uma estratégia. As duas últimas estratégias trocam o time de esquema, o da lista ao lado do nome.
 (function () {
   var form = document.querySelector('[data-plan]');
   if (!form) return;
   var data = JSON.parse(form.querySelector('[data-values]').textContent), now = data.current, view = !('save' in form.dataset);      // view: só para ver
   var eleven = now.lineup.slice(0, 11), takers = now.kickers.map(function (slot) { return eleven[slot]; });
-  var buttons = now.buttons.slice(), byId = {}, list = form.querySelector('[data-starters]');
+  var buttons = now.buttons.slice(), formations = now.formations.slice(), byId = {}, list = form.querySelector('[data-starters]');
   var kicks = form.querySelectorAll('[data-kick]'), pads = form.querySelectorAll('[data-pad]');
   data.players.forEach(function (p) { byId[p.id] = p; });
 
@@ -32,8 +32,13 @@
     row.tabIndex = 0; row.setAttribute('role', 'button');
     row.append(...label(slot), el('span', 'te-duties')); list.append(row);
   });
-  var value = function () { return { takers: takers, buttons: buttons }; }, changed = teamSave(form, 'estrategia', value);
+  var value = function () { return { takers: takers, buttons: buttons, formations: formations }; }, changed = teamSave(form, 'estrategia', value);
 
+  form.querySelectorAll('[data-formation-of]').forEach(function (list) {
+    var which = +list.dataset.formationOf;
+    list.value = formations[which];
+    list.addEventListener('change', function () { formations[which] = +list.value; changed(); });
+  });
   function draw() {
     kicks.forEach(function (box, kick) {
       box.querySelector('[data-taker]').replaceChildren(...label(eleven.indexOf(takers[kick])));

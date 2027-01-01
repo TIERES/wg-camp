@@ -89,7 +89,7 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 .te-kicks [data-taker] { display:flex; align-items:center; gap:.45rem; min-width:0 } .te-kicks .te-pos { flex:none; text-align:center } .te-kicks .te-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .te-plan .te-man { cursor:pointer; padding-left:.6rem }
 @container (max-width:34rem) { .te-kicks li { grid-template-columns:auto auto minmax(0,1fr) } .te-kicks [data-taker] { grid-column:3 } .te-kicks .te-grip, .te-kicks svg { grid-row:1 / span 2 } }
-.te-plans { grid-template-columns:1fr 1fr } .te-plans li { min-height:3.9rem } .te-plans [data-holder] { display:flex; gap:.35rem; margin-left:auto }
+.te-plans { grid-template-columns:1fr 1fr } .te-plans li { min-height:3.9rem } .te-plans [data-holder] { display:flex; gap:.35rem; margin-left:auto } .te-plans select { flex:0 0 7.5rem; width:7.5rem } .te-plans li:has(select) { flex-wrap:wrap }
 .te-pad { width:2.9rem; height:2.9rem; min-height:0; padding:0; border-radius:50%; background:none; cursor:grab; touch-action:none } .te-pad svg { display:block; width:100%; height:100% } .te-symbols { position:absolute }
 @media (max-width:760px) { .te-kick-cols, .te-plans { grid-template-columns:minmax(0,1fr) } }
 @media (max-width:900px) { .te-tactic-cols.three { grid-template-columns:repeat(2,minmax(0,1fr)) } .te-tactic-cols .te-side { grid-column:2 } }

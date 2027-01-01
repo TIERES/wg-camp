@@ -181,7 +181,7 @@ function teamDrag(root, how) {
   root.addEventListener('dragstart', function (e) { e.preventDefault(); });
 
   root.addEventListener('click', function (e) {
-    var skip = moved || held || e.target.closest('button.te-shirt, input');      // arrastou, ou segurou para ver os atributos: não seleciona
+    var skip = moved || held || e.target.closest('button.te-shirt, input, select');      // arrastou, ou segurou para ver os atributos: não seleciona
     held = false;
     if (skip) return;
     var item = e.target.closest('[data-drag], [data-hold]'), target = e.target.closest('[data-drop]');

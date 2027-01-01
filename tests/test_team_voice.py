@@ -100,6 +100,16 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual({tuple(said[spot]) for spot in said if spot not in {(t, i) for t in (0, 1) for i in range(23)}}, {("mudo", "mudo")})
         self.assertEqual(len(said), 61 * 23 + catalog.EXCLUSIVE)
 
+    def test_voice_file_from_before_the_names_were_repaired(self):
+        iso, target = make_iso(self.folder / "voz.bin", "voz", {3: "A??t-Nouri"}), voice.path_of(self.folder, "m1")
+        with mock.patch.object(catalog, "clean_name", lambda name: name):
+            voice.extract(iso, self.base, target)
+        self.assertIn(b"A??t-Nouri", target.read_bytes())
+        bank = voice._Bank(target)
+        self.addCleanup(bank.file.close)
+        self.assertIsNotNone(bank.find(player(3, "m1", "Ait-Nouri")))
+        self.assertEqual(len(bank.players), 1911)
+
     def test_market_iso_is_read_with_its_voice(self):
         app = make_app(self.folder)
         with app.app_context():

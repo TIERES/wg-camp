@@ -35,6 +35,11 @@ FIT = ((0, 90, 90, 90, 90, 90, 90, 90),
 # Diferença somada das 16 habilidades até onde o homônimo é o mesmo jogador (dois ao acaso da
 # mesma posição: 15); com posições vizinhas, a folga é maior.
 SAME_PERSON, SAME_PERSON_NEAR = 7, 12
+# Quem montou a ISO perdeu letras destes nomes (o í de Aït, o ð e o Þ dos islandeses); cabem 10 no jogo.
+LOST_LETTERS = {"A??t-Nouri": "Ait-Nouri", "Sigursson": "Sigurdsson", "Gumundsson": "Gudmundson", "J.Gumundso": "J.Gudmunds",
+                "J.Orsteins": "J.Thorstei"}
+_CLOSEST = str.maketrans({"ð": "d", "Ð": "D", "đ": "d", "Đ": "D", "þ": "th", "Þ": "Th", "ø": "o", "Ø": "O", "æ": "ae", "Æ": "Ae",
+                          "œ": "oe", "Œ": "Oe", "ß": "ss", "ł": "l", "Ł": "L", "ı": "i", ",": "."})
 
 
 def skills(attr):
@@ -48,13 +53,26 @@ def body(attr):
     return {"height": (value >> 20 & 63) + 148, "foot": min(value >> 94 & 3, 2)}
 
 
+def _decode(raw):
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
+def clean_name(name):
+    """O nome só com o que a letra do jogo tem: acento vira a letra mais próxima, e o símbolo que sobrou sai."""
+    text = unicodedata.normalize("NFKD", LOST_LETTERS.get(name, name).translate(_CLOSEST)).encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^A-Za-z0-9 .'-]", "", text).split())[:10].strip()
+
+
 def spots(disc):
     """[(nome, attr, vaga)] de quem existe mesmo. vaga: (time, posição no elenco) ou o número do exclusivo."""
     raw = [(disc.linear(NAMES_BASE, name_offset(t, i), 10), disc.linear(SKILLS_BASE, skills_offset(t, i), 12), (t, i)) for t in range(63) for i in range(SLOTS)]
     raw += [(disc.linear(SKILLS_BASE, 0x1808 + n * 10, 10), disc.linear(SKILLS_BASE, 0x2B908 + n * 12, 12), n) for n in range(EXCLUSIVE)]
-    named = [(name.split(b"\0")[0].decode("latin-1").strip(), attr, spot) for name, attr, spot in raw]
-    return [(name, attr, spot) for name, attr, spot in named
-            if name and name.isprintable() and not name.lower().startswith("no usar") and any(attr)]
+    named = [(_decode(name.split(b"\0")[0]).strip(), attr, spot) for name, attr, spot in raw]
+    named = [(clean_name(name), attr, spot) for name, attr, spot in named if name.isprintable()]
+    return [(name, attr, spot) for name, attr, spot in named if name and not name.lower().startswith("no usar") and any(attr)]
 
 
 def read(path, source="", legends=False):
