@@ -3,7 +3,7 @@ import hashlib
 import struct
 from pathlib import Path
 
-from . import brand, chd, flags, formation, kit
+from . import brand, chd, flags, formation, kit, voice
 from .disc import NAMES_BASE, SKILLS_BASE, SLOTS, Disc, Patch, name_offset, price_raw, skills_offset
 from .pixels import read_png
 
@@ -96,7 +96,6 @@ def _names(patch, teams):
         patch.file(lba, position, struct.pack("<I", value))
     for t, team in enumerate(teams):
         patch.file(lba, struct.unpack_from("<I", data, short + 4 * t)[0] - NAMES_AT, team["abbr"].encode("ascii") + b"\0")
-        patch.file(lba, 0x4655A + t * 26, bytes(SLOTS))         # o narrador não fala os nomes trocados
     for name, table, base in (("RESULT.BIN", 0x4164, 0x80149800), ("SELECT3.BIN", 0x13B88, 0x800CB000),
                               ("SELFORM.BIN", 0x13BC4, 0x8014A000), ("SELECTC.BIN", 0x12868, 0x800FC000),
                               ("ENDING.BIN", 0x1A4A4, 0x8007EB38)):
@@ -144,10 +143,11 @@ def _texture(team, template, cache):
     return tex, menu_home + menu_away
 
 
-def build(base_iso, base_chd, target, teams, cache, stadium=None, progress=lambda percent, text: None):
+def build(base_iso, base_chd, target, teams, cache, sounds, stadium=None, progress=lambda percent, text: None):
     """Grava target (.chd). base_chd: a ISO base convertida pelo chdman (chd.py).
     teams: [{name, abbr, flag, home, away (PNG), home_number, away_number (r, g, b),
-    tactics: formation.resolve(), com os 23 jogadores {name, attr (hex), price}}]."""
+    tactics: formation.resolve(), com os 23 jogadores {name, attr (hex), price, source}}]. sounds: a pasta das vozes
+    das ISOs de mercado (voice.py)."""
     if not MIN_TEAMS <= len(teams) <= flags.MAX_TEAMS:
         raise ValueError(f"A ISO precisa de {MIN_TEAMS} a {flags.MAX_TEAMS} times completos.")
     for team in teams:
@@ -174,7 +174,9 @@ def build(base_iso, base_chd, target, teams, cache, stadium=None, progress=lambd
                 # 15 = o corpo da camisa em cada uma das duas paletas do menu
                 formation.write(patch, t, team["tactics"], [struct.unpack_from("<H", menu, at + 30)[0] for at in (0, 32)])
             progress(82, "Gravando a ISO")
-            chd.write(disc.m, base_chd, partial, patch.changes(), lambda done, total: progress(82 + 17 * done // total, "Gravando a ISO"))
+            with voice.write(patch, teams, sounds) as audio:
+                chd.write(disc.m, base_chd, partial, voice.Sectors(disc, patch.changes(), audio),
+                          lambda done, total: progress(82 + 17 * done // total, "Gravando a ISO"))
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
