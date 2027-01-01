@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS editor_seasons (
     legs INTEGER NOT NULL DEFAULT 2 CHECK (legs IN (1, 2)),
     prize_split TEXT NOT NULL DEFAULT '60,30,10',
     scorer_prize INTEGER NOT NULL DEFAULT 0,
+    shared_players INTEGER NOT NULL DEFAULT 0,      -- 1: a mesma versão de um jogador pode estar em vários times
     tournament_id INTEGER REFERENCES tournaments(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -110,8 +111,9 @@ CREATE TABLE IF NOT EXISTS editor_teams (
     UNIQUE (season_id, name),
     UNIQUE (season_id, abbr)
 );
--- Um dono por versão do jogador (o Ronaldo de 94 e o de 2002 podem ter donos diferentes),
--- mas nunca duas versões da mesma pessoa no mesmo time. Os do elenco inicial (starters.py) cada time tem os seus.
+-- Um dono por versão do jogador (o Ronaldo de 94 e o de 2002 podem ter donos diferentes), a não ser com
+-- shared_players: quem confere é trade._without_owner, dentro de exclusive(). Nunca duas versões da mesma pessoa
+-- no mesmo time. Os do elenco inicial (starters.py) cada time tem os seus.
 CREATE TABLE IF NOT EXISTS editor_squad (
     season_id INTEGER NOT NULL REFERENCES editor_seasons(id) ON DELETE CASCADE,
     person_key TEXT NOT NULL,
@@ -124,7 +126,7 @@ CREATE TABLE IF NOT EXISTS editor_squad (
     PRIMARY KEY (team_id, catalog_id),
     UNIQUE (team_id, person_key)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS editor_squad_owner_idx ON editor_squad (season_id, catalog_id) WHERE starter = 0;
+CREATE INDEX IF NOT EXISTS editor_squad_owner_idx ON editor_squad (season_id, catalog_id);
 CREATE INDEX IF NOT EXISTS editor_squad_team_idx ON editor_squad (team_id);
 -- Tudo o que cada time pagou e recebeu na temporada. O dinheiro é o da Carteira W$ (wallet_entries).
 -- seller_id vazio = comprou do mercado; buyer_id vazio = vendeu ao mercado (venda rápida). organizer: quem
@@ -153,7 +155,7 @@ CREATE TABLE IF NOT EXISTS editor_listings (
     bids INTEGER NOT NULL DEFAULT 0,
     ends_at TEXT,
     created_at TEXT NOT NULL,
-    UNIQUE (season_id, catalog_id)
+    UNIQUE (seller_id, catalog_id)
 );
 -- Sorteios dos jogadores de alto nível: o que cada um libera é só para o time que sorteou.
 CREATE TABLE IF NOT EXISTS editor_draws (
@@ -202,8 +204,28 @@ PNG_MAX = 400_000
 
 
 def ensure_schema(db):
+    _before_shared_players(db)
     db.executescript(DDL)
     _repair_names(db)
+
+
+def _before_shared_players(db):
+    """Os bancos de antes de shared_players só aceitavam um dono e uma venda de cada versão em toda a temporada. O
+    índice novo tem o mesmo nome: voltar à versão anterior do site não tenta recriar o antigo sobre jogadores repetidos."""
+    db.commit()
+    with exclusive(db):
+        columns = {row[1] for row in db.execute("PRAGMA table_info(editor_seasons)")}
+        if columns and "shared_players" not in columns:
+            db.execute("ALTER TABLE editor_seasons ADD COLUMN shared_players INTEGER NOT NULL DEFAULT 0")
+        old = dict(tuple(row) for row in db.execute("SELECT name, sql FROM sqlite_master WHERE name IN ('editor_squad_owner_idx', 'editor_listings')"))
+        if "UNIQUE" in old.get("editor_squad_owner_idx", ""):
+            db.execute("DROP INDEX editor_squad_owner_idx")
+        table = old.get("editor_listings", "")
+        if "UNIQUE (season_id, catalog_id)" in table:
+            db.execute("ALTER TABLE editor_listings RENAME TO editor_listings_old")
+            db.execute(table.replace("UNIQUE (season_id, catalog_id)", "UNIQUE (seller_id, catalog_id)"))
+            db.execute("INSERT INTO editor_listings SELECT * FROM editor_listings_old")
+            db.execute("DROP TABLE editor_listings_old")
 
 
 def _repair_names(db):
@@ -276,7 +298,7 @@ def team_of(db, season_id, player_id):
 # listed: None, "fixed" ou "auction" (à venda, por asking). Quem está à venda não joga.
 _SQUAD = ("SELECT p.*, s.team_id, s.bought_at, s.paid, s.pending, s.starter, l.kind AS listed, COALESCE(l.top_bid, l.value) AS asking "
           "FROM editor_squad s JOIN editor_players p ON p.id = s.catalog_id "
-          "LEFT JOIN editor_listings l ON l.season_id = s.season_id AND l.catalog_id = s.catalog_id ")
+          "LEFT JOIN editor_listings l ON l.seller_id = s.team_id AND l.catalog_id = s.catalog_id ")
 
 
 def squad(db, team_id):
@@ -501,7 +523,7 @@ def _rules(values):
     return [values[key] for key, *_rest in RULES]
 
 
-DETAILS = ("name", "image", "starts_on", "ends_on", "access", "legs", "entry_fee", "prize_split", "scorer_prize")
+DETAILS = ("name", "image", "starts_on", "ends_on", "access", "legs", "entry_fee", "prize_split", "scorer_prize", "shared_players")
 
 
 def generating(row):
@@ -522,6 +544,16 @@ def _name(name):
     return name
 
 
+def _one_owner_each(db, season_id, how):
+    """Sem shared_players, cada versão tem um dono só: a opção não sai enquanto houver jogador em mais de um time."""
+    names = [row[0] for row in db.execute("SELECT p.name FROM editor_squad s JOIN editor_players p ON p.id = s.catalog_id "
+                                          "WHERE s.season_id = ? AND s.starter = 0 GROUP BY p.id HAVING COUNT(*) > 1 ORDER BY p.price DESC, p.name",
+                                          (season_id,))]
+    if names:
+        shown = ", ".join(names[:3]) + (f" e mais {len(names) - 3}" if len(names) > 3 else "")
+        raise EditorError(f"Já há jogador em mais de um time ({shown}). {how}")
+
+
 def create_season(db, organizer_id, details):
     """Abre a temporada com as configurações e os times da anterior do mesmo organizador, que assim fica
     finalizada: os elencos vêm com os contratos a renovar. details: os campos de DETAILS, já conferidos.
@@ -540,6 +572,9 @@ def create_season(db, organizer_id, details):
         rules = dict(old, max_teams=flags.MAX_TEAMS)
         db.execute(f"UPDATE editor_seasons SET {', '.join(f'{key} = ?' for key, *_rest in RULES)} WHERE id = ?", (*_rules(rules), done))
         contracts.carry(db, old["id"], done, not rules["renew_percent"])
+        if not details.get("shared_players"):
+            _one_owner_each(db, done, "Crie a temporada com \"O mesmo jogador em vários times\" marcado. Para desmarcar depois, "
+                                      "deixe cada um em um time só, em Gerenciar elenco.")
         return done, db.execute("SELECT COUNT(*) FROM editor_teams WHERE season_id = ?", (done,)).fetchone()[0]
 
 
@@ -557,6 +592,8 @@ def update_details(db, season_id, details):
         row = editable(db, season_id)
         if details["entry_fee"] != row["entry_fee"] and db.execute("SELECT 1 FROM editor_teams WHERE season_id = ?", (season_id,)).fetchone():
             raise EditorError("Já há times inscritos: o valor da inscrição não pode mais mudar.")
+        if row["shared_players"] and not details.get("shared_players", 1):
+            _one_owner_each(db, season_id, "Para desmarcar \"O mesmo jogador em vários times\", deixe cada um em um time só, em Gerenciar elenco.")
         _write_details(db, season_id, details)
 
 

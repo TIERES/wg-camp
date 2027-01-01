@@ -156,8 +156,13 @@ ORDERS = {"preco": "p.price DESC, p.name", "barato": "p.price, p.name", "nome": 
 def market_groups(db, season, team=None, state=""):
     """Os jogadores do mercado com o filtro da página (macro market_filter), por grupo de posições: (grupos, os que só
     saem por sorteio, situação). team: quem vai comprar - o que ele não pode vem por último. state: a situação
-    enquanto ninguém filtra (vazio = sem dono)."""
-    where, args = [store.MARKET, "(p.gone = 0 OR s.team_id IS NOT NULL)"], [season["id"], season["organizer_id"]]
+    enquanto ninguém filtra (vazio = sem dono). Com shared_players ninguém é o dono: só conta se team já tem o jogador."""
+    where, args = [store.MARKET], [season["id"], team["id"] if team else 0, season["shared_players"], season["organizer_id"]]
+    if team:
+        where.append("(p.gone = 0 OR s.team_id IS NOT NULL)")
+    else:
+        where.append("(p.gone = 0 OR p.id IN (SELECT catalog_id FROM editor_squad WHERE season_id = ?))")
+        args.append(season["id"])
     name = catalog.normal(request.args.get("nome", "")) if request.args.get("nome", "").strip() else ""
     if name:
         where.append("p.search LIKE ? ESCAPE '\\'")
@@ -180,9 +185,9 @@ def market_groups(db, season, team=None, state=""):
     order_sql = f"json_extract(p.skills, '$[{skill}]') DESC, p.price DESC, p.name" if skill is not None else ORDERS.get(order, ORDERS["preco"])
     rows = db.execute(
         "SELECT p.*, t.name AS owner, t.id AS owner_id, l.kind AS listed FROM editor_players p "
-        "LEFT JOIN editor_squad s ON s.season_id = ? AND s.catalog_id = p.id "
+        "LEFT JOIN editor_squad s ON s.season_id = ? AND s.catalog_id = p.id AND (s.team_id = ? OR NOT ?) "
         "LEFT JOIN editor_teams t ON t.id = s.team_id "
-        "LEFT JOIN editor_listings l ON l.season_id = s.season_id AND l.catalog_id = p.id "
+        "LEFT JOIN editor_listings l ON l.seller_id = s.team_id AND l.catalog_id = p.id "
         f"WHERE {' AND '.join(where)} ORDER BY {order_sql}", args).fetchall()
     # De alto nível e não sorteado por este time: aparece na busca, depois dos que dá para comprar.
     limits, free, groups = trade.cutoffs(db, season), trade.released(db, team) if team else (), []
@@ -198,6 +203,13 @@ def market_groups(db, season, team=None, state=""):
     return groups, locked, state
 
 
+def market_states(season, team=None):
+    """As situações do filtro do mercado: [(valor, nome)]."""
+    free, owned = ("Fora do elenco", "No elenco") if season["shared_players"] else ("Sem dono", "Com dono")
+    states = (("", free), ("sorteio", "Somente por sorteio"), ("donos", owned), ("todos", "Todas as situações"))
+    return states if team or not season["shared_players"] else states[1::2]
+
+
 def market_origins(db, season):
     return [(row["key"], row["name"]) for row in isos.sources(db, season["organizer_id"])]
 
@@ -209,13 +221,14 @@ def market(season_id):
     season, team = _mine(db, season_id)
     groups, locked, state = market_groups(db, season, team)
     info = store.summary(db, team, store.squad(db, team["id"]))
-    return _screen("market", season, team, info, groups=groups, limit=MARKET_LIMIT, state=state, origins=market_origins(db, season),
-                   locked=locked, variants=trade.variants(db, team), draws_left=trade.draws_left(db, season, team),
+    return _screen("market", season, team, info, groups=groups, limit=MARKET_LIMIT, state=state, states=market_states(season, team),
+                   origins=market_origins(db, season), locked=locked, variants=trade.variants(db, team), draws_left=trade.draws_left(db, season, team),
                    drawn=store.roster(db.execute(
                        "SELECT p.*, NULL AS owner, NULL AS owner_id FROM editor_releases r JOIN editor_players p ON p.id = r.catalog_id "
                        "JOIN editor_draws d ON d.id = r.draw_id "
                        "WHERE d.team_id = ? AND NOT EXISTS (SELECT 1 FROM editor_squad s WHERE s.season_id = d.season_id "
-                       "AND s.catalog_id = p.id) ORDER BY p.position, p.price DESC", (team["id"],))),
+                       "AND s.catalog_id = p.id AND (s.team_id = d.team_id OR NOT ?)) ORDER BY p.position, p.price DESC",
+                       (team["id"], season["shared_players"]))),
                    why=lambda p, value: trade.blocked(team, info, p, value), tab="mercado")
 
 

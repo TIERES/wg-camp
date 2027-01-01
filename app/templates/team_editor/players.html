@@ -20,14 +20,14 @@
 <h2 id="mercado">Incluir jogadores</h2>
 <p class="muted">Sem custo para o time, inclusive os que só saem por sorteio.</p>
 {% else %}{% set here = url_for('team_editor.prices', season_id=season.id) %}<h2 id="mercado">Jogadores</h2>{% endif %}
-{{ market_filter(origins, state, here) }}
+{{ market_filter(origins, states, state, here) }}
 {% if groups|selectattr('total', 'gt', limit)|list %}<p class="muted">Cada grupo mostra até {{ limit }} jogadores, na ordem escolhida. Use os filtros para achar os outros.</p>{% endif %}
 {% for g in groups %}
 <section class="te-group" id="grupo-{{ g.number }}"><h2>{{ g.title }} <span class="badge">{{ g.total }}</span></h2>
   {% call carousel(track_cls='per-3', fit=false) %}{% for p in g.players %}
   {% set foot %}{% if p.owner %}{% if team and p.owner_id == team.id %}Já está neste time{% else %}{{ team_tag(p.owner_id, p.owner) }}{% endif %}{% if p.listed %} · {{ 'em leilão' if p.listed == 'auction' else 'à venda' }}{% endif %}{% endif %}{% endset %}
   {% call player_card(p, foot=foot) %}{% if p.owner %}
-  {% elif p.person_key in variants %}{{ variant_note(variants[p.person_key], own=False) }}
+  {% elif p.person_key in variants %}{{ variant_note(variants[p.person_key], p, own=False) }}
   {% elif p.id in locked %}<p class="te-owner">Somente por sorteio</p>{% endif %}{{ price_note(p) }}
   {% if team and not p.owner and p.person_key not in variants %}<div class="te-pair">{{ price_button(p) }}<form method="post" action="{{ url_for('team_editor.team_player', season_id=season.id, team_id=team.id, action='incluir') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ request.full_path }}#grupo-{{ g.number }}">{{ deal_button(why(p), 'Incluir', {'name': 'jogador', 'value': p.id, 'aria-label': 'Incluir ' ~ p.name ~ ', ' ~ p.teams}) }}</form></div>
   {% else %}{{ price_button(p) }}{% endif %}{% endcall %}{% endfor %}{% endcall %}

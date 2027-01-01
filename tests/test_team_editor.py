@@ -445,6 +445,111 @@ class SeasonTest(unittest.TestCase):
         trade.offer(self.db, self.two, new, "auction", 10)
         self.fails("Uma variante", trade.bid, self.one, trade.listings(self.db, self.season)[0]["listing_id"], 10)
 
+    def share(self, on=1):
+        store.update_details(self.db, self.season, details("Temporada 1", shared_players=on))
+
+    def test_same_player_in_several_teams(self):
+        zico = add_catalog(self.db, "Zico", price=20, teams="Brasil 1982")
+        other = add_catalog(self.db, "Zico", price=10, teams="Brasil 1986")
+        trade.buy(self.db, self.one, zico)
+        market = f"/temporada/{self.season}/mercado?situacao="
+        cards = lambda state, team=1: self.client(self.players[team]).get(market + state).get_data(as_text=True)
+        self.assertIn("LOBOS", cards("todos"))
+        self.assertIn(">Com dono<", cards("todos"))
+        self.share()
+        page = cards("")
+        self.assertNotIn("LOBOS", page)                       # ninguém vê de quem ele é
+        self.assertNotIn("dono<", page)
+        self.assertIn(">Fora do elenco<", page)
+        self.assertEqual(page.count('data-name="zico"'), 2)
+        self.assertIn(f'name="jogador" value="{zico}"', page)
+        self.assertNotIn(f'name="jogador" value="{zico}"', cards("", 0))     # quem já o tem não compra de novo
+        self.assertEqual(cards("donos", 0).count("No seu time</p>"), 1)
+        self.fails("já está no seu time", trade.buy, self.one, zico)
+        trade.buy(self.db, self.two, zico)
+        self.fails("Uma variante de Zico", trade.buy, self.two, other)
+        owners = lambda: {row[0]: row[1] for row in self.db.execute("SELECT team_id, paid FROM editor_squad WHERE catalog_id = ?", (zico,))}
+        self.assertEqual(owners(), {self.one["id"]: 20, self.two["id"]: 20})
+        # Cada um vende o seu: a venda de um não aparece no elenco do outro, e só o exemplar vendido muda de time.
+        store.update_season(self.db, self.season, max_teams=3)
+        store.join(self.db, self.season, self.players[2], "TITAS", "TIT")
+        three = store.team_of(self.db, self.season, self.players[2])
+        self.money(200, self.players[2])
+        trade.offer(self.db, self.one, zico, "fixed", 15)
+        self.assertEqual([p["listed"] for team in (self.one, self.two) for p in store.squad(self.db, team["id"])], ["fixed", None])
+        trade.offer(self.db, self.two, zico, "auction", 5)
+        sales = {row["seller_id"]: row["listing_id"] for row in trade.listings(self.db, self.season)}
+        self.assertEqual(len(sales), 2)
+        self.fails("já está no seu time", trade.take, self.two, sales[self.one["id"]], 15)
+        self.assertIn("Já está no seu elenco", self.client(self.players[1]).get(f"/temporada/{self.season}/negocios").get_data(as_text=True))
+        trade.bid(self.db, three, sales[self.two["id"]], 5)
+        self.fails("já está ganhando um leilão de Zico", trade.take, three, sales[self.one["id"]], 15)
+        self.fails("já está ganhando um leilão de Zico", trade.buy, three, zico)
+        self.assertIn("Você está ganhando um leilão dele", cards("", 2))
+        # O organizador tira o de um time: a venda do outro continua, e o lance também.
+        trade.take_out(self.db, self.one, zico)
+        self.assertEqual([row["seller_id"] for row in trade.listings(self.db, self.season)], [self.two["id"]])
+        trade.give(self.db, self.one, zico)
+        self.db.execute("UPDATE editor_listings SET ends_at = '2020-01-01T00:00:00+00:00'")
+        self.db.commit()
+        trade.settle(self.db, self.season)
+        self.assertEqual(owners(), {self.one["id"]: 0, three["id"]: 5})
+        self.assertIn(f'name="jogador" value="{zico}"', cards(""))
+        manage = self.client(admin=True).get(f"/temporada/{self.season}/gerenciar/time/{self.two['id']}").get_data(as_text=True)
+        self.assertNotIn("TITAS", manage)
+        self.assertIn("Incluir Zico", manage)
+        prices = self.client(admin=True).get(f"/temporada/{self.season}/gerenciar/jogadores").get_data(as_text=True)
+        self.assertEqual((prices.count('data-name="zico"'), prices.count("Fora do elenco")), (2, 0))
+
+    def test_shared_players_from_season_to_season(self):
+        zico, rai = (add_catalog(self.db, name, price=20) for name in ("Zico", "Rai"))
+        self.share()
+        for team in (self.one, self.two):
+            trade.buy(self.db, team, zico)
+        trade.buy(self.db, self.one, rai)
+        self.fails(r"em mais de um time \(Zico\)", store.update_details, self.season, details("Temporada 1", shared_players=0))
+        store.update_season(self.db, self.season, "closed")
+        self.fails("em mais de um time", store.create_season, self.players[0], details("Temporada 2"))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM editor_seasons").fetchone()[0], 1)
+        new = store.create_season(self.db, self.players[0], details("Temporada 2", shared_players=1))[0]
+        one, two = (store.team_of(self.db, new, player) for player in self.players[:2])
+        # O contrato de cada time é dele: um renova, o outro põe à venda, e o prazo só solta quem não fez nada.
+        contracts.sell(self.db, one, zico)
+        self.assertEqual(contracts.renew(self.db, two), (1, 20 * 20))
+        self.assertEqual([row["seller_id"] for row in trade.listings(self.db, new)], [one["id"]])
+        self.db.execute("UPDATE editor_seasons SET created_at = '2020-01-01T00:00:00+00:00' WHERE id = ?", (new,))
+        self.db.commit()
+        contracts.settle(self.db, store.season(self.db, new))
+        self.assertEqual([[p["name"] for p in store.squad(self.db, team["id"])] for team in (one, two)], [["Zico"], ["Zico"]])
+        contracts.release(self.db, one, zico)
+        self.assertFalse(trade.listings(self.db, new))
+        store.update_details(self.db, new, details("Temporada 2", shared_players=0))      # já não há repetidos
+        self.fails("já é do RAIO FC", trade.buy, one, zico)
+
+    def test_shared_players_on_an_old_database(self):
+        """O banco de antes da opção: um dono e uma venda por versão viram regra do código, e nada se perde."""
+        zico = add_catalog(self.db, "Zico", price=20)
+        trade.buy(self.db, self.one, zico)
+        trade.offer(self.db, self.one, zico, "auction", 7)
+        trade.bid(self.db, self.two, trade.listings(self.db, self.season)[0]["listing_id"], 8)
+        before = [tuple(row) for row in self.db.execute("SELECT * FROM editor_listings")]
+        old_table = self.db.execute("SELECT sql FROM sqlite_master WHERE name = 'editor_listings'").fetchone()[0].replace("UNIQUE (seller_id,", "UNIQUE (season_id,")
+        old_index = "CREATE UNIQUE INDEX IF NOT EXISTS editor_squad_owner_idx ON editor_squad (season_id, catalog_id) WHERE starter = 0"
+        self.db.executescript("CREATE TABLE copia AS SELECT * FROM editor_listings; DROP TABLE editor_listings;" + old_table + ";"
+                              "INSERT INTO editor_listings SELECT * FROM copia; DROP TABLE copia; DROP INDEX editor_squad_owner_idx;" + old_index + ";"
+                              "ALTER TABLE editor_seasons DROP COLUMN shared_players;")
+        for _again in range(2):
+            store.ensure_schema(self.db)
+            self.assertEqual([tuple(row) for row in self.db.execute("SELECT * FROM editor_listings")], before)
+        self.assertEqual(store.season(self.db, self.season)["shared_players"], 0)
+        self.assertFalse(self.db.execute("PRAGMA foreign_key_check").fetchall())
+        self.share()
+        third = add_catalog(self.db, "Rai", price=20)
+        for team in (self.one, self.two):
+            trade.buy(self.db, team, third)
+            trade.offer(self.db, team, third, "fixed", 9)
+        self.db.executescript(old_index)      # voltar à versão anterior do site não falha com jogadores repetidos
+
     def test_leading_auction_blocks_the_other_version(self):
         ids = [add_catalog(self.db, "Ronaldo", price=20, teams=f"Brasil {year}") for year in (1994, 1998, 2002)]
         trade.buy(self.db, self.one, ids[0])

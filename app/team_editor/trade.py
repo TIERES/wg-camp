@@ -55,6 +55,8 @@ def no_place(info, player):
 def _room(db, team, player, value):
     """Pode entrar no elenco e cabe no saldo? Os leilões que o time está ganhando já contam."""
     other = variants(db, team).get(player["person_key"])
+    if other and other["id"] == player["id"]:
+        raise EditorError(f"Você já está ganhando um leilão de {label(player)}." if other["leading"] else f"{label(player)} já está no seu time.")
     if other:
         raise EditorError(f"Uma variante de {player['name']} já existe no seu elenco: {label(other)}." if not other["leading"] else
                           f"Você está ganhando o leilão de uma variante de {player['name']}: {label(other)}.")
@@ -113,7 +115,7 @@ def draws_left(db, season, team):
 
 def draw(db, team):
     """Libera até draw_size jogadores de alto nível só para este time, no lugar dos que ele tinha sorteado antes.
-    Dois times podem sortear o mesmo: fica com quem comprar primeiro."""
+    Dois times podem sortear o mesmo: fica com quem comprar primeiro (com shared_players, os dois podem comprar)."""
     with exclusive(db):
         season = editable(db, team["season_id"])
         if not draws_left(db, season, team):
@@ -122,8 +124,8 @@ def draw(db, team):
         limits, spots = cutoffs(db, season), {}
         rows = db.execute(
             f"SELECT p.id, p.person_key, p.position, p.price FROM editor_players p WHERE p.gone = 0 AND {MARKET} AND "
-            "NOT EXISTS (SELECT 1 FROM editor_squad s WHERE s.season_id = ? AND s.catalog_id = p.id)",
-            (season["organizer_id"], season["id"])).fetchall()
+            "NOT EXISTS (SELECT 1 FROM editor_squad s WHERE s.season_id = ? AND s.catalog_id = p.id AND (s.team_id = ? OR NOT ?))",
+            (season["organizer_id"], season["id"], team["id"], season["shared_players"])).fetchall()
         mine, before = variants(db, team), released(db, team)      # quem sorteia não gasta vaga com quem ele não poderia comprar
         rows = [row for row in rows if is_elite(row, limits) and row["person_key"] not in mine and row["id"] not in before]
         _random.shuffle(rows)
@@ -153,11 +155,13 @@ def draw(db, team):
 # --- Compra e venda ----------------------------------------------------------
 
 def _without_owner(db, season, team, catalog_id, here="no seu time"):
+    """O jogador do mercado, se ninguém o tem. Com shared_players, basta este time não o ter."""
     player = db.execute(f"SELECT p.* FROM editor_players p WHERE p.id = ? AND p.gone = 0 AND {MARKET}", (catalog_id, season["organizer_id"])).fetchone()
     if not player:
         raise EditorError("Jogador não encontrado.")
     owner = db.execute("SELECT t.name, t.id FROM editor_squad s JOIN editor_teams t ON t.id = s.team_id "
-                       "WHERE s.season_id = ? AND s.catalog_id = ?", (season["id"], player["id"])).fetchone()
+                       "WHERE s.season_id = ? AND s.catalog_id = ? AND (s.team_id = ? OR NOT ?)",
+                       (season["id"], player["id"], team["id"], season["shared_players"])).fetchone()
     if owner:
         raise EditorError(f"{label(player)} já está {here}." if owner["id"] == team["id"] else f"{label(player)} já é do {owner['name']}.")
     return player
@@ -187,7 +191,7 @@ def buy(db, team, catalog_id, seen=None):
 # --- Quem administra a temporada mexe no elenco de um time --------------------
 
 def give(db, team, catalog_id):
-    """Inclui no time um jogador sem dono, de graça, mesmo que só saia por sorteio."""
+    """Inclui no time um jogador que ele possa ter (_without_owner), de graça, mesmo que só saia por sorteio."""
     with exclusive(db):
         season = editable(db, team["season_id"])
         player = _without_owner(db, season, team, catalog_id, "no time")
@@ -210,7 +214,7 @@ def take_out(db, team, catalog_id):
         player = next((p for p in squad(db, team["id"]) if p["id"] == catalog_id), None)
         if not player:
             raise EditorError(f"Esse jogador não está mais no {team['name']}.")
-        drop_listings(db, "season_id = ? AND catalog_id = ?", (season["id"], catalog_id))
+        drop_listings(db, "seller_id = ? AND catalog_id = ?", (team["id"], catalog_id))
         db.execute("DELETE FROM editor_squad WHERE team_id = ? AND catalog_id = ?", (team["id"], catalog_id))
         move(db, team["player_id"], player["paid"] * 100, "temporada_devolucao", f"removido pelo organizador: {label(player)}")
         _deal(db, season["id"], catalog_id, team["id"], None, player["paid"], "organizer", now())
@@ -232,7 +236,7 @@ def offer(db, team, catalog_id, kind, value):
             raise EditorError(NOT_FOR_SALE)
         if row["pending"]:
             raise EditorError("O contrato dele venceu: renove antes, ou use a venda com desconto.")
-        if db.execute("SELECT 1 FROM editor_listings WHERE season_id = ? AND catalog_id = ?", (team["season_id"], catalog_id)).fetchone():
+        if db.execute("SELECT 1 FROM editor_listings WHERE seller_id = ? AND catalog_id = ?", (team["id"], catalog_id)).fetchone():
             raise EditorError("Esse jogador já está à venda.")
         db.execute("INSERT INTO editor_listings (season_id, catalog_id, seller_id, kind, value, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                    (team["season_id"], catalog_id, team["id"], kind, value, now()))
@@ -267,7 +271,7 @@ def quick_sell(db, team, catalog_id):
 
 
 _LISTING = ("SELECT p.*, l.id AS listing_id, l.season_id, l.catalog_id, l.kind, l.value, l.seller_id, l.top_id, l.top_bid, l.bids, l.ends_at, "
-            "(SELECT q.pending FROM editor_squad q WHERE q.season_id = l.season_id AND q.catalog_id = l.catalog_id) AS pending, "
+            "(SELECT q.pending FROM editor_squad q WHERE q.team_id = l.seller_id AND q.catalog_id = l.catalog_id) AS pending, "
             "s.name AS seller, t.name AS top FROM editor_listings l JOIN editor_players p ON p.id = l.catalog_id "
             "JOIN editor_teams s ON s.id = l.seller_id LEFT JOIN editor_teams t ON t.id = l.top_id ")
 
@@ -295,8 +299,8 @@ def withdraw(db, team, listing_id):
 
 def _transfer(db, row, buyer_id, value, at):
     db.execute("DELETE FROM editor_listings WHERE id = ?", (row["listing_id"],))
-    db.execute("UPDATE editor_squad SET team_id = ?, bought_at = ?, paid = ?, pending = 0 WHERE season_id = ? AND catalog_id = ?",
-               (buyer_id, at, value, row["season_id"], row["catalog_id"]))
+    db.execute("UPDATE editor_squad SET team_id = ?, bought_at = ?, paid = ?, pending = 0 WHERE team_id = ? AND catalog_id = ?",
+               (buyer_id, at, value, row["seller_id"], row["catalog_id"]))
     seller = db.execute("SELECT player_id FROM editor_teams WHERE id = ?", (row["seller_id"],)).fetchone()[0]
     move(db, seller, value * 100, "temporada_venda", label(row))
     _deal(db, row["season_id"], row["catalog_id"], row["seller_id"], buyer_id, value, row["kind"], at)

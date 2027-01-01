@@ -15,7 +15,7 @@ from ..wallet import format_cents, setting
 from . import cards, catalog, championship, market, notices, store, trade, voice
 from .flags import MAX_TEAMS
 from .pages import (MARKET_LIMIT, _attempt, _back, _iso_state, _season, admin_bp, bp, can_manage, card_of, change_namesake, check_base, market_groups, market_origins,
-                    namesake_groups, start_generation)
+                    market_states, namesake_groups, start_generation)
 
 __all__ = ("admin_bp", "bp")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -144,7 +144,8 @@ def _details(db, form):
     if split not in PRIZE_SPLITS:
         raise store.EditorError("Escolha a divisão do prêmio.")
     return {"name": form.get("nome"), "starts_on": start, "ends_on": end, "access": form["acesso"], "legs": 2 if form.get("volta") else 1,
-            "entry_fee": fee, "prize_split": split, "scorer_prize": int(bool(form.get("artilheiros")))}
+            "entry_fee": fee, "prize_split": split, "scorer_prize": int(bool(form.get("artilheiros"))),
+            "shared_players": int(bool(form.get("repetidos")))}
 
 
 def _image():
@@ -211,7 +212,8 @@ def manage(season):
     invited.update({team["player_id"]: "enrolled" for team, _i, _r in teams})
     slug = db.execute("SELECT slug FROM tournaments WHERE id = ?", (season["tournament_id"],)).fetchone()
     form = {"nome": season["name"], "inicio": season["starts_on"], "fim": season["ends_on"], "acesso": season["access"],
-            "volta": season["legs"] == 2, "inscricao": season["entry_fee"], "premio": season["prize_split"], "artilheiros": season["scorer_prize"]}
+            "volta": season["legs"] == 2, "inscricao": season["entry_fee"], "premio": season["prize_split"], "artilheiros": season["scorer_prize"],
+            "repetidos": season["shared_players"]}
     return render_template("team_editor/manage.html", season=season, teams=teams, ready=ready, out=out, state=state, state_text=text,
                            invited=invited, slug=slug and slug[0], form=form, max_teams=MAX_TEAMS, locked=store.locked(season), **_form_context(db, season["organizer_id"]))
 
@@ -269,8 +271,8 @@ def _players(season, team=None):
     info = store.summary(db, team, squad) if team else None
     return render_template(
         "team_editor/players.html", season=season, team=team, info=info, players=store.roster(squad), groups=groups, locked=locked, state=state,
-        limit=MARKET_LIMIT, origins=market_origins(db, season), variants=trade.variants(db, team) if team else {},
-        selling={row["catalog_id"]: row for row in trade.listings(db, season["id"])} if team else {},
+        states=market_states(season, team), limit=MARKET_LIMIT, origins=market_origins(db, season), variants=trade.variants(db, team) if team else {},
+        selling={row["catalog_id"]: row for row in trade.listings(db, season["id"]) if row["seller_id"] == team["id"]} if team else {},
         why=lambda p: trade.no_place(info, p), rule=catalog.price)
 
 
