@@ -48,18 +48,22 @@ def body(attr):
     return {"height": (value >> 20 & 63) + 148, "foot": min(value >> 94 & 3, 2)}
 
 
+def spots(disc):
+    """[(nome, attr, vaga)] de quem existe mesmo. vaga: (time, posição no elenco) ou o número do exclusivo."""
+    raw = [(disc.linear(NAMES_BASE, name_offset(t, i), 10), disc.linear(SKILLS_BASE, skills_offset(t, i), 12), (t, i)) for t in range(63) for i in range(SLOTS)]
+    raw += [(disc.linear(SKILLS_BASE, 0x1808 + n * 10, 10), disc.linear(SKILLS_BASE, 0x2B908 + n * 12, 12), n) for n in range(EXCLUSIVE)]
+    named = [(name.split(b"\0")[0].decode("latin-1").strip(), attr, spot) for name, attr, spot in raw]
+    return [(name, attr, spot) for name, attr, spot in named
+            if name and name.isprintable() and not name.lower().startswith("no usar") and any(attr)]
+
+
 def read(path, source="", legends=False):
     """[{name, attr (hex), position, skills, price, teams}] sem repetidos nem vagas vazias. teams: os times
     em que essa mesma versão aparece. source e legends: ver origins.labels."""
     seen = {}
     with Disc(path) as disc:
-        spots = [(disc.linear(NAMES_BASE, name_offset(t, i), 10), disc.linear(SKILLS_BASE, skills_offset(t, i), 12), (t, i)) for t in range(63) for i in range(SLOTS)]
-        spots += [(disc.linear(SKILLS_BASE, 0x1808 + n * 10, 10), disc.linear(SKILLS_BASE, 0x2B908 + n * 12, 12), n) for n in range(EXCLUSIVE)]
-        teams = origins.places(disc, source, legends)
-    for raw, attr, spot in spots:
-        name = raw.split(b"\0")[0].decode("latin-1").strip()
-        if (not name or not name.isprintable() or name.lower().startswith("no usar") or not any(attr)):
-            continue
+        found, teams = spots(disc), origins.places(disc, source, legends)
+    for name, attr, spot in found:
         player = seen.setdefault((name, attr), {"name": name, "attr": attr.hex(), "position": attr[0] & 7,
                                                 "skills": skills(attr), "teams": []})
         player["teams"] += [team for team in teams.get(spot, ()) if team not in player["teams"]]

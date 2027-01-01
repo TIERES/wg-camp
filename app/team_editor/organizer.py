@@ -12,7 +12,7 @@ from ..security import deny, validate_csrf
 from ..tournament import friends, store as tournaments
 from ..tournaments import PRIZE_SPLITS
 from ..wallet import format_cents, setting
-from . import catalog, championship, market, notices, store, trade
+from . import catalog, championship, market, notices, store, trade, voice
 from .flags import MAX_TEAMS
 from .pages import (MARKET_LIMIT, _attempt, _back, _iso_state, _season, admin_bp, bp, can_manage, change_namesake, check_base, market_groups, market_origins,
                     namesake_groups, start_generation)
@@ -57,6 +57,7 @@ def mine(permit):
     rows = market.sources(db, me)
     return render_template("team_editor/mine.html", permit=permit, seasons=seasons, isos=rows, part=market.PART,
                            has_market=any(row["status"] == "ready" for row in rows),
+                           voices={row["key"]: voice.count(market.voice_of(current_app, row["key"])) for row in rows},
                            received={row["key"]: market.received(current_app, row) for row in rows if row["status"] == "uploading"})
 
 

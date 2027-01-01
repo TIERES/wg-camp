@@ -512,7 +512,7 @@ def _generate(app, season_id, teams, name):
             folder = Path(app.config["EDITOR_DIR"])
             target.parent.mkdir(parents=True, exist_ok=True)
             stadium = folder / "stadium.bin"
-            build(Path(app.config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO, folder / catalog.BASE_CHD, target, teams, folder / "cache",
+            build(Path(app.config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO, folder / catalog.BASE_CHD, target, teams, folder / "cache", folder / "mercado",
                   stadium.read_bytes() if stadium.exists() else None,
                   lambda percent, text: note("running", percent, text))
             season = store.season(db, season_id)

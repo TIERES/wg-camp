@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import current_app
 
 from ..db import get_db, now
-from . import catalog, origins
+from . import catalog, origins, voice
 from .disc import SECTOR, DiscError
 from .store import EditorError, exclusive
 
@@ -67,6 +67,11 @@ def names(db, organizer_id):
 
 def path_of(app, key):
     return Path(app.config["EDITOR_DIR"]) / "mercado" / f"{key}.bin"
+
+
+def voice_of(app, key):
+    """O arquivo com a voz do narrador para os jogadores da ISO, se ela tem uma própria (voice.extract)."""
+    return voice.path_of(Path(app.config["EDITOR_DIR"]) / "mercado", key)
 
 
 def received(app, source):
@@ -164,10 +169,12 @@ def _read(app, key):
             known = origins.KNOWN.get(digest.hexdigest(), "")
             legends = int(source["legends"] or known == "lendas")
             count = catalog.import_source(db, dict(source, legends=legends), path, known)
+            base = Path(app.config["EDITOR_ISOS_DIR"]) / catalog.BASE_ISO
+            spoken = voice.extract(path, base, voice_of(app, key)) if base.exists() else 0
             db.execute("UPDATE editor_sources SET md5 = ?, legends = ?, agent_state = CASE WHEN agent_id IS NULL THEN '' ELSE 'waiting' END WHERE key = ?",
                        (digest.hexdigest(), legends, key))
             db.commit()
-            app.logger.info("ISO de mercado %s: %d jogadores", key, count)
+            app.logger.info("ISO de mercado %s: %d jogadores, %d com a voz do narrador", key, count, spoken)
             broadcaster.wake_for_market(db)
         except Exception as error:  # noqa: BLE001 - arquivo de fora: qualquer erro de leitura é ISO que não serve
             db.rollback()
@@ -196,9 +203,12 @@ def remove(db, app, organizer_id, key):
         db.execute(f"DELETE FROM editor_players WHERE source = ? AND {used}", (key,))
         db.execute("UPDATE editor_players SET gone = 1 WHERE source = ?", (key,))
         db.execute("UPDATE editor_sources SET status = 'removed', updated_at = ? WHERE key = ?", (now(), key))
-        if row["agent_state"] != "stored" and not db.execute("SELECT 1 FROM editor_players WHERE source = ?", (key,)).fetchone():
+        left = db.execute("SELECT 1 FROM editor_players WHERE source = ?", (key,)).fetchone()
+        if row["agent_state"] != "stored" and not left:
             db.execute("DELETE FROM editor_sources WHERE key = ?", (key,))
     path_of(app, key).unlink(missing_ok=True)
+    if not left:      # quem ficou num time continua com a voz
+        voice_of(app, key).unlink(missing_ok=True)
 
 
 # --- O broadcaster que guarda as ISOs ------------------------------------------------

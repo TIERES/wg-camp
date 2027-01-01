@@ -9,7 +9,7 @@
 <p>O preço sai das habilidades de cada jogador, com a mesma régua para todas as ISOs. Os times jogam na ISO base do WE Camp, com os jogadores que compraram.</p>
 <p>Com times inscritos numa temporada aberta, dá para incluir uma ISO, mas não para excluir.</p>{% endcall %}
 {% if isos %}<div class="te-isos" data-isos="{{ url_for('team_editor.iso_states') }}">{% for iso in isos %}<article class="t-card no-side" data-iso-key="{{ iso.key }}" data-iso-state="{{ iso.status ~ iso.agent_state }}">
-  <h3>{{ iso.name }}</h3><p class="muted">{{ iso.original_filename }}{% if iso.legends %} · lendas{% endif %}</p>
+  <h3>{{ iso.name }}</h3><p class="muted">{{ iso.original_filename }}{% if iso.legends %} · lendas{% endif %}{% if voices[iso.key] %} · com a narração dos nomes{% endif %}</p>
   <p role="status">{{ iso_state(iso)|capitalize }}{% if iso.status == 'uploading' %}: {{ received[iso.key] * 100 // iso.file_size }}% recebidos{% endif %}</p>
   {% if iso.status == 'uploading' %}<p class="muted">Para continuar, escolha o mesmo arquivo em Enviar ISO.</p>{% elif iso.error %}<p class="notice error">{{ iso.error }}</p>{% endif %}
   <div class="t-foot">{% if iso.status != 'reading' %}<button type="button" class="danger btn-left" data-dialog="excluir-{{ iso.key }}">Excluir</button>{% endif %}</div></article>{% endfor %}</div>
