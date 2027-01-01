@@ -178,14 +178,38 @@ class EngineTest(unittest.TestCase):
                 self[lba, offset] = data
         patch, whole = Fake(), formation.resolve(None, self.roster())
         whole["numbers"][10], whole["numbers"][22] = 32, whole["numbers"][10]
-        whole.update(buttons=[5, 2, 8, 9], kickers=[3, 3, 5, 8, 9, 7], radar=[formation.AUTO, 4])
+        whole.update(buttons=[11, 2, 12, 9], formations=[10, 13], kickers=[3, 3, 5, 8, 9, 7], radar=[formation.AUTO, 4])
         formation.write(patch, 2, whole, [0x03A2, 0])
         self.assertEqual(patch[formation.PLACES + 60].hex(), "020607080a0c0d0f1113" "09090b0b121a1a222b2b" "293f1355341d4b342642")
-        self.assertEqual(patch[formation.BUTTONS + 10].hex(), "0702528951")
+        self.assertEqual(patch[formation.BUTTONS + 10].hex(), "0702b2c9ad")
         self.assertEqual(patch[formation.KICKERS + 12], bytes([3, 3, 5, 8, 9, 7]))
         self.assertEqual((patch[formation.RADAR_HOME + 4].hex(), patch[formation.RADAR_AWAY + 4].hex()), ("e003", "1f00"))
         words = struct.unpack("<4I", patch[formation.NUMBERS_LBA, formation.NUMBERS + 32])
         self.assertEqual([(w >> 5 * i & 31) + 1 for w in words for i in range(6)][:23], whole["numbers"])
+
+    def test_formations_of_the_buttons(self):
+        """O remendo entra no lugar certo, e uma ISO base com outro código não passa."""
+        at, size = formation.LOADER - formation.LOADER_BASE, 4 * len(formation.LOADER_BEFORE)
+        self.assertEqual(len(formation.LOADER_AFTER), len(formation.LOADER_BEFORE))
+        self.assertEqual(formation.STRATEGIES[formation.FIRST_FORMATION:], ("Formação 1", "Formação 2"))
+        patch = mock.Mock()
+        patch.disc.lba.return_value = 850
+        patch.disc.file.return_value = bytes(at) + struct.pack("<13I", *formation.LOADER_BEFORE) + bytes(9)
+        formation.install(patch)
+        patch.file.assert_called_once_with(850, at, struct.pack("<13I", *formation.LOADER_AFTER))
+        patch.disc.file.return_value = bytes(at + size)
+        with self.assertRaisesRegex(ValueError, "ISO base"):
+            formation.install(patch)
+
+    def test_names_only_with_letters_of_the_game(self):
+        for name, clean in (("A??t-Nouri", "Ait-Nouri"), ("Edmilson $", "Edmilson"), ("J,Cabral", "J.Cabral"), ("Sigursson", "Sigurdsson"),
+                            ("N.O'Reilly", "N.O'Reilly"), ("Ødegård", "Odegard"), ("Þór", "Thor"), ("Kökçü", "Kokcu"), ("Łukasz", "Lukasz"),
+                            ("???", ""), ("Muñoz  Jr.", "Munoz Jr."), ("van de Ven", "van de Ven")):
+            self.assertEqual(catalog.clean_name(name), clean)
+            self.assertEqual(catalog.clean_name(clean), clean)
+        for name in catalog.LOST_LETTERS.values():
+            self.assertEqual((catalog.clean_name(name), len(name) <= 10), (name, True))
+        self.assertEqual([catalog._decode("José".encode(code)) for code in ("utf-8", "latin-1")], ["José"] * 2)
 
     def test_chd_keeps_what_did_not_change(self):
         """tests/data/mini.chd: estes 38 blocos pelo chdman 0.257, com blocos zerados e repetidos."""
@@ -576,8 +600,10 @@ class SeasonTest(unittest.TestCase):
 
         def send_plan(value):
             return client.post(other, data={"csrf_token": CSRF, "estrategia": json.dumps(value)}).get_json()
-        plan = {"takers": [eleven[0], eleven[3], eleven[3], eleven[8], eleven[10], eleven[5]], "buttons": [0, 1, 10, 1]}
-        for change, text in (({"buttons": [0, 1, 2, 11]}, "Estratégias inválidas"), ({"takers": eleven[:5]}, "Cobradores inválidos"),
+        plan = {"takers": [eleven[0], eleven[3], eleven[3], eleven[8], eleven[10], eleven[5]], "buttons": [0, 1, 11, 12],
+                "formations": [0, 15]}
+        for change, text in (({"buttons": [0, 1, 2, 13]}, "Estratégias inválidas"), ({"formations": [0, 16]}, "Estratégias inválidas"),
+                             ({"formations": None}, "Estratégias inválidas"), ({"takers": eleven[:5]}, "Cobradores inválidos"),
                              ({"takers": [[1]] * 6}, "Cobradores inválidos"), ({"takers": [good["lineup"][15]] * 6}, "escalação mudou")):
             self.assertIn(text, send_plan({**plan, **change})["error"], change)
         self.assertEqual(send_plan(plan), {"ok": True})
@@ -586,7 +612,7 @@ class SeasonTest(unittest.TestCase):
             row = store.team_of(self.db, self.season, self.players[0])
             return row, json.loads(row["tactics"]), formation.resolve(json.loads(row["tactics"]), store.roster(store.squad(self.db, row["id"])))
         self.assertEqual(saved()[1], {**good, **plan})
-        self.assertEqual(saved()[2]["kickers"], [0, 3, 3, 8, 10, 5])
+        self.assertEqual((saved()[2]["kickers"], saved()[2]["formations"]), ([0, 3, 3, 8, 10, 5], [0, 15]))
         # Trocar o titular de lugar não muda quem cobra; no banco, outro titular assume.
         moved = list(good["lineup"])
         moved[3], moved[9], moved[8], moved[20] = moved[9], moved[3], moved[20], moved[8]
@@ -597,6 +623,15 @@ class SeasonTest(unittest.TestCase):
         trade.offer(self.db, team, eleven[5], "fixed", 5)
         trade.take(self.db, self.two, trade.listings(self.db, self.season)[0]["listing_id"], 5)
         self.assertEqual([client.get(p).status_code for p in (page, other)], [200, 200])
+
+    def test_names_already_in_the_market_are_repaired(self):
+        nouri, other = add_catalog(self.db, "A??t-Nouri", attr="01" * 12), add_catalog(self.db, "Sigursson", key="sigursson#lendas2")
+        trade.buy(self.db, self.one, nouri)
+        for _ in range(2):
+            store.ensure_schema(self.db)
+            rows = {row["id"]: tuple(row)[1:] for row in self.db.execute("SELECT id, name, search, person_key FROM editor_players WHERE id IN (?, ?)", (nouri, other))}
+            self.assertEqual(rows, {nouri: ("Ait-Nouri", "aitnouri", "aitnouri"), other: ("Sigurdsson", "sigurdsson", "sigurdsson#lendas2")})
+            self.assertEqual(self.db.execute("SELECT person_key FROM editor_squad WHERE catalog_id = ?", (nouri,)).fetchone()[0], "aitnouri")
 
     def test_players_for_sale_do_not_play(self):
         ids = [add_catalog(self.db, f"J{i}", position=p, price=5) for i, p in enumerate([0, 0, 0] + [1] * 5 + [3] * 8 + [6] * 8)]

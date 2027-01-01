@@ -17,7 +17,17 @@ from .disc import MIN_KEEPERS, SKILLS_BASE, SLOTS
 # Tabelas do jogo, em SELECT.BIN (por time) e no executável (números das camisas).
 PLACES, BUTTONS, KICKERS, RADAR_HOME, RADAR_AWAY = 0x40C2C, 0x408A8, 0x46228, 0x3F534, 0x3F634
 NUMBERS_LBA, NUMBERS = 24, 0x4A094
-CPU_STYLE = 0x51             # como a CPU joga (recuo e ousadia): igual para todos os times
+# Cada time tem 5 bytes em BUTTONS. O jogo traz no último como a CPU joga (recuo e ousadia) e começa sempre
+# com as duas formações dos botões em 4-5-1 A. install() troca isso: o byte passa a dizer as duas formações, e
+# o jeito da CPU fica igual para todos.
+LOADER, LOADER_BASE = 0x80089B28, 0x8007EB38
+LOADER_BEFORE = (0x3C01800C, 0x00230821, 0x9022F3E4, 0, 0x00021102, 0x3C018006, 0x00310821, 0xA0227130,
+                 0x3C01800C, 0x00230821, 0x9022F3E4, 0, 0x3042000F)
+LOADER_AFTER = (0x3C01800C, 0x00230821, 0x9022F3E4, 0,      # v0 = o byte do time
+                0x00021902, 0xA203042B,                     # formação 1 = v0 >> 4
+                0x3042000F, 0xA202042D,                     # formação 2 = v0 & 15
+                0x3C018006, 0x00310821, 0x24020005, 0xA0227130,      # recuo da CPU = 5
+                0x24020001)                                 # ousadia = 1, que a instrução seguinte grava
 
 _BACK4, _BACK3, _BACK5 = (((9, 41), (9, 63), (11, 19), (11, 85)), ((9, 32), (9, 52), (9, 72)),
                           ((9, 32), (9, 52), (9, 72), (12, 17), (12, 87)))
@@ -54,9 +64,11 @@ _ROLES = (((1,), "GOL", 0, (0, 0, 52, 52)), ((2, 3, 6), "ZAG", 1, (5, 15, 25, 79
 ROLES = {role: (label, position, box) for roles, label, position, box in _ROLES for role in roles}
 STRATEGIES = ("Nenhuma", "Normal", "Ataque pelo centro", "Ataque pela direita", "Ataque pela esquerda",
               "Ataque pelo lado oposto", "Mudar de lado", "Zagueiro no ataque", "Pressão", "Contra-ataque",
-              "Impedimento")
+              "Impedimento", "Formação 1", "Formação 2")
+FIRST_FORMATION = 11         # a partir daqui a estratégia é trocar de esquema; qual deles, em "formations"
 BUTTON_NAMES = ("Quadrado", "Triângulo", "Bola", "Xis")      # a ordem do disco
 DEFAULT_BUTTONS = [5, 2, 8, 9]
+DEFAULT_FORMATIONS = [4, 12]  # 4-3-3 A para atacar e 5-4-1 A para segurar
 KICKERS_INFO = (("Falta de perto", "Chute direto para o gol"), ("Falta de longe", "Bola parada longe da área"),
                 ("Escanteio pela direita", "Cobrado do canto direito"), ("Escanteio pela esquerda", "Cobrado do canto esquerdo"),
                 ("Pênalti", "Pênalti marcado na partida"), ("Capitão", "Leva a braçadeira"))
@@ -158,7 +170,8 @@ def resolve(saved, players):
             free.discard(kept[player["id"]])
     return {"scheme": scheme, "numbers": [kept[p["id"]] for p in lineup], "spots": saved.get("spots") or [list(s) for s in SCHEMES[scheme][2]],
             "lineup": lineup, "buttons": saved.get("buttons") or list(DEFAULT_BUTTONS),
-            "kickers": kickers, "radar": saved.get("radar") or [AUTO, AUTO]}
+            "formations": saved.get("formations") or list(DEFAULT_FORMATIONS), "kickers": kickers,
+            "radar": saved.get("radar") or [AUTO, AUTO]}
 
 
 def _numbers(value, count, low, high):
@@ -198,15 +211,16 @@ def clean(value, players):
 
 
 def clean_plan(value, starters):
-    """O mesmo para os cobradores (ids dos titulares, goleiro incluído) e os botões."""
-    if not isinstance(value, dict) or not _numbers(value.get("buttons"), 4, 0, len(STRATEGIES) - 1):
+    """O mesmo para os cobradores (ids dos titulares, goleiro incluído), os botões e as duas formações deles."""
+    if (not isinstance(value, dict) or not _numbers(value.get("buttons"), 4, 0, len(STRATEGIES) - 1)
+            or not _numbers(value.get("formations"), 2, 0, len(SCHEMES) - 1)):
         raise FormationError("Estratégias inválidas. Recarregue a página.")
     takers = value.get("takers")
     if not isinstance(takers, list) or len(takers) != 6 or not all(type(i) is int for i in takers):
         raise FormationError("Cobradores inválidos. Recarregue a página.")
     if not set(takers) <= {p["id"] for p in starters}:
         raise FormationError("A escalação mudou enquanto você editava. Recarregue a página.")
-    return {"takers": takers, "buttons": value["buttons"]}
+    return {"takers": takers, "buttons": value["buttons"], "formations": value["formations"]}
 
 
 def load(text):
@@ -237,14 +251,23 @@ def _radar(choice, shirt):
     return min((color for _name, color in RADAR), key=distance)
 
 
+def install(patch):
+    """O remendo que faz o jogo ler do disco as duas formações dos botões (uma vez por ISO)."""
+    lba, at = patch.disc.lba("SELECT.BIN"), LOADER - LOADER_BASE
+    before = struct.pack(f"<{len(LOADER_BEFORE)}I", *LOADER_BEFORE)
+    if patch.disc.file("SELECT.BIN")[at:at + len(before)] != before:
+        raise ValueError("A ISO base não tem o trecho esperado das estratégias.")
+    patch.file(lba, at, struct.pack(f"<{len(LOADER_AFTER)}I", *LOADER_AFTER))
+
+
 def write(patch, team, tactics, shirts):
     """shirts: a cor principal da camisa 1 e da 2."""
     places = bytes(SCHEMES[tactics["scheme"]][1]) + bytes(x for x, _y in tactics["spots"]) + bytes(y for _x, y in tactics["spots"])
     patch.linear(SKILLS_BASE, PLACES + team * 30, places)
     patch.linear(SKILLS_BASE, KICKERS + team * 6, bytes(tactics["kickers"]))
-    square, triangle, circle, cross = tactics["buttons"]
+    (square, triangle, circle, cross), (first, second) = tactics["buttons"], tactics["formations"]
     patch.linear(SKILLS_BASE, BUTTONS + team * 5, bytes([tactics["kickers"][5], tactics["scheme"], square << 4 | triangle,
-                                                         circle << 4 | cross, CPU_STYLE]))
+                                                         circle << 4 | cross, first << 4 | second]))
     for base, choice, shirt in zip((RADAR_HOME, RADAR_AWAY), tactics["radar"], shirts):
         patch.linear(SKILLS_BASE, base + team * 2, struct.pack("<H", _radar(choice, shirt)))
     numbers = [n - 1 for n in tactics["numbers"]] + [0]

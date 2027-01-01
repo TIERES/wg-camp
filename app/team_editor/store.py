@@ -191,6 +191,23 @@ PNG_MAX = 400_000
 
 def ensure_schema(db):
     db.executescript(DDL)
+    _repair_names(db)
+
+
+def _repair_names(db):
+    """Os jogadores lidos antes de catalog.clean_name ficam com o mesmo nome que a leitura da ISO dá hoje."""
+    for player in db.execute("SELECT id, name, search, person_key FROM editor_players").fetchall():
+        name = catalog.clean_name(player["name"])
+        if not name or name == player["name"]:
+            continue
+        search, key = catalog.normal(name), player["person_key"]
+        if search != player["search"] and key.split("#")[0] == player["search"]:
+            try:
+                _rekey(db, player, search + key[len(player["search"]):])
+            except EditorError:      # o time já tem outro com esse nome: continuam duas pessoas
+                pass
+        db.execute("UPDATE OR IGNORE editor_players SET name = ?, search = ? WHERE id = ?", (name, search, player["id"]))
+    db.commit()
 
 
 class EditorError(ValueError):

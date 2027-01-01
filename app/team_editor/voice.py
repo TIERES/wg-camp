@@ -113,7 +113,10 @@ class _Bank:
     def __init__(self, path):
         self.file = open(path, "rb")
         magic, _players, size = struct.unpack("<8s2I", self.file.read(16))
-        self.players = json.loads(self.file.read(size)) if magic == MAGIC else {}
+        known = json.loads(self.file.read(size)) if magic == MAGIC else {}
+        # O arquivo pode ser de antes de catalog.clean_name: o nome nele ainda é o que está escrito na ISO.
+        self.players = {"\n".join((catalog.clean_name(name), attr)): clips for (name, attr), clips in
+                        ((key.split("\n"), clips) for key, clips in known.items())}
         self.start = 16 + size
 
     def find(self, player):

@@ -25,14 +25,14 @@
     <section><h3>Cobranças</h3><ul class="te-kicks">{% for name, hint in rules.KICKERS_INFO %}<li{% if editing %} data-drag{% endif %} data-kick="{{ loop.index0 }}">{% if editing %}<button type="button" class="te-grip" data-grip aria-label="Escolher {{ name }}">⠿</button>{% else %}<i></i>{% endif %}<svg aria-hidden="true"><use href="#kick-{{ loop.index0 }}"/></svg><span><strong>{{ name }}</strong><small>{{ hint }}</small></span><b data-taker></b></li>{% endfor %}</ul></section>
   </div>
   <h2>Estratégias</h2>
-  {% if editing %}<p class="muted">Arraste cada botão do controle até a estratégia que ele vai acionar, ou clique no botão e depois nela. Uma estratégia pode ter mais de um botão.</p>{% endif %}
-  <ul class="te-plans">{% for name in rules.STRATEGIES[1:] + rules.STRATEGIES[:1] %}{% set value = loop.index % rules.STRATEGIES|length %}<li{% if editing %} data-drop tabindex="0" role="button"{% endif %} data-strategy="{{ value }}"{% if not value %} class="none"{% endif %}><span>{{ name }}{% if not value %}<small>Botão sem estratégia</small>{% endif %}</span><span data-holder></span></li>{% endfor %}</ul>
+  {% if editing %}<p class="muted">Arraste cada botão do controle até a estratégia que ele vai acionar, ou clique no botão e depois nela. Uma estratégia pode ter mais de um botão. Em Formação 1 e 2, escolha o esquema que o time passa a usar quando o botão é apertado.</p>{% endif %}
+  <ul class="te-plans">{% for name in rules.STRATEGIES[1:] + rules.STRATEGIES[:1] %}{% set value = loop.index % rules.STRATEGIES|length %}<li{% if editing %} data-drop tabindex="0" role="button"{% endif %} data-strategy="{{ value }}"{% if not value %} class="none"{% endif %}><span>{{ name }}{% if not value %}<small>Botão sem estratégia</small>{% endif %}</span>{% if value >= rules.FIRST_FORMATION %}<select data-formation-of="{{ value - rules.FIRST_FORMATION }}" aria-label="Esquema da {{ name }}"{% if not editing %} disabled{% endif %}>{% for scheme in rules.SCHEMES %}<option value="{{ loop.index0 }}">{{ scheme[0] }}</option>{% endfor %}</select>{% endif %}<span data-holder></span></li>{% endfor %}</ul>
   <div hidden data-pads>{% for name in rules.BUTTON_NAMES %}<button type="button" class="te-pad"{% if editing %} data-drag data-grip{% else %} disabled{% endif %} data-pad="{{ loop.index0 }}" title="{{ name }}" aria-label="Botão {{ name }}">{{ pad(loop.index0) }}</button>{% endfor %}</div>
   {% if editing %}<p class="muted">As mudanças são salvas sozinhas.</p>{% endif %}
   <script type="application/json" data-values>{{ data|tojson }}</script>
 </form>
 <script src="{{ url_for('static', filename='js/team-card.js', v='20270106a') }}" defer></script>
-<script src="{{ url_for('static', filename='js/team-drag.js', v='20270106a') }}" defer></script>
-<script src="{{ url_for('static', filename='js/team-plan.js', v='20270104a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-drag.js', v='20270107a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-plan.js', v='20270107a') }}" defer></script>
 {% endif %}
 {% endblock %}
