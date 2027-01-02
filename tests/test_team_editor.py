@@ -894,6 +894,8 @@ class SeasonTest(unittest.TestCase):
         team = store.team_of(self.db, self.season, self.players[0])
         self.assertTrue(team["flag"] and team["home"] and team["away"])
         self.assertEqual(client.get(f"/temporada/time/{team['id']}/home.png").mimetype, "image/png")
+        cards = client.get(f"/temporada/{self.season}").get_data(as_text=True)      # o card tem os dois uniformes; o time sem uniforme, nenhum
+        self.assertEqual([cards.count(f'data-kit="/temporada/time/{t["id"]}/{kind}.png') for t in (team, self.two) for kind in ("home", "away")], [1, 1, 0, 0])
         self.assertEqual(client.get(f"/temporada/time/{team['id']}/kit_design.png").status_code, 404)
 
     KEY = "AIza-chave.de_teste-0123456789"
