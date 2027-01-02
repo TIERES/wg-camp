@@ -175,7 +175,7 @@ CREATE TABLE IF NOT EXISTS editor_invites (
     created_at TEXT NOT NULL,
     PRIMARY KEY (season_id, player_id)
 );
--- Modo IA dos uniformes (kit_ai.py): as fotos de um jogador na temporada. A chave do Google dele não fica aqui.
+-- Modo IA dos uniformes (kit_ai.py): os pedidos da última hora, sem a foto, e as fotos dos uniformes salvos. A chave do Google não fica aqui.
 CREATE TABLE IF NOT EXISTS editor_kit_ai (
     id INTEGER PRIMARY KEY,
     season_id INTEGER NOT NULL REFERENCES editor_seasons(id) ON DELETE CASCADE,
@@ -207,6 +207,9 @@ def ensure_schema(db):
     _before_shared_players(db)
     db.executescript(DDL)
     _repair_names(db)
+    from . import kit_ai
+    kit_ai.sweep(db)      # as fotos de uniformes que não foram salvos, guardadas até 02/01/2027, e as de times que saíram
+    db.commit()
 
 
 def _before_shared_players(db):
@@ -451,7 +454,9 @@ def save_flag(db, team, upload, design):
     db.commit()
 
 
-def save_kits(db, team, home, away, design):
+def save_kits(db, team, home, away, design, photos=None):
+    """photos: {lado: foto nova do Modo IA}, como em kit_ai.SIDES."""
+    from . import kit_ai
     editable(db, team["season_id"])
     value = _design(design)
     for side in ("home", "away"):
@@ -461,9 +466,11 @@ def save_kits(db, team, home, away, design):
         if not isinstance(keeper, dict) or not COLOR_RE.match(str(keeper.get("number", ""))):
             raise EditorError("Escolha a cor do número dos dois goleiros.")
     home, away = _png(home, kit.SIZE, "Uniforme 1"), _png(away, kit.SIZE, "Uniforme 2")
-    db.execute("UPDATE editor_teams SET home = ?, away = ?, kit_design = ?, updated_at = ? WHERE id = ?",
-               (home, away, json.dumps(value), now(), team["id"]))
-    db.commit()
+    with exclusive(db):
+        kit_ai.keep(db, team, value, photos or {})
+        db.execute("UPDATE editor_teams SET home = ?, away = ?, kit_design = ?, updated_at = ? WHERE id = ?",
+                   (home, away, json.dumps(value), now(), team["id"]))
+        kit_ai.sweep(db, team["player_id"])
 
 
 def roster(rows):

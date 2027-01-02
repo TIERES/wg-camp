@@ -158,9 +158,10 @@
 
   function part(i) { return map[i * 6]; }
 
-  // As fotos do Modo IA, pelo número da tentativa. null: não está mais guardada.
-  var photos = {};
-  function photoUrl(id) { return form.dataset.photo.replace('/0.jpg', '/' + id + '.jpg'); }
+  // As fotos do Modo IA, pelo número. null: não está mais guardada. fresh: as que ainda não foram salvas - só
+  // existem nesta página, e vão para o site no Salvar uniformes.
+  var photos = {}, fresh = {};
+  function photoUrl(id) { return fresh[id] ? fresh[id].url : form.dataset.photo.replace('/0.jpg', '/' + id + '.jpg'); }
   function photoOf(id) {
     photos[id] = photos[id] || image(photoUrl(id)).then(function (img) { return img && pixels(img, img.width, img.height); });
     return photos[id];
@@ -375,12 +376,12 @@
     }).catch(function () { complain(input, 'Não foi possível abrir essa imagem.'); });
   });
   form.querySelector('[data-painted-clear]').addEventListener('click', function () { design[side].painted = ''; show(); });
-  if (form.querySelector('[data-panel=ai]')) showAi = aiPanel(form.querySelector('[data-panel=ai]'));
+  showAi = aiPanel(form);
 
-  // Modo IA: envia a foto, acompanha a leitura e deixa acertar os pontos e as cores. Devolve a função que atualiza o painel.
+  // Modo IA: envia a foto para leitura, acompanha e deixa acertar os pontos e as cores. Devolve a função que atualiza o painel.
   function aiPanel(panel) {
-    var NAMES = { home: 'Uniforme 1', away: 'Uniforme 2', home_gk: 'goleiro do Uniforme 1', away_gk: 'goleiro do Uniforme 2' }, tries = JSON.parse(panel.querySelector('[data-tries]').textContent);
-    var chosen = {}, notes = {}, edited = {}, piece = 'front', timer = 0;      // por kitOf; edited, pelo número da tentativa
+    var NAMES = { home: 'Uniforme 1', away: 'Uniforme 2', home_gk: 'goleiro do Uniforme 1', away_gk: 'goleiro do Uniforme 2' };
+    var chosen = {}, notes = {}, running = {}, piece = 'front', timer = 0;      // por kitOf
     // A chave do Google da pessoa fica só neste navegador (uma por conta do portal) e vai junto com cada foto.
     var place = 'chave-google-' + form.dataset.player, secret = '';
     try { secret = localStorage.getItem(place) || ''; } catch (e) { /* navegador sem armazenamento: vale até fechar a página */ }
@@ -397,25 +398,23 @@
     function q(name) { return panel.querySelector('[data-ai-' + name + ']'); }
     var draw = KitPhoto.editor(q('photo'), function () { clearTimeout(timer); timer = setTimeout(refresh, 60); });
 
-    // Uma tentativa na tela: as peças, as cores e a fonte que a IA achou (ou como a pessoa deixou).
+    function forget(id) { if (fresh[id]) { URL.revokeObjectURL(fresh[id].url); delete fresh[id]; delete photos[id]; } }
+    // A foto lida, no lugar da anterior: as peças, as cores e a fonte que a IA achou.
     function use(key, id, result) {
-      var kit = kitOf(key), keeper = key.length > 4;      // a fonte é a da camisa dos jogadores
-      if (kit.ai) edited[kit.ai.id] = Object.assign({ ai: kit.ai, number: kit.number }, keeper ? {} : { font: kit.font });
-      if (edited[id]) Object.assign(kit, edited[id]);
-      else {
-        kit.ai = KitPhoto.spec(id, result);
-        kit.number = (result.colors || {}).number || kit.number;
-        if (!keeper) kit.font = result.font || kit.font;
-      }
+      var kit = kitOf(key);
+      if (kit.ai) forget(kit.ai.id);
+      kit.ai = KitPhoto.spec(id, result);
+      kit.number = (result.colors || {}).number || kit.number;
+      if (key.length === 4) kit.font = result.font || kit.font;      // a fonte é a da camisa dos jogadores
       kit.mode = 'ai';
     }
     function follow(key, id) {
-      fetch(photoUrl(id).replace('.jpg', '')).then(function (r) { if (!r.ok) throw r; return r.json(); }).then(function (answer) {
+      fetch(form.dataset.photo.replace('/0.jpg', '/' + id)).then(function (r) { if (!r.ok) throw r; return r.json(); }).then(function (answer) {
         if (answer.status === 'running') { setTimeout(function () { follow(key, id); }, 2000); return; }
-        delete tries.running[key];
+        delete running[key];
         if (answer.status === 'done') {
-          tries.done.push({ id: id, side: key, result: answer.result }); chosen[key] = null;      // se falhar, a foto fica para tentar de novo
-          notes[key] = answer.result.found ? 'Pronto. Confira e salve. Se algum ponto ficou fora do lugar, arraste.'
+          chosen[key] = null;      // se falhar, a foto fica para tentar de novo
+          notes[key] = answer.result.found ? 'Pronto, mas ainda não está salvo. Confira e clique em Salvar uniformes. Se algum ponto ficou fora do lugar, arraste.'
             : 'A IA não encontrou uma camisa inteira nesta foto. Arraste os pontos para marcar à mão, ou tente com outra foto.';
         } else {
           notes[key] = {
@@ -425,28 +424,24 @@
           if (!kitOf(key).ai) notes[key] += ' Você também pode arrastar os pontos para marcar a camisa à mão.';
         }
         if (answer.status === 'done' || !kitOf(key).ai) use(key, id, answer.status === 'done' ? answer.result : {});
+        else forget(id);
         show();
       }).catch(function () { setTimeout(function () { follow(key, id); }, 5000); });      // a internet caiu: a leitura continua no servidor
     }
     function update() {
-      var key = side + who, kit = kitOf(key), busy = tries.running[key], other = Object.keys(tries.running).length && !busy, mine = tries.done.filter(function (t) { return t.side === key; });
-      if (kit.mode === 'ai' && !kit.ai && mine.length) { use(key, mine[mine.length - 1].id, mine[mine.length - 1].result); form.querySelector('[data-field=font]').value = design[side].font; form.querySelector('[data-field=number]').value = kit.number; }
-      var ai = kit.ai;
+      var key = side + who, kit = kitOf(key), busy = running[key], other = Object.keys(running).length && !busy, ai = kit.ai;
       q('key-ask').hidden = !!secret; q('send').hidden = !secret;
       q('go').textContent = 'Gerar ' + NAMES[key] + ' com IA'; q('go').disabled = !chosen[key] || !!busy || !!other;
       q('name').textContent = chosen[key] ? 'Foto escolhida: ' + chosen[key].name : '';
       q('busy').hidden = !busy;
       q('note').textContent = busy ? '' : other ? 'A IA está lendo outra foto. Espere terminar.' : notes[key] || (ai ? '' : 'Nenhuma foto ainda: vale o que está no modo Simples.');
-      q('result').hidden = !ai;
-      q('tries').hidden = mine.length < 2; q('tries').innerHTML = '';
-      mine.forEach(function (t, i) {
-        var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Tentativa ' + (i + 1); b.setAttribute('aria-pressed', !!ai && ai.id === t.id);
-        b.addEventListener('click', function () { use(key, t.id, t.result); show(); }); q('tries').appendChild(b);
-      });
+      if (kit.mode !== 'ai' || !ai) { q('gone').hidden = q('adjust').hidden = q('colors').hidden = true; q('tips').hidden = kit.mode !== 'ai'; }
       if (!ai) { draw(null); return; }
       var img = q('photo').querySelector('img'), url = photoUrl(ai.id);
       if (img.getAttribute('src') !== url) img.src = url;
-      photoOf(ai.id).then(function (found) { q('adjust').hidden = !found; q('gone').hidden = !!found; });
+      photoOf(ai.id).then(function (found) {
+        if (current() === kit && kit.mode === 'ai' && kit.ai === ai) { q('gone').hidden = !!found; q('adjust').hidden = q('colors').hidden = !found; q('tips').hidden = !!found; }
+      });
       panel.querySelectorAll('[data-ai-piece]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.aiPiece === piece); });
       q('use-row').hidden = piece === 'front';
       if (piece !== 'front') { q('use').checked = ai.use[piece]; q('use-text').textContent = { back: 'Usar as costas da foto', shorts: 'Usar o calção da foto', crest: 'Usar o escudo da foto', erase: 'Apagar o que está neste quadro' }[piece]; }
@@ -469,21 +464,22 @@
       }).catch(function () { complain(input, 'Não foi possível abrir essa imagem.'); });
     });
     q('go').addEventListener('click', function () {
-      var at = side + who, data = new FormData();
-      data.append('csrf_token', form.elements.csrf_token.value); data.append('lado', at); data.append('foto', chosen[at].blob, 'foto.jpg'); data.append('chave', secret);
+      var at = side + who, blob = chosen[at].blob, data = new FormData();
+      data.append('csrf_token', form.elements.csrf_token.value); data.append('lado', at); data.append('foto', blob, 'foto.jpg'); data.append('chave', secret);
       this.disabled = true;
       fetch(form.dataset.ai, { method: 'POST', body: data }).then(function (r) { return r.json(); }).then(function (answer) {
         if (answer.error) { notes[at] = answer.error; update(); return; }
-        tries.running[at] = answer.id; notes[at] = ''; update(); follow(at, answer.id);
+        delete photos[answer.id]; fresh[answer.id] = { blob: blob, url: URL.createObjectURL(blob) };
+        running[at] = answer.id; notes[at] = ''; update(); follow(at, answer.id);
       }).catch(function () { notes[at] = 'Não foi possível enviar a foto. Confira a internet e tente de novo.'; update(); });
     });
     panel.querySelectorAll('[data-ai-piece]').forEach(function (b) { b.addEventListener('click', function () { piece = b.dataset.aiPiece; update(); }); });
     q('use').addEventListener('change', function () { current().ai.use[piece] = this.checked; update(); refresh(); });
     q('cover').addEventListener('change', function () { current().ai.use.cover = this.checked; refresh(); });
     panel.querySelectorAll('[data-ai-color]').forEach(function (f) { f.addEventListener('input', function () { current().ai.colors[f.dataset.aiColor] = f.value; refresh(); }); });
-    Object.keys(tries.running).forEach(function (key) { follow(key, tries.running[key]); });
     return update;
   }
+  function attach(input, blob, name) { var files = new DataTransfer(); files.items.add(new File([blob], name, { type: blob.type })); input.files = files.files; }
   form.addEventListener('submit', function (e) {
     if (form.dataset.sent) return;
     e.preventDefault();
@@ -491,13 +487,15 @@
       return compose(design[key]).then(function (sheet) {
         return new Promise(function (done) {
           sheet.toBlob(function (blob) {
-            var files = new DataTransfer();
-            files.items.add(new File([blob], key + '.png', { type: 'image/png' }));
-            form.elements['uniforme' + (n + 1)].files = files.files; done();
+            attach(form.elements['uniforme' + (n + 1)], blob, key + '.png'); done();
           }, 'image/png');
         });
       });
     })).then(function () {
+      form.querySelectorAll('[data-ai-save]').forEach(function (input) {      // as fotos novas dos uniformes que estão no Modo IA
+        var kit = kitOf(input.dataset.aiSave), photo = kit.mode === 'ai' && kit.ai && fresh[kit.ai.id];
+        if (photo) attach(input, photo.blob, 'foto.jpg');
+      });
       form.elements.desenho.value = JSON.stringify(design);
       form.dataset.sent = '1'; form.submit();
     });

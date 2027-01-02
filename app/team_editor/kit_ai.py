@@ -4,14 +4,15 @@ Ela não desenha nada: devolve pontos (axilas, barra, gola), caixas (escudo, nú
 patrocínios), as cores e a fonte do número. Quem recorta a foto e monta a camisa aberta é o
 navegador (static/js/team-kit-ai.js), e a pessoa ainda pode arrastar os pontos.
 
-Cada pessoa usa a sua chave do Google (plano grátis), que fica só no navegador dela: vem junto com a foto,
-vive na memória até a resposta e não vai para o banco nem para o registro. Se a IA falhar, a foto fica, para
-a pessoa marcar os pontos à mão. A chamada roda fora da requisição (o gunicorn só tem 2 threads) e a página
-consulta o andamento.
+Cada pessoa usa a sua chave do Google (plano grátis), que fica só no navegador dela: vem junto com a foto, e as
+duas vivem na memória até a resposta. A chave nunca vai para o banco nem para o registro; a foto, só quando a pessoa
+salva o uniforme no Modo IA (keep). Se a IA falhar, a foto continua no navegador, para marcar os pontos à mão.
+A chamada roda fora da requisição (o gunicorn só tem 2 threads) e a página consulta o andamento.
 """
 import base64
 import json
 import re
+import secrets
 import threading
 import time
 import urllib.error
@@ -22,7 +23,6 @@ from ..db import get_db, now
 from .store import EditorError, editable, exclusive
 
 SIDES = ("home", "away", "home_gk", "away_gk")      # Uniforme 1, Uniforme 2 e os goleiros deles
-KEEP = 3                            # fotos guardadas de cada um, além da que está no uniforme salvo
 KEY_RE = re.compile(r"^[\w.\-]{20,200}$", re.ASCII)
 # Cada modelo tem a sua cota no plano grátis do Gemini (20 fotos por dia no 3.8, medido em 01/01/2027): quando um
 # está cheio ou fora do ar, vai o seguinte. Os cinco acertaram os pontos nas fotos de teste; os "flash-lite" erraram.
@@ -69,53 +69,55 @@ class AiDown(Exception):
 
 
 def _expire(db, player_id):
-    before = (datetime.now(timezone.utc) - STALLED).isoformat()
-    db.execute("UPDATE editor_kit_ai SET status = 'failed' WHERE player_id = ? AND status = 'running' AND at < ?", (player_id, before))
+    """O pedido que se perdeu falhou; o de mais de uma hora não serve para mais nada."""
+    db.execute("UPDATE editor_kit_ai SET status = 'failed' WHERE player_id = ? AND status = 'running' AND at < ?",
+               (player_id, (datetime.now(timezone.utc) - STALLED).isoformat()))
+    db.execute("DELETE FROM editor_kit_ai WHERE player_id = ? AND photo IS NULL AND at < ?", (player_id, _hour_ago()))
     db.commit()
 
 
-def tries(db, season_id, player_id):
-    """O que a página precisa saber: o que já foi gerado e o que está em andamento."""
-    _expire(db, player_id)
-    rows = db.execute("SELECT id, side, status, result FROM editor_kit_ai WHERE season_id = ? AND player_id = ? AND status != 'failed' AND photo IS NOT NULL ORDER BY id",
-                      (season_id, player_id)).fetchall()
-    return {"done": [{"id": row["id"], "side": row["side"], "result": json.loads(row["result"])} for row in rows if row["status"] == "done"],
-            "running": {row["side"]: row["id"] for row in rows if row["status"] == "running"}}
+def _hour_ago():
+    return (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+
+
+def _new_id():
+    """Sorteado: o SQLite reaproveita os números apagados, e o navegador guarda cada foto pelo número."""
+    return secrets.randbits(48)
+
+
+def _jpeg(upload):
+    data = upload.read(PHOTO_MAX + 1) if upload else b""
+    if not data.startswith(b"\xff\xd8\xff") or len(data) > PHOTO_MAX:
+        raise EditorError("Foto não recebida. Escolha a imagem de novo.")
+    return data
 
 
 def start(app, db, team, side, upload, key):
-    """Guarda a foto e chama a IA. Devolve o número da tentativa."""
+    """Chama a IA. Devolve o número do pedido. A foto não vai para o banco: só keep() guarda."""
     if not KEY_RE.match(key or ""):
         raise EditorError("Informe a sua chave do Google para usar o Modo IA.")
     if side not in SIDES:
         raise EditorError("Escolha o Uniforme 1 ou o Uniforme 2.")
-    photo = upload.read(PHOTO_MAX + 1) if upload else b""
-    if not photo.startswith(b"\xff\xd8\xff") or len(photo) > PHOTO_MAX:
-        raise EditorError("Foto não recebida. Escolha a imagem de novo.")
+    data = _jpeg(upload)
     _expire(db, team["player_id"])
     with exclusive(db):
         editable(db, team["season_id"])
         if db.execute("SELECT 1 FROM editor_kit_ai WHERE player_id = ? AND status = 'running'", (team["player_id"],)).fetchone():
             raise EditorError("A IA ainda está lendo a foto anterior. Espere terminar.")
-        hour = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-        if db.execute("SELECT COUNT(*) FROM editor_kit_ai WHERE player_id = ? AND at > ?", (team["player_id"], hour)).fetchone()[0] >= HOURLY:
+        if db.execute("SELECT COUNT(*) FROM editor_kit_ai WHERE player_id = ? AND photo IS NULL AND at > ?", (team["player_id"], _hour_ago())).fetchone()[0] >= HOURLY:
             raise EditorError("Muitos pedidos seguidos. Espere uma hora e tente de novo.")
-        # Ficam as últimas fotos que a IA leu (KEEP, com esta) e as que estão no uniforme salvo.
-        whose = (team["season_id"], team["player_id"], side)
-        last = db.execute("SELECT id FROM editor_kit_ai WHERE season_id = ? AND player_id = ? AND side = ? AND status = 'done' ORDER BY id DESC LIMIT ?", (*whose, KEEP - 1))
-        used = [int(i) for i in re.findall(r'"id": (\d+)', team["kit_design"])] + [row["id"] for row in last]
-        db.execute("UPDATE editor_kit_ai SET photo = NULL WHERE season_id = ? AND player_id = ? AND side = ? "
-                   f"AND id NOT IN ({','.join('?' * len(used))})", (*whose, *used))
-        new_id = db.execute("INSERT INTO editor_kit_ai (season_id, player_id, side, status, photo, at) VALUES (?, ?, ?, 'running', ?, ?)",
-                            (team["season_id"], team["player_id"], side, photo, now())).lastrowid
+        new_id = _new_id()
+        db.execute("INSERT INTO editor_kit_ai (id, season_id, player_id, side, status, at) VALUES (?, ?, ?, ?, 'running', ?)",
+                   (new_id, team["season_id"], team["player_id"], side, now()))
+    work = (app, new_id, key, data, side.endswith("_gk"))
     if app.config.get("TESTING"):
-        _run(app, new_id, key)
+        _run(*work)
     else:
-        threading.Thread(target=_run, args=(app, new_id, key), daemon=True, name="uniforme-ia").start()
+        threading.Thread(target=_run, args=work, daemon=True, name="uniforme-ia").start()
     return new_id
 
 
-def _run(app, row_id, key):
+def _run(app, row_id, key, data, keeper):
     with _slots, app.app_context():
         db = get_db()
         try:
@@ -123,15 +125,39 @@ def _run(app, row_id, key):
             db.commit()
             if not waiting:
                 return
-            data, side = db.execute("SELECT photo, side FROM editor_kit_ai WHERE id = ?", (row_id,)).fetchone()
-            result = clean(ask(key, data, side.endswith("_gk")))
+            result = clean(ask(key, data, keeper))
             db.execute("UPDATE editor_kit_ai SET status = 'done', result = ? WHERE id = ? AND status = 'running'", (json.dumps(result), row_id))
             db.commit()
-        except Exception as error:  # noqa: BLE001 - serviço de fora: a foto fica para marcar à mão
+        except Exception as error:  # noqa: BLE001 - serviço de fora: a pessoa ainda pode marcar à mão
             db.rollback()
             app.logger.warning("Uniforme por IA %s: %s", row_id, error if isinstance(error, AiDown) else repr(error))
             db.execute("UPDATE editor_kit_ai SET status = 'failed', result = ? WHERE id = ?", (json.dumps({"why": getattr(error, "reason", "")}), row_id))
             db.commit()
+
+
+def keep(db, team, design, uploads):
+    """Dentro de store.save_kits: guarda as fotos do uniforme salvo no Modo IA e põe o número delas no desenho.
+    uploads: {lado: arquivo}, só das fotos novas. Em outro modo, o rascunho da IA não é guardado."""
+    for side in SIDES:
+        kit = design[side[:4]].get("gk") if side.endswith("_gk") else design[side[:4]]
+        if not kit or not kit.get("ai"):
+            continue
+        if kit.get("mode") != "ai" or not isinstance(kit["ai"], dict):
+            kit["ai"] = None
+        elif uploads.get(side):
+            kit["ai"]["id"] = _new_id()
+            db.execute("INSERT INTO editor_kit_ai (id, season_id, player_id, side, status, photo, at) VALUES (?, ?, ?, ?, 'done', ?, ?)",
+                       (kit["ai"]["id"], team["season_id"], team["player_id"], side, _jpeg(uploads[side]), now()))
+
+
+def sweep(db, player_id=None):
+    """Apaga as fotos que não estão em nenhum uniforme salvo (de um jogador, ou de todos)."""
+    for row in db.execute("SELECT DISTINCT player_id FROM editor_kit_ai WHERE photo IS NOT NULL AND (? IS NULL OR player_id = ?)", (player_id, player_id)).fetchall():
+        used = [int(i) for team in db.execute("SELECT kit_design FROM editor_teams WHERE player_id = ?", (row["player_id"],))
+                for i in re.findall(r'"id": (\d{1,15})\b', team["kit_design"])]
+        for photo_row in db.execute("SELECT id FROM editor_kit_ai WHERE player_id = ? AND photo IS NOT NULL", (row["player_id"],)).fetchall():
+            if photo_row["id"] not in used:
+                db.execute("DELETE FROM editor_kit_ai WHERE id = ?", (photo_row["id"],))
 
 
 def ask(key, photo, keeper=False):
@@ -186,7 +212,7 @@ def clean(answer):
 
 
 def status(db, player_id, row_id):
-    """(andamento, resultado) de uma tentativa do próprio jogador, ou None."""
+    """(andamento, resultado) de um pedido do próprio jogador, ou None."""
     _expire(db, player_id)
     row = db.execute("SELECT status, result FROM editor_kit_ai WHERE id = ? AND player_id = ?", (row_id, player_id)).fetchone()
     return row and (row["status"], json.loads(row["result"] or "null"))

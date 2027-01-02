@@ -401,21 +401,20 @@ def kits(season_id):
     if request.method == "POST":
         validate_csrf()
         _attempt(lambda: store.save_kits(db, team, request.files.get("uniforme1"), request.files.get("uniforme2"),
-                                         request.form.get("desenho")), "Uniformes salvos.")
+                                         request.form.get("desenho"), {side: request.files.get(f"foto_{side}") for side in kit_ai.SIDES}), "Uniformes salvos.")
         return redirect(url_for("team_editor.kits", season_id=season_id))
     return _kits(db, season, team)
 
 
 def _kits(db, season, team):
-    own = team["player_id"] == session.get("player_id")
-    return _screen("kits", season, team, store.summary(db, team, store.squad(db, team["id"])), tab="uniformes", ai=kit_ai.tries(db, season["id"], team["player_id"]) if own else None,
+    return _screen("kits", season, team, store.summary(db, team, store.squad(db, team["id"])), tab="uniformes",
                    design=json.loads(team["kit_design"] or "null"), flag_design=json.loads(team["flag_design"] or "null"))
 
 
 @bp.post("/<int:season_id>/uniformes/ia")
 @player_required
 def kit_ai_start(season_id):
-    """Começa uma tentativa do Modo IA. A página acompanha por kit_ai_status."""
+    """Começa a leitura de uma foto no Modo IA. A página acompanha por kit_ai_status."""
     validate_csrf()
     db = get_db()
     _season_row, team = _mine(db, season_id)
@@ -436,7 +435,7 @@ def kit_ai_status(try_id):
 @bp.get("/uniformes/ia/<int:try_id>.jpg")
 @player_required
 def kit_ai_photo(try_id):
-    """A foto enviada, só para quem enviou."""
+    """A foto do uniforme salvo, só para o dono."""
     data = kit_ai.photo(get_db(), session["player_id"], try_id) or abort(404)
     return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
