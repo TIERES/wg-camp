@@ -56,8 +56,12 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 .te-token { position:absolute; transform:translate(-50%,-.72rem); display:grid; justify-items:center; gap:.1rem; padding:0; background:none; color:#fff; width:auto; min-height:0; touch-action:none; cursor:grab; font-size:.75rem; line-height:1.1 }
 .te-token i { display:grid; place-items:center; font-size:.7rem; font-weight:700; font-style:normal; width:1.45rem; height:1.45rem; border-radius:50%; border:2px solid #fff; background:#1d4ed8 } .te-token.p0 { cursor:default } .te-token.p0 i { background:#b45309 } .te-token.p3 i,.te-token.p4 i,.te-token.p5 i { background:#047857 } .te-token.p6 i,.te-token.p7 i { background:#b91c1c }
 .te-token span { padding:0 .2rem; border-radius:3px; background:rgba(0,0,0,.55); white-space:nowrap; font-weight:600 }
-.te-formation, .te-plan { gap:.75rem } .te-formation > *, .te-plan > * { margin-block:0 } .te-plan > h2 { margin-top:1rem } .te-tactic-cols h2 { margin:.5rem 0 .6rem } .te-tactic-cols .tip-badge { margin:0 0 0 .25rem; vertical-align:.15em } .te-tactic-cols .tip-badge::after { right:auto; top:calc(100% + .4rem); left:50%; transform:translateX(-50%); z-index:5 } .te-dot { display:inline-block; width:.8rem; height:.8rem; border-radius:50%; border:1px solid #9ca3af; vertical-align:-.05rem }
-.te-radar { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; max-width:760px; margin:0 0 .75rem; border:1px solid #374151; border-radius:8px; min-width:0 } .te-radar label { min-width:0 } .te-radar select { width:100%; margin-top:.25rem }
+.te-formation, .te-plan { gap:.75rem } .te-formation > *, .te-plan > * { margin-block:0 } .te-plan > h2 { margin-top:1rem } .te-tactic-cols h2 { margin:.5rem 0 .6rem } .te-tactic-cols .tip-badge { margin:0 0 0 .25rem; vertical-align:.15em } .te-tactic-cols .tip-badge::after { right:auto; top:calc(100% + .4rem); left:50%; transform:translateX(-50%); z-index:5 }
+/* O campo e, ao lado dele (embaixo nas telas menores), a cor de cada uniforme no radar. */
+.te-field-row { display:grid; grid-template-columns:minmax(0,760px) minmax(12rem,1fr); gap:1rem; align-items:start } .te-field-row .te-pitch { margin:0 }
+.te-radar { display:grid; gap:.75rem; margin:0; border:1px solid #374151; border-radius:8px; min-width:0 } .te-radar label { min-width:0 } .te-radar select { width:100%; margin-top:.25rem }
+.te-radar-color { display:inline-block; width:.8rem; height:.8rem; border-radius:50%; border:1px solid #9ca3af; vertical-align:-.05rem }
+@media (max-width:1000px) { .te-field-row { grid-template-columns:minmax(0,760px) } .te-radar { grid-template-columns:repeat(2,minmax(0,1fr)) } }
 .te-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; max-width:760px; margin:.75rem 0 } .te-actions button { width:100%; min-height:2.75rem }
 .toast .te-again { display:block; margin:.6rem 0 0 }
 /* A comparação dos dois jogadores antes da troca. */
@@ -109,7 +113,7 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 /* Modo IA dos uniformes: a foto com os pontos de cada peça (team-kit-ai.js) e os algarismos na fonte escolhida. */
 .te-photo { position:relative; background:#111827; touch-action:pan-y } .te-photo img { display:block; width:100%; height:auto } .te-photo svg { position:absolute; inset:0; width:100%; height:100% }
 .te-photo polygon { fill:none; stroke:#9ca3af; stroke-width:1.5; stroke-dasharray:5 4; vector-effect:non-scaling-stroke } .te-photo polygon.on { stroke:#f43f5e; stroke-width:2.5; stroke-dasharray:none }
-.te-dot { position:absolute; width:2.25rem; height:2.25rem; margin:-1.125rem 0 0 -1.125rem; padding:0; border-radius:50%; background:none; touch-action:none; cursor:grab }
+.te-dot { position:absolute; width:2.25rem; height:2.25rem; margin:-1.125rem 0 0 -1.125rem; padding:0; border:1px solid #9ca3af; border-radius:50%; background:none; touch-action:none; cursor:grab }
 .te-dot::before { content:""; position:absolute; inset:.7rem; border-radius:50%; background:#f43f5e; border:2px solid #fff; box-shadow:0 0 3px #000 } .te-dot:focus-visible { outline:3px solid #fde68a }
 .te-fields p { margin:0; overflow-wrap:anywhere } .te-fields .check { grid-template-columns:auto minmax(0,1fr) }
 .te-key label { display:inline } .te-key .te-row { margin:.4rem 0 } .te-key .te-row input { flex:1; min-width:0 } .te-key .te-small { margin-left:.5rem } .info-dialog ol { margin:0; padding-left:1.4rem; display:grid; gap:.4rem }

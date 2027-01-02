@@ -7,7 +7,10 @@
 <form method="post" class="te-formation{{ '' if editing else ' te-view' }}" data-formation{% if editing %} data-save{% endif %} data-max="{{ rules.MAX_NUMBER }}" data-slots="{{ slots }}" data-keepers="{{ min_keepers }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="te-tactic-top"><label>Esquema<select data-scheme{% if not editing %} disabled{% endif %}></select></label></div>
-  <div class="te-pitch" data-pitch aria-label="Campo: o time ataca para a direita"><i class="half"></i><i class="circle"></i><i class="area left"></i><i class="area right"></i><i class="zone" data-zone hidden></i></div>
+  <div class="te-field-row">
+    <div class="te-pitch" data-pitch aria-label="Campo: o time ataca para a direita"><i class="half"></i><i class="circle"></i><i class="area left"></i><i class="area right"></i><i class="zone" data-zone hidden></i></div>
+    <fieldset class="te-radar"><legend>Cor no radar</legend>{% for name in ('Uniforme 1', 'Uniforme 2') %}<label><span><i class="te-radar-color" data-dot="{{ loop.index0 }}"></i> {{ name }}</span><select data-radar="{{ loop.index0 }}"{% if not editing %} disabled{% endif %}><option value="-1">Igual à camisa</option>{% for i, color, hex in radar %}<option value="{{ i }}" data-color="{{ hex }}">{{ color }}</option>{% endfor %}</select></label>{% endfor %}</fieldset>
+  </div>
   {% if editing %}<p class="muted te-hint">Arraste os jogadores ou use as setas do teclado. Cada função tem uma área do campo.</p>
   <div class="te-actions">
     <button type="button" class="secondary" data-reset title="Volta os jogadores para as posições originais do esquema">Resetar formação</button>
@@ -25,7 +28,6 @@
     </div>
   </div>
   {% if editing %}<p class="muted">Clique duas vezes no número da camisa para mudar (1 a {{ rules.MAX_NUMBER }}). Se outro jogador já usa o número, os dois trocam. <button type="button" class="secondary te-small" data-renumber>Números automáticos</button></p>{% endif %}
-  <fieldset class="te-radar"><legend>Cor no radar</legend>{% for name in ('Uniforme 1', 'Uniforme 2') %}<label><span><i class="te-dot" data-dot="{{ loop.index0 }}"></i> {{ name }}</span><select data-radar="{{ loop.index0 }}"{% if not editing %} disabled{% endif %}><option value="-1">Igual à camisa</option>{% for i, color, hex in radar %}<option value="{{ i }}" data-color="{{ hex }}">{{ color }}</option>{% endfor %}</select></label>{% endfor %}</fieldset>
   <script type="application/json" data-values>{{ data|tojson }}</script>
 </form>
 <script src="{{ url_for('static', filename='js/team-card.js', v='20270106a') }}" defer></script>
