@@ -1193,11 +1193,12 @@ class SeasonTest(unittest.TestCase):
         path = f"/temporada/{self.season}/negocios/{trade.listings(self.db, self.season)[0]['listing_id']}/lance"
         box, negocios = mailer.outbox(), f"/temporada/{self.season}/negocios"
         self.client(self.players[1]).post(path, data={"csrf_token": CSRF, "valor": 60})
-        self.mail(box, self.players[0], "Seu leilão de Zico recebeu o primeiro lance", "RAIO FC deu W$ 60", "não pode mais ser cancelado", negocios)
+        self.mail(box, self.players[0], "Seu leilão de Zico recebeu o primeiro lance", "RAIO FC deu W$ 60", "não pode mais ser cancelado",
+                  "lances novos não mudam esse prazo", negocios)
         self.client(self.players[2]).post(path, data={"csrf_token": CSRF, "valor": 60})
         self.assertEqual(len(box), 0)                    # lance recusado
         self.client(self.players[2]).post(path, data={"csrf_token": CSRF, "valor": 75})      # o vendedor só sabe do primeiro
-        self.mail(box, self.players[1], "Seu lance por Zico foi coberto", "TITAS deu W$ 75", "seu lance de W$ 60", negocios)
+        self.mail(box, self.players[1], "Seu lance por Zico foi coberto", "TITAS deu W$ 75", "seu lance de W$ 60", "lances novos não mudam esse prazo", negocios)
         self.client().get(f"/temporada/{self.season}")
         self.assertEqual(len(box), 0)                    # ainda não terminou
         self.db.execute("UPDATE editor_listings SET ends_at = '2020-01-01T00:00:00+00:00'")
@@ -1243,6 +1244,8 @@ class SeasonTest(unittest.TestCase):
         self.fails("pelo menos 60", trade.bid, self.two, sale, 59)
         self.fails("Saldo insuficiente", trade.bid, self.two, sale, 201)
         trade.bid(self.db, self.two, sale, 60)
+        ends = datetime.fromisoformat(trade.listings(self.db, self.season)[0]["ends_at"])
+        self.assertAlmostEqual((ends - datetime.now(timezone.utc)).total_seconds() / 3600, 72, delta=.1)      # 3 dias, do primeiro lance
         self.fails("já é seu", trade.bid, self.two, sale, 70)
         self.fails("não pode mais ser cancelado", trade.withdraw, self.one, sale)
         self.assertEqual(self.left(self.two), (140, 60))
@@ -1255,8 +1258,7 @@ class SeasonTest(unittest.TestCase):
         self.db.commit()
         trade.bid(self.db, three, sale, 90)
         self.assertEqual((self.left(self.two), self.left(three)), ((200, 0), (110, 90)))
-        hours = (datetime.fromisoformat(trade.listings(self.db, self.season)[0]["ends_at"]) - datetime.now(timezone.utc)).total_seconds() / 3600
-        self.assertAlmostEqual(hours, 24, delta=.1)       # cada lance recomeça as 24 horas
+        self.assertEqual(trade.listings(self.db, self.season)[0]["ends_at"], "2999-01-01T00:00:00+00:00")      # o lance novo não muda o prazo
         trade.settle(self.db, self.season)
         self.assertEqual(self.owner(zico), self.one["id"])
         self.db.execute("UPDATE editor_listings SET ends_at = '2020-01-01T00:00:00+00:00'")

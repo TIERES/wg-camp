@@ -31,7 +31,7 @@ def _labels():
     return {"positions": catalog.POSITIONS, "position_names": catalog.POSITION_NAMES, "skill_names": catalog.SKILLS,
             "sources": g.get("editor_sources", {}), "team_flags": g.get("editor_flags", {}), "slots": SLOTS, "squad_max": SQUAD_MAX,
             "position_groups": catalog.POSITION_GROUPS, "feet": catalog.FEET, "game_order": catalog.GAME_ORDER,
-            "bid_hours": trade.BID_HOURS, "contract_deadline": contracts.deadline, "min_keepers": MIN_KEEPERS, "skill_base": catalog.SKILL_BASE,
+            "auction_days": trade.AUCTION_DAYS, "contract_deadline": contracts.deadline, "min_keepers": MIN_KEEPERS, "skill_base": catalog.SKILL_BASE,
             "prices": (catalog.MIN_PRICE, catalog.MAX_PRICE), "card_of": card_of}
 
 

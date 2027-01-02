@@ -7,7 +7,7 @@ from . import contracts
 from .disc import MIN_KEEPERS, SQUAD_MAX
 from .store import MARKET, EditorError, drop_listings, editable, exclusive, move, squad, summary
 
-BID_HOURS = 24            # sem lance maior nesse prazo, o último leva
+AUCTION_DAYS = 3          # duração do leilão, contada do primeiro lance; os lances seguintes não mudam o prazo
 MAX_VALUE = 9999
 NOT_FOR_SALE = "Os jogadores do elenco inicial não podem ser vendidos, só dispensados."
 _random = random.SystemRandom()
@@ -322,7 +322,7 @@ def take(db, team, listing_id, value):
 
 
 def bid(db, team, listing_id, value):
-    """Devolve o leilão como estava antes, com o prazo novo em new_end (para avisar quem foi coberto)."""
+    """Devolve o leilão como estava antes, com o fim dele em new_end (para avisar o vendedor e quem foi coberto)."""
     with exclusive(db):
         season = editable(db, team["season_id"])
         row = _listing(db, team, listing_id, "auction")
@@ -340,7 +340,7 @@ def bid(db, team, listing_id, value):
             _back(db, row)
         # O lance sai da carteira já: o dinheiro é o mesmo dos campeonatos e poderia ser gasto antes da entrega.
         _pay(db, team, row, value, "temporada_lance")
-        ends = (datetime.now(timezone.utc) + timedelta(hours=BID_HOURS)).replace(microsecond=0).isoformat()
+        ends = row["ends_at"] or (datetime.now(timezone.utc) + timedelta(days=AUCTION_DAYS)).replace(microsecond=0).isoformat()
         db.execute("UPDATE editor_listings SET top_id = ?, top_bid = ?, bids = bids + 1, ends_at = ? WHERE id = ?",
                    (team["id"], value, ends, listing_id))
         return dict(row, new_end=ends)
@@ -348,7 +348,7 @@ def bid(db, team, listing_id, value):
 
 def settle(db, season_id):
     """Entrega os leilões vencidos. Roda quando alguém abre qualquer página da temporada:
-    como o lance maior só vale até ends_at, o resultado não depende da hora em que isto roda. Devolve os
+    como ninguém dá lance depois de ends_at, o resultado não depende da hora em que isto roda. Devolve os
     leilões entregues agora (para avisar vendedor e ganhador)."""
     rows = []
     due = _LISTING + "WHERE l.season_id = ? AND l.ends_at <= ? ORDER BY l.ends_at"

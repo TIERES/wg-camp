@@ -5,7 +5,7 @@
 {% if editing %}<p class="muted">Para vender um jogador seu, use o botão Vender na aba Elenco.{% if info.reserved %} Você tem <strong>W$ {{ info.reserved }}</strong> em lances que está ganhando.{% endif %}</p>{% endif %}
 {% if full and editing %}<p class="notice">{% if info.leading %}Seu elenco e os leilões que você está ganhando já somam {{ squad_max }} jogadores.{% else %}Seu elenco já tem {{ squad_max }} jogadores: venda ou dispense um para comprar outro.{% endif %}</p>{% endif %}
 <section class="te-group" id="leiloes"><h2>Leilões <span class="badge">{{ auctions|length }}</span></h2>
-{% if auctions %}<p class="muted">Cada lance vale {{ bid_hours }} horas. Se ninguém cobrir, o último leva. O valor do seu lance sai da carteira na hora e volta se alguém cobrir.</p>
+{% if auctions %}<p class="muted">Cada leilão dura {{ auction_days }} dias, contados do primeiro lance. Lances novos não mudam o prazo, e o maior leva. O valor do seu lance sai da carteira na hora e volta se alguém cobrir.</p>
 {% call carousel(track_cls='per-3', fit=false) %}{% for d in auctions %}{% set foot %}{% if d.seller_id == team.id %}Seu leilão{% else %}{{ team_tag(d.seller_id, d.seller) }}{% endif %}{% endset %}{% call player_card(d, foot) %}{{ deal_state(d) }}
   {% if editing %}{% if d.seller_id == team.id %}{% if not d.bids %}{{ withdraw_form(d, season, here) }}{% endif %}
   {% elif d.top_id == team.id %}<p class="te-owner mine">O maior lance é seu</p>
@@ -20,5 +20,5 @@
 {% else %}<p class="muted">Nenhum jogador em venda fixa.</p>{% endif %}</section>
 {% if history %}<section class="te-group"><h2>Últimos negócios</h2><div class="table-scroll"><table class="standings"><thead><tr><th class="name">Jogador</th><th>De</th><th>Para</th><th>Valor</th><th>Tipo</th><th>Quando</th></tr></thead><tbody>
 {% for h in history %}<tr><td class="name">{{ h.name }}<small class="te-from">{{ h.teams or 'Sem time na ISO' }}</small></td>{% set gone = 'Mercado' if h.kind == 'organizer' else 'Time removido' %}<td>{{ team_tag(h.seller_id, h.seller or gone) }}</td><td>{{ team_tag(h.buyer_id, h.buyer or gone) }}</td><td>{{ h.cents|wcash }}</td><td>{{ {'auction': 'Leilão', 'fixed': 'Venda fixa'}.get(h.kind) or ('Incluído' if h.buyer_id else 'Removido') ~ ' pelo organizador' }}</td><td>{{ h.at|localtime }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
-<script src="{{ url_for('static', filename='js/team-deals.js', v='20270106g') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-deals.js', v='20270110a') }}" defer></script>
 {% endblock %}
