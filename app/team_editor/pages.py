@@ -30,7 +30,7 @@ LISTED = 60                    # temporadas na lista
 def _labels():
     return {"positions": catalog.POSITIONS, "position_names": catalog.POSITION_NAMES, "skill_names": catalog.SKILLS,
             "sources": g.get("editor_sources", {}), "team_flags": g.get("editor_flags", {}), "slots": SLOTS, "squad_max": SQUAD_MAX,
-            "position_groups": catalog.POSITION_GROUPS, "feet": catalog.FEET, "game_order": catalog.GAME_ORDER,
+            "position_groups": catalog.POSITION_GROUPS, "cap_rules": store.CAPS, "feet": catalog.FEET, "game_order": catalog.GAME_ORDER,
             "auction_days": trade.AUCTION_DAYS, "contract_deadline": contracts.deadline, "min_keepers": MIN_KEEPERS, "skill_base": catalog.SKILL_BASE,
             "prices": (catalog.MIN_PRICE, catalog.MAX_PRICE), "card_of": card_of}
 
@@ -220,7 +220,7 @@ def market(season_id):
     db = get_db()
     season, team = _mine(db, season_id)
     groups, locked, state = market_groups(db, season, team)
-    info = store.summary(db, team, store.squad(db, team["id"]))
+    info, caps = store.summary(db, team, store.squad(db, team["id"])), trade.capped(db, season, team)
     return _screen("market", season, team, info, groups=groups, limit=MARKET_LIMIT, state=state, states=market_states(season, team),
                    origins=market_origins(db, season), locked=locked, variants=trade.variants(db, team), draws_left=trade.draws_left(db, season, team),
                    drawn=store.roster(db.execute(
@@ -229,7 +229,7 @@ def market(season_id):
                        "WHERE d.team_id = ? AND NOT EXISTS (SELECT 1 FROM editor_squad s WHERE s.season_id = d.season_id "
                        "AND s.catalog_id = p.id AND (s.team_id = d.team_id OR NOT ?)) ORDER BY p.position, p.price DESC",
                        (team["id"], season["shared_players"]))),
-                   why=lambda p, value: trade.blocked(team, info, p, value), tab="mercado")
+                   why=lambda p, value: trade.blocked(team, info, p, value, caps), caps=caps, tab="mercado")
 
 
 @bp.post("/<int:season_id>/comprar")
@@ -288,10 +288,11 @@ def deals(season_id):
     db = get_db()
     season, team = _mine(db, season_id)
     rows, info = store.roster(trade.listings(db, season_id)), store.summary(db, team, store.squad(db, team["id"]))
+    caps = trade.capped(db, season, team)
     return _screen("deals", season, team, info, tab="negocios",
                    auctions=[r for r in rows if r["kind"] == "auction"], sales=[r for r in rows if r["kind"] == "fixed"],
                    history=trade.history(db, season_id), variants=trade.variants(db, team),
-                   why=lambda p, value: trade.blocked(team, info, p, value))
+                   why=lambda p, value: trade.blocked(team, info, p, value, caps))
 
 
 @bp.post("/<int:season_id>/negocios/<int:listing_id>/<action>")

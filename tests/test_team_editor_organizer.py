@@ -2,6 +2,7 @@
 e o fechamento do mercado, que vira campeonato."""
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -435,6 +436,17 @@ class OrganizerTest(unittest.TestCase):
         self.assertIn('name="repetidos" value="1" checked', client.get(page + "/gerenciar").get_data(as_text=True))
         self.assertIn("pode estar em vários times", client.get(page).get_data(as_text=True))
         self.assertIn('name="repetidos" value="1" checked', client.get("/temporada/nova").get_data(as_text=True))
+        # Os limites por time em cada grupo de posições (os de habilidade, sem goleiros): vazio não limita, e a próxima temporada vem com os mesmos.
+        self.assertEqual(season["squad_caps"], "")
+        for bad in ("0", "26", "-1", "2,5", "x", "²"):
+            self.post(client, page + "/editar", **good, repetidos=1, limite_1_1=bad)
+            self.assertEqual(store.season(self.db, season["id"])["squad_caps"], "")
+        self.post(client, page + "/editar", **good, repetidos=1, limite_0_0=" 2 ", limite_0_2="05", limite_0_3="", limite_1_0="3", limite_1_3="4", limite_2_1="1")
+        self.assertEqual(store.season(self.db, season["id"])["squad_caps"], "2,,5,;,,,4;,1,,")
+        for address in (page + "/gerenciar", "/temporada/nova"):
+            html = client.get(address).get_data(as_text=True)
+            self.assertEqual(re.findall(r'name="limite_(\d_\d)" min="1" max="25" value="(\d*)"', html), [
+                ("0_0", "2"), ("0_1", ""), ("0_2", "5"), ("0_3", ""), ("1_1", ""), ("1_2", ""), ("1_3", "4"), ("2_1", "1"), ("2_2", ""), ("2_3", "")])
         store.update_season(self.db, season["id"], "closed")
         self.post(client, "/temporada/nova", **good, repetidos=1)
         self.assertEqual([row[0] for row in self.db.execute("SELECT shared_players FROM editor_seasons ORDER BY id")], [1, 1])

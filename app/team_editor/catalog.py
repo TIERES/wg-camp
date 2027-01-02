@@ -25,7 +25,7 @@ SKILLS = (("ATA", "Ataque"), ("DEF", "Defesa"), ("FOR", "Força"), ("RES", "Resi
 GAME_ORDER = (0, 1, 2, 3, 4, 5, 15, 9, 10, 11, 6, 7, 8, 12, 13, 14)     # como a tela de substituição do jogo lista
 _BITS = ((7, 5), (8, 0), (5, 6), (6, 1), (6, 7), (7, 2), (9, 1), (8, 3), (8, 6), (10, 2), (9, 7), (9, 4), (6, 4),
          (10, 5), (11, 0), (5, 2))
-SKILL_BASE = 12              # o jogo mostra de 12 a 19
+SKILL_BASE, SKILL_TOP = 12, 7      # o jogo mostra de 12 a 19 (SKILL_BASE + SKILL_TOP)
 MIN_PRICE, MAX_PRICE = 3, 50  # W$ do jogador mais barato e do mais caro (price)
 EXCLUSIVE = 462              # jogadores que só existem nos clubes
 # Quanto custa escalar a posição da coluna no lugar da linha (GK, CB, SB, DH, SH, OH, CF, WG).

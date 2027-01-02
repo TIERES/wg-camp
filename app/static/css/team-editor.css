@@ -109,6 +109,9 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 .form .check small { display:block } .form .form-row { align-items:start }
 .te-config { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1.1rem 1rem; align-items:start } .te-config small { display:block; margin-top:.25rem; color:#9ca3af; font-weight:400; line-height:1.35 }
 @media (max-width:900px) { .te-config { grid-template-columns:repeat(2,minmax(0,1fr)) } } @media (max-width:560px) { .te-config { grid-template-columns:minmax(0,1fr) } }
+/* Os limites por time: números curtos, dois por linha no celular. */
+.te-caps { display:grid; gap:1rem } .te-caps > p { position:relative; margin:0 } .te-caps .te-info.tip-badge { position:static } .te-caps .te-info.tip-badge::after { left:0; transform:none; box-sizing:border-box; max-width:min(26rem,100%) } .te-caps .field-block .field-title { font-weight:600; color:#d1d5db } .te-caps .te-config { align-items:end }
+.te-limits { margin:0 0 1.5rem } .te-limits p { margin:.75rem 0 .35rem } .te-limits .te-status { margin:0 } @media (max-width:560px) { .te-caps .te-config { grid-template-columns:repeat(2,minmax(0,1fr)) } }
 .te-editor [inert] { opacity:.45 }
 /* Modo IA dos uniformes: a foto com os pontos de cada peça (team-kit-ai.js) e os algarismos na fonte escolhida. */
 .te-photo { position:relative; background:#111827; touch-action:pan-y } .te-photo img { display:block; width:100%; height:auto } .te-photo svg { position:absolute; inset:0; width:100%; height:100% }

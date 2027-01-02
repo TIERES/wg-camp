@@ -89,9 +89,12 @@
 <form method="post" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='cancelar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}"><button class="secondary te-small" aria-label="Cancelar a venda de {{ d.name }}">Cancelar venda</button></form>
 {%- endmacro %}
 
-{% macro head() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team-editor.css', v='20270111c') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/player-card.css', v='20270106f') }}">{% endmacro %}
+{% macro head() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team-editor.css', v='20270112a') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/player-card.css', v='20270106f') }}">{% endmacro %}
 
 {% macro access_label(season) %}{{ {'public': 'Pública', 'friends': 'Somente amigos', 'invited': 'Somente convidados'}[season.access] }}{% endmacro %}
+
+{# Um dos limites por time (store.CAPS). #}
+{% macro cap_title(rule, skill) %}{{ 'Jogadores de sorteio' if skill is none else 'Jogadores com ' ~ rule }}{% endmacro %}
 
 {# Os dados da temporada (criar e editar). fee_locked: já há times, a inscrição não muda. #}
 {% macro season_fields(form, max_fee, splits, access_modes, image=None, fee_locked=False) -%}
@@ -108,6 +111,10 @@
   <label>Divisão do prêmio (1º / 2º / 3º, em %)<select name="premio">{% for s in splits %}<option value="{{ s }}"{% if form.get('premio') == s %} selected{% endif %}>{{ s.replace(',', ' / ') }}</option>{% endfor %}</select></label></div>
 <label class="check"><input type="checkbox" name="artilheiros" value="1"{% if form.get('artilheiros') %} checked{% endif %}> <span><strong>Premiar o artilheiro e o líder de assistências</strong> <small class="muted">O W$ de cada jogo vira um bônus, e no fim cada um leva metade. Só contam os gols lidos pelo RetroArch TIERES.</small></span></label>
 <label class="check"><input type="checkbox" name="repetidos" value="1"{% if form.get('repetidos') %} checked{% endif %}> <span><strong>O mesmo jogador em vários times</strong> <small class="muted">Todos podem comprar o mesmo jogador, e o Mercado não mostra quem já o tem. Desmarcado, cada versão de um jogador tem um dono só.</small></span></label>
+<div class="te-caps"><p class="field-title">Limites por time <small class="muted">(opcional)</small> {{ tip('O máximo de jogadores de cada tipo que um time pode ter. Vale para o mercado, as vendas e os leilões. Quem já passou do limite fica com os jogadores que tem, mas não compra outro. Um jogador pode contar em mais de um limite.') }}</p>
+{% for rule, skill in cap_rules %}{% set number, title = loop.index0, cap_title(rule, skill) %}
+<div class="field-block" role="group" aria-label="{{ title }}"><span class="field-title">{{ title }}</span>
+  <div class="te-config">{% for group, positions in position_groups %}{% if skill is none or 0 not in positions %}{% set name = 'limite_' ~ number ~ '_' ~ loop.index0 %}<label>{{ group }}<input type="number" name="{{ name }}" min="1" max="{{ squad_max }}" value="{{ form.get(name, '') }}" placeholder="Sem limite" inputmode="numeric"></label>{% endif %}{% endfor %}</div></div>{% endfor %}</div>
 {%- endmacro %}
 
 {# Um número das Configurações (store.RULES). #}
