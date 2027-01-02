@@ -125,7 +125,7 @@
   document.querySelectorAll('canvas[data-kit-view]').forEach(function (canvas) {
     image(canvas.dataset.kitView).then(function (img) { if (img) paint(canvas, img); });
   });
-  // Cards da temporada: só a camisa titular de frente.
+  // Cards da temporada: os dois uniformes, de frente.
   document.querySelectorAll('canvas[data-kit]').forEach(function (canvas) {
     image(canvas.dataset.kit).then(function (img) { if (img) mannequin(canvas.getContext('2d'), img, 10, 0, 1, false, false, false); });
   });

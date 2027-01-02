@@ -29,7 +29,7 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 .te-sizes [data-size=big] { width:256px; height:170px; max-width:100% } .te-sizes [data-size=menu] { width:80px; height:56px } .te-sizes [data-size=small] { width:66px; height:32px }
 .te-steps { margin:0; padding-left:1.2rem; display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem } .te-steps .card-actions { margin-top:.4rem; flex-wrap:wrap } .te-steps input { display:block; width:100%; margin-top:.4rem }
 .te-legend { display:flex; flex-wrap:wrap; gap:.3rem .8rem; font-size:.85rem; margin:0 } .te-legend span { display:inline-flex; align-items:center; gap:.3rem } .te-legend i { width:.8rem; height:.8rem; border-radius:2px }
-.te-art { display:flex; justify-content:space-between; align-items:flex-start; min-height:64px } .te-mini { width:96px; height:93px; image-rendering:pixelated }
+.te-art { display:flex; justify-content:space-between; align-items:flex-start; gap:.5rem; min-height:64px } .te-minis { display:flex; justify-content:flex-end; flex:0 1 192px; min-width:0 } .te-minis canvas { flex:0 1 96px; min-width:0; width:96px; aspect-ratio:64/62; image-rendering:pixelated }
 .te-team h3 { margin:.3rem 0 0 } .te-team p { margin:0 }
 .te-iso progress { width:min(100%,20rem) }
 @media (max-width:760px) { .te-editor { grid-template-columns:minmax(0,1fr) } .te-filters > *, .te-filters select { flex:1 1 100%; width:100% } }

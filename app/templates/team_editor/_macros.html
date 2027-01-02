@@ -89,7 +89,7 @@
 <form method="post" action="{{ url_for('team_editor.deal', season_id=season.id, listing_id=d.listing_id, action='cancelar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}"><button class="secondary te-small" aria-label="Cancelar a venda de {{ d.name }}">Cancelar venda</button></form>
 {%- endmacro %}
 
-{% macro head() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team-editor.css', v='20270111b') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/player-card.css', v='20270106f') }}">{% endmacro %}
+{% macro head() %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team-editor.css', v='20270111c') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/player-card.css', v='20270106f') }}">{% endmacro %}
 
 {% macro access_label(season) %}{{ {'public': 'Pública', 'friends': 'Somente amigos', 'invited': 'Somente convidados'}[season.access] }}{% endmacro %}
 

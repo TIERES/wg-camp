@@ -22,7 +22,7 @@
 <article class="t-card no-side te-team">
   <a class="t-link" href="{{ url_for('team_editor.squad', season_id=season.id) if player and team.player_id == player.id else url_for('team_editor.team_page', season_id=season.id, team_id=team.id) }}" aria-label="Ver o time {{ team.name }}"></a>
   <div class="te-art">{% if team.flag %}<img class="te-flag" src="{{ url_for('team_editor.image', team_id=team.id, kind='flag', v=team.updated_at) }}" alt="Bandeira do {{ team.name }}">{% else %}<span class="te-flag empty"></span>{% endif %}
-    {% if team.home %}<canvas class="te-mini" data-kit="{{ url_for('team_editor.image', team_id=team.id, kind='home', v=team.updated_at) }}" width="64" height="62" aria-hidden="true"></canvas>{% endif %}</div>
+    <div class="te-minis">{% for kind in ('home', 'away') if team[kind] %}<canvas data-kit="{{ url_for('team_editor.image', team_id=team.id, kind=kind, v=team.updated_at) }}" width="64" height="62" aria-hidden="true"></canvas>{% endfor %}</div></div>
   <h3>{{ team.name }}</h3><p class="muted">{{ team.owner }} · {{ info.count }}{% if info.count <= slots %}/{{ slots }}{% endif %} jogadores</p>
 </article>{% endfor %}{% endcall %}
 {% else %}<p class="muted">Ninguém se inscreveu ainda.</p>{% endif %}
@@ -34,5 +34,5 @@
   <label>Sigla<input name="sigla" minlength="3" maxlength="3" required autocomplete="off" class="te-upper"></label>
   <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>Participar</button></div>
 </form></dialog>{% endif %}
-<script src="{{ url_for('static', filename='js/team-kit.js', v='20270110a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-kit.js', v='20270111a') }}" defer></script>
 {% endblock %}
