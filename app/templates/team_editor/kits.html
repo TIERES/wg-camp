@@ -5,11 +5,12 @@
 <canvas data-preview data-kit-view="{{ url_for('team_editor.image', team_id=team.id, kind=key, v=team.updated_at) }}" width="660" height="300" role="img" aria-label="{{ label }} de frente, de costas e do goleiro"></canvas></section>{% endfor %}</div>
 {% else %}<p>Este time ainda não tem uniformes.</p>{% endif %}
 {% else %}
-<form method="post" enctype="multipart/form-data" class="te-editor" data-kit-editor data-name="{{ team.abbr }}"
+<form method="post" enctype="multipart/form-data" class="te-editor te-kit" data-kit-editor data-name="{{ team.abbr }}"
   data-ai="{{ url_for('team_editor.kit_ai_start', season_id=season.id) }}" data-player="{{ team.player_id }}" data-photo="{{ url_for('team_editor.kit_ai_photo', try_id=0) }}"
   {% if team.home and team.away %}data-saved-home="{{ url_for('team_editor.image', team_id=team.id, kind='home', v=team.updated_at) }}" data-saved-away="{{ url_for('team_editor.image', team_id=team.id, kind='away', v=team.updated_at) }}"{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="desenho"><input type="file" name="uniforme1" hidden tabindex="-1" aria-hidden="true"><input type="file" name="uniforme2" hidden tabindex="-1" aria-hidden="true">
+  {% for lado in ('home', 'away', 'home_gk', 'away_gk') %}<input type="file" name="foto_{{ lado }}" data-ai-save="{{ lado }}" hidden tabindex="-1" aria-hidden="true">{% endfor %}
   <div class="te-fields">
     <div class="te-switch" role="group" aria-label="Uniforme"><button type="button" data-side="home" aria-pressed="true">Uniforme 1</button><button type="button" data-side="away" aria-pressed="false">Uniforme 2</button></div>
     <div class="te-switch" role="group" aria-label="De quem"><button type="button" data-who="" aria-pressed="true">Jogadores</button><button type="button" data-who="_gk" aria-pressed="false">Goleiro</button></div>
@@ -17,17 +18,11 @@
     <div data-panel="simple"{% if not editing %} inert{% endif %}>
       <label>Desenho da camisa<select data-field="pattern"></select></label>
       <div class="te-colors">{% for key, label in (('shirt', 'Camisa'), ('shirt2', 'Camisa 2'), ('sleeve', 'Mangas'), ('collar', 'Gola'), ('shorts', 'Calção'), ('socks', 'Meião')) %}<label>{{ label }}<input type="color" data-field="{{ key }}"></label>{% endfor %}<label data-only="_gk" hidden>Luvas<input type="color" data-field="gloves"></label></div>
-      <fieldset><legend>Imagem na camisa</legend>
-        <input type="file" accept="image/png,image/jpeg,image/webp" data-image aria-label="Escolher a imagem da camisa">
-        <label>Onde<select data-field="place"><option value="chest">No peito</option><option value="print">Camisa inteira, frente e costas</option></select></label>
-        <button type="button" class="secondary te-small" data-image-clear hidden>Remover imagem</button></fieldset>
     </div>
     <div data-panel="advanced" hidden{% if not editing %} inert{% endif %}>
       <ol class="te-steps"><li>Baixe o molde: é a camisa aberta, com o que está na tela agora.<div class="card-actions"><button type="button" class="secondary te-small" data-template>Baixar molde</button><button type="button" class="secondary te-small" data-guide>Baixar guia das partes</button></div></li>
       <li>Pinte no seu programa de imagem, sem mudar o tamanho nem a proporção, e salve em PNG.</li>
       <li>Envie o molde pintado.<input type="file" accept="image/png" data-painted aria-label="Enviar o molde pintado"></li></ol>
-      <p class="te-legend" data-legend></p>
-      <p class="muted">O molde é um só para os jogadores e o goleiro. Cada um usa o molde enviado quando está no modo Avançado. O número e a faixa de capitão não vêm do molde: escolha logo abaixo.</p>
       <p class="muted" data-painted-note></p>
       <button type="button" class="secondary te-small" data-painted-clear hidden>Remover molde</button>
     </div>
@@ -36,27 +31,36 @@
         <div class="te-row"><input id="chave-google" type="password" autocomplete="off" spellcheck="false" placeholder="Cole a chave aqui" data-ai-key><button type="button" data-ai-key-save>Usar esta chave</button></div>
         <p class="muted">O Modo IA usa a sua chave, que é grátis. Toque no (i) para ver como conseguir.</p></div>
       <div class="te-fields" data-ai-send hidden>
-        <div class="te-key"><span>Chave do Google salva neste navegador.</span>{{ info_button('como-chave', 'Sobre a chave do Google') }} <button type="button" class="secondary te-small" data-ai-key-clear>Trocar chave</button></div>
+        <div class="te-key"><span>Chave do Google salva.</span>{{ info_button('como-chave', 'Sobre a chave do Google') }} <button type="button" class="secondary te-small" data-ai-key-clear>Trocar chave</button></div>
         <label>Foto do uniforme<input type="file" accept="image/png,image/jpeg,image/webp" data-ai-file></label>
-        <p class="muted">Use uma imagem da camisa aberta, de frente e inteira. Foto de pessoa vestindo costuma sair ruim. Se as costas e o calção estiverem na mesma imagem, entram também. A foto é enviada ao Gemini, a IA do Google.</p>
+        <p class="muted">Use uma imagem da camisa aberta, de frente e inteira. A foto é enviada ao Gemini, a IA do Google, e o site só a guarda quando você salva.</p>
         <p data-ai-name></p>
         <button type="button" data-ai-go disabled>Gerar com IA</button>
       </div>
       <p class="te-ai-busy" data-ai-busy hidden>A IA está lendo a foto. Costuma levar menos de 1 minuto.</p>
       <p data-ai-note role="status"></p>
-      <div class="te-fields" data-ai-result hidden>
-        <div class="te-switch" role="group" aria-label="Tentativa" data-ai-tries hidden></div>
-        <p class="muted" data-ai-gone hidden>A foto deste uniforme não está mais guardada: vale o uniforme como foi salvo.</p>
-        <div class="te-fields" data-ai-adjust>
-          <div class="te-switch" role="group" aria-label="Peça">{% for key, label in (('front', 'Frente'), ('back', 'Costas'), ('shorts', 'Calção'), ('crest', 'Escudo'), ('erase', 'Apagar')) %}<button type="button" data-ai-piece="{{ key }}" aria-pressed="false">{{ label }}</button>{% endfor %}</div>
-          <div class="te-photo" data-ai-photo><img alt="Foto enviada"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-          <label class="check" data-ai-use-row><input type="checkbox" data-ai-use><span data-ai-use-text></span></label>
-          <label class="check" data-ai-cover-row><input type="checkbox" data-ai-cover><span>Apagar os números, nomes e patrocínios que a IA achou</span></label>
-          <div class="te-colors">{% for key, label in (('collar', 'Gola'), ('sleeve', 'Mangas'), ('cuff', 'Punho'), ('shorts', 'Calção'), ('socks', 'Meião')) %}<label>{{ label }}<input type="color" data-ai-color="{{ key }}"></label>{% endfor %}<label data-only="_gk" hidden>Luvas<input type="color" data-field="gloves"></label></div>
-        </div>
-      </div>
-      <script type="application/json" data-tries>{{ ai|tojson }}</script>
+      <p class="muted" data-ai-gone hidden>A foto deste uniforme não está mais guardada: vale o uniforme como foi salvo.</p>
     </div>
+  </div>
+  <div class="te-preview"><h2 data-title>Uniforme 1</h2><canvas data-preview width="660" height="300" role="img" aria-label="Uniforme de frente, de costas e do goleiro"></canvas>
+    <details><summary>Ver a camisa aberta</summary><canvas data-sheet width="128" height="256"></canvas></details></div>
+  <div class="te-fields te-extras">
+    <fieldset data-panel="simple"{% if not editing %} inert{% endif %}><legend>Imagem na camisa</legend>
+      <input type="file" accept="image/png,image/jpeg,image/webp" data-image aria-label="Escolher a imagem da camisa">
+      <label>Onde<select data-field="place"><option value="chest">No peito</option><option value="print">Camisa inteira, frente e costas</option></select></label>
+      <button type="button" class="secondary te-small" data-image-clear hidden>Remover imagem</button></fieldset>
+    <fieldset data-panel="advanced" hidden><legend>Guia das partes</legend>
+      <p class="te-legend" data-legend></p>
+      <p class="muted">O molde é um só para os jogadores e o goleiro. Cada um usa o molde enviado quando está no modo Avançado. O número e a faixa de capitão não vêm do molde: use os quadros deles.</p></fieldset>
+    <fieldset data-ai-tips hidden><legend>Dicas para a foto</legend>
+      <ul class="te-tips"><li>Foto de pessoa vestindo costuma sair ruim.</li><li>Se as costas e o calção estiverem na mesma imagem, entram também.</li><li>Depois de gerar, dá para arrastar os pontos e trocar as cores.</li></ul></fieldset>
+    <fieldset class="te-adjust" data-ai-adjust hidden{% if not editing %} inert{% endif %}><legend>Acertar a foto</legend>
+      <div class="te-switch" role="group" aria-label="Peça">{% for key, label in (('front', 'Frente'), ('back', 'Costas'), ('shorts', 'Calção'), ('crest', 'Escudo'), ('erase', 'Apagar')) %}<button type="button" data-ai-piece="{{ key }}" aria-pressed="false">{{ label }}</button>{% endfor %}</div>
+      <div class="te-photo" data-ai-photo><img alt="Foto enviada"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      <label class="check" data-ai-use-row><input type="checkbox" data-ai-use><span data-ai-use-text></span></label>
+      <label class="check" data-ai-cover-row><input type="checkbox" data-ai-cover><span>Apagar os números, nomes e patrocínios que a IA achou</span></label></fieldset>
+    <fieldset class="te-ai-colors" data-ai-colors hidden{% if not editing %} inert{% endif %}><legend>Cores</legend>
+      <div class="te-colors">{% for key, label in (('collar', 'Gola'), ('sleeve', 'Mangas'), ('cuff', 'Punho'), ('shorts', 'Calção'), ('socks', 'Meião')) %}<label>{{ label }}<input type="color" data-ai-color="{{ key }}"></label>{% endfor %}<label data-only="_gk" hidden>Luvas<input type="color" data-field="gloves"></label></div></fieldset>
     <fieldset{% if not editing %} inert{% endif %}><legend>Número</legend>
       <div class="te-row te-number"><label>Fonte<select data-field="font"></select></label><label>Cor<input type="color" data-field="number"></label></div>
       <canvas data-digits width="69" height="12" role="img" aria-label="Os algarismos na fonte escolhida"></canvas>
@@ -64,14 +68,9 @@
       <p class="muted" data-number-note hidden></p></fieldset>
     <fieldset{% if not editing %} inert{% endif %}><legend>Faixa de capitão</legend>
       <label>Modelo<select data-field="band"></select></label>
-      <div class="te-colors"><label>Faixa<input type="color" data-field="band1"></label><label data-strap-detail>Detalhe<input type="color" data-field="band2"></label></div>
-      <canvas data-strap width="24" height="5" role="img" aria-label="A faixa de capitão de perto"></canvas>
-      <p class="muted" data-only="players">Aparece no jogador de linha que for o capitão. A do goleiro é escolhida em Goleiro.</p>
-      <p class="muted" data-only="_gk" hidden>Aparece quando o capitão for o goleiro.</p>
-      <p class="muted">Quem é o capitão você escolhe em <a href="{{ url_for('team_editor.plan', season_id=season.id) }}">Cobranças e estratégia</a>.</p></fieldset>
+      <div class="te-colors"><label>Faixa<input type="color" data-field="band1"></label><label data-strap-detail>Detalhe<input type="color" data-field="band2"></label><canvas data-strap width="24" height="5" role="img" aria-label="A faixa de capitão de perto"></canvas></div>
+      <p class="muted"><span data-only="players">Aparece se o capitão for um jogador de linha.</span><span data-only="_gk" hidden>Aparece se o capitão for o goleiro.</span> Escolha o capitão em <a href="{{ url_for('team_editor.plan', season_id=season.id) }}">Cobranças e estratégia</a>.</p></fieldset>
   </div>
-  <div class="te-preview"><h2 data-title>Uniforme 1</h2><canvas data-preview width="660" height="300" role="img" aria-label="Uniforme de frente, de costas e do goleiro"></canvas>
-    <details><summary>Ver a camisa aberta</summary><canvas data-sheet width="128" height="256"></canvas></details></div>
   {% if editing %}<div class="card-actions"><button data-save disabled>Salvar uniformes</button></div>{% endif %}
   <script type="application/json" data-design>{{ design|tojson }}</script><script type="application/json" data-flag>{{ flag_design|tojson }}</script>
 </form>
@@ -92,5 +91,5 @@
 </ul>
 {% endcall %}{% endif %}
 <script src="{{ url_for('static', filename='js/team-kit-ai.js', v='20270101a') }}" defer></script>
-<script src="{{ url_for('static', filename='js/team-kit.js', v='20270110a') }}" data-map="{{ url_for('team_editor.kit_map', v=3) }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-kit.js', v='20270110c') }}" data-map="{{ url_for('team_editor.kit_map', v=3) }}" defer></script>
 {% endblock %}

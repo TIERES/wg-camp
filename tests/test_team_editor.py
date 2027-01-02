@@ -922,9 +922,10 @@ class SeasonTest(unittest.TestCase):
             result = got["result"]
             self.assertEqual((got["status"], result["found"], result["front"]["left_top"], result["back"], result["shorts"]), ("done", True, [200, 100], None, None))
             self.assertEqual((result["crest"], result["cover"], result["colors"], result["font"]), ([400, 300, 1000, 350], [[10, 10, 90, 90]], {"shirt": "#ffcc00"}, "fina"))
-            self.assertEqual(client.get(f"/temporada/uniformes/ia/{first}.jpg").data, b"\xff\xd8\xff-foto")
-            for other in (self.client(self.players[1]), self.client()):      # a foto e o resultado são só de quem enviou
-                self.assertIn(other.get(f"/temporada/uniformes/ia/{first}.jpg").status_code, (302, 404))
+            self.assertEqual(client.get(f"/temporada/uniformes/ia/{first}.jpg").status_code, 404)      # a foto só é guardada ao salvar
+            self.assertNotIn("-foto", "\n".join(self.db.iterdump()))
+            self.assertEqual(self.db.execute("SELECT COUNT(*) FROM editor_kit_ai WHERE photo IS NOT NULL").fetchone()[0], 0)
+            for other in (self.client(self.players[1]), self.client()):      # o resultado é só de quem enviou
                 self.assertIn(other.get(f"/temporada/uniformes/ia/{first}").status_code, (302, 404))
             self.assertIn("id", send("home_gk"))
             self.assertTrue(ask.call_args[0][2])      # o goleiro tem o pedido dele
@@ -935,27 +936,48 @@ class SeasonTest(unittest.TestCase):
             store.update_season(self.db, self.season, "closed")
             self.assertIn("encerradas", send("away")["error"])
 
-    def test_kit_ai_keeps_the_last_photos(self):
-        """Ficam as últimas fotos lidas e a do uniforme salvo; a que falhou fica até a próxima, para marcar à mão."""
-        photo = lambda: mock.Mock(read=lambda _n: b"\xff\xd8\xff")
+    def test_kit_ai_photo_is_kept_only_with_the_saved_kit(self):
+        """A foto e os pontos só ficam guardados no Salvar uniformes, e só do uniforme que está no Modo IA."""
+        client = self.client(self.players[0])
 
-        def start(side="home"):
-            return kit_ai.start(self.app, self.db, store.team_of(self.db, self.season, self.players[0]), side, photo(), self.KEY)
+        def save(modes, photos=(), status="Uniformes salvos", season=self.season):
+            design = {side: {"number": "#ffffff", "gk": {"number": "#ffffff"}} for side in ("home", "away")}
+            for side, (mode, ai) in modes.items():
+                kit_of = design[side[:4]]["gk"] if side.endswith("_gk") else design[side]
+                kit_of.update(mode=mode, ai=ai)
+            sent = {"csrf_token": CSRF, "desenho": json.dumps(design), "uniforme1": (io.BytesIO(png(kit.SIZE)), "1.png"), "uniforme2": (io.BytesIO(png(kit.SIZE)), "2.png"),
+                    **{f"foto_{side}": (io.BytesIO(data), "foto.jpg") for side, data in photos}}
+            self.assertIn(status, client.post(f"/temporada/{season}/uniformes", data=sent, follow_redirects=True).get_data(as_text=True))
+            return json.loads(self.db.execute("SELECT kit_design FROM editor_teams WHERE id = ?", (self.one["id"],)).fetchone()[0])
 
         def kept():
-            return [row[0] for row in self.db.execute("SELECT id FROM editor_kit_ai WHERE photo IS NOT NULL ORDER BY id")]
-        with mock.patch.object(kit_ai, "ask", return_value={"front": None}) as ask:
-            saved, keeper = start(), start("home_gk")
-            self.db.execute("UPDATE editor_teams SET kit_design = ? WHERE id = ?", (json.dumps({"home": {"ai": {"id": saved}}}), self.one["id"]))
-            self.db.commit()
-            ask.side_effect = kit_ai.AiDown("HTTP 503")
-            failed = start()
-            self.assertEqual(kit_ai.status(self.db, self.players[0], failed), ("failed", {"why": ""}))
-            self.assertIn(failed, kept())
-            ask.side_effect = None
-            new = [start() for _ in range(kit_ai.KEEP + 1)]
-        self.assertEqual(kept(), [saved, keeper, *new[1:]])
-        self.assertEqual([t["id"] for t in kit_ai.tries(self.db, self.season, self.players[0])["done"]], kept())
+            return {row["id"]: bytes(row["photo"]) for row in self.db.execute("SELECT id, photo FROM editor_kit_ai WHERE photo IS NOT NULL")}
+        one, two, three = (b"\xff\xd8\xff" + name for name in (b"um", b"dois", b"tres"))
+        # Uniforme 1 e o goleiro dele no Modo IA; o Uniforme 2 tem rascunho, mas está no Simples.
+        saved = save({"home": ("ai", {"id": 7, "front": 1}), "home_gk": ("ai", {"id": 8}), "away": ("simple", {"id": 9})}, [("home", one), ("home_gk", two)])
+        home, keeper = saved["home"]["ai"]["id"], saved["home"]["gk"]["ai"]["id"]
+        self.assertEqual((saved["home"]["ai"]["front"], saved["away"]["ai"], kept()), (1, None, {home: one, keeper: two}))
+        self.assertEqual(client.get(f"/temporada/uniformes/ia/{home}.jpg").data, one)
+        for other in (self.client(self.players[1]), self.client()):      # a foto é só do dono
+            self.assertIn(other.get(f"/temporada/uniformes/ia/{home}.jpg").status_code, (302, 404))
+        # Salvar de novo sem foto nova mantém a mesma; uma foto nova entra no lugar.
+        again = save({"home": ("ai", {"id": home}), "home_gk": ("ai", {"id": keeper})}, [("home_gk", three)])
+        self.assertEqual((again["home"]["ai"]["id"], kept()), (home, {home: one, again["home"]["gk"]["ai"]["id"]: three}))
+        self.assertNotEqual(again["home"]["gk"]["ai"]["id"], keeper)
+        # Foto errada: nada muda.
+        before = kept()
+        self.assertEqual(save({"home": ("ai", {"id": 5})}, [("home", b"texto")], "Foto não recebida"), again)
+        self.assertEqual(kept(), before)
+        # A temporada nova traz o uniforme com a foto: salvo nela em outro modo, o rascunho sai, mas a foto fica para a antiga.
+        store.update_season(self.db, self.season, "closed")
+        new = store.create_season(self.db, self.players[0], details("Temporada 2"))[0]
+        self.one = store.team_of(self.db, new, self.players[0])
+        self.assertIsNone(save({"home": ("simple", {"id": home})}, season=new)["home"]["ai"])
+        self.assertEqual(kept(), before)
+        self.db.execute("UPDATE editor_teams SET kit_design = ''")
+        self.db.commit()
+        store.ensure_schema(self.db)      # a publicação apaga as que não estão em nenhum uniforme
+        self.assertEqual(kept(), {})
 
     def test_kit_ai_waits_its_turn_and_recovers(self):
         insert = "INSERT INTO editor_kit_ai (season_id, player_id, side, status, photo, at) VALUES (?, ?, 'home', 'running', x'ffd8ff', ?)"
@@ -965,7 +987,8 @@ class SeasonTest(unittest.TestCase):
         self.fails("ainda está lendo", lambda db: kit_ai.start(self.app, db, self.one, "away", photo(), self.KEY))
         self.db.execute("UPDATE editor_kit_ai SET at = '2020-01-01'")      # o servidor reiniciou no meio
         self.db.commit()
-        self.assertEqual(kit_ai.tries(self.db, self.season, self.players[0]), {"done": [], "running": {}})
+        lost = self.db.execute("SELECT id FROM editor_kit_ai").fetchone()[0]
+        self.assertEqual(kit_ai.status(self.db, self.players[0], lost), ("failed", None))
         for _ in range(kit_ai.HOURLY):
             self.db.execute("INSERT INTO editor_kit_ai (season_id, player_id, side, status, at) VALUES (?, ?, 'home', 'failed', ?)", (self.season, self.players[0], now()))
         self.db.commit()
