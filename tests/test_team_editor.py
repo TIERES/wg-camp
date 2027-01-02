@@ -93,8 +93,38 @@ class EngineTest(unittest.TestCase):
                            ((40, 190), kit.KEEPER_SLEEVE), ((100, 57), kit.GLOVES), ((127, 67), kit.GLOVES), ((30, 15), kit.SHIRT), ((10, 50), kit.SOCKS)):
             self.assertEqual(spots[spot][0], part, spot)
 
-    def test_goalkeeper_number_has_its_own_color(self):
-        """O mesmo algarismo (a cor 2) sai com uma cor na paleta dos jogadores e outra na do goleiro."""
+    def test_captain_band_rows(self):
+        """A faixa de capitão tem 5 linhas em cada manga de capitão; as vizinhas são da manga."""
+        spots = kit.parts(bytearray([7]) * (kit.WIDTH * kit.HEIGHT))
+        for rows, part in (((148, 152, 205, 209), kit.BAND), ((191, 195), kit.KEEPER_BAND),
+                           ((147, 153, 204, 210, 212), kit.SLEEVE), ((190, 196, 198), kit.KEEPER_SLEEVE)):
+            for y in rows:
+                self.assertEqual({spots[x, y][0] for x in range(32, 64)}, {part}, y)
+
+    def test_captain_band_keeps_its_colors(self):
+        """Uma camisa com cores demais perde cores; a faixa e a letra, não. A do goleiro é outra."""
+        rnd, sheets = random.Random(5), []
+        bands = (((0, 120, 0), (248, 248, 248)), ((200, 0, 0), (0, 0, 80))), (((0, 0, 200), (248, 248, 0)), ((80, 0, 80), (0, 200, 200)))
+        for colors in bands:
+            squares = [(*(rnd.randrange(0, 256, 8) for _ in range(3)), 255) for _ in range(2048)]      # de 4 x 4 pontos, cada um de uma cor
+            sheet = [squares[y // 4 * 32 + x // 4] for y in range(kit.HEIGHT) for x in range(kit.WIDTH)]
+            for first, part in kit.BANDS.items():
+                band, detail = colors[part == kit.KEEPER_BAND]
+                for y in range(kit.BAND_ROWS):
+                    for x in range(32, 64):
+                        sheet[(first + y) * kit.WIDTH + x] = (*(detail if y == 2 and x == 50 else band), 255)
+            sheets.append(sheet)
+        data, _pointers, heads = self.opened(kit.build_tex(self.blank_template(), *sheets, ((9, 9, 9),) * 2, ((9, 9, 9),) * 2)[0])
+        for (_top, bottom, colors, keeper), wanted in zip((kit.HOME, kit.AWAY), bands):
+            drawn = kit._image(data, heads, bottom)
+            for first, part in kit.BANDS.items():
+                palette = kit._palette(data, heads, keeper if part == kit.KEEPER_BAND else colors)
+                for spot, color in ((40, 0), (50, 1)):
+                    self.assertEqual(palette[drawn[(first - 128 + 2) * kit.WIDTH + spot]], pixels.to15(wanted[part == kit.KEEPER_BAND][color]), (first, spot))
+
+    @staticmethod
+    def blank_template():
+        """Um TEX de mentira, com todos os pontos da mesma cor."""
         def block(data):
             return data + bytes(-len(data) % 4)
         out, heads, pointers = bytearray(48), [], []
@@ -105,12 +135,20 @@ class EngineTest(unittest.TestCase):
             pointers.append(len(out))
             heads.append((10 if image else 9, 0, 0, 0, 0, 0, kit.TEX_BASE + start))
             out += struct.pack("<6HI", *heads[-1]) + bytes(16)
+        return bytes(out), pointers, heads
+
+    @staticmethod
+    def opened(tex):
+        """Um TEX gerado, como kit.open_tex devolve."""
+        pointers = [p - kit.TEX_BASE for p in struct.unpack_from("<12I", tex)]
+        return tex, pointers, [struct.unpack_from("<6HI", tex, p) if 0 <= p < len(tex) - 16 else None for p in pointers]
+
+    def test_goalkeeper_number_has_its_own_color(self):
+        """O mesmo algarismo (a cor 2) sai com uma cor na paleta dos jogadores e outra na do goleiro."""
         sheet = [(200, 100, 0, 255)] * (kit.WIDTH * kit.HEIGHT)
-        tex, _home, _away = kit.build_tex((bytes(out), pointers, heads), sheet, sheet, ((255, 0, 0), (0, 255, 0)), ((0, 0, 255), (255, 255, 255)))
-        found = []
-        for i in (1, 4, 3, 5):
-            head = struct.unpack_from("<6HI", tex, struct.unpack_from("<I", tex, i * 4)[0] - kit.TEX_BASE)
-            found.append(struct.unpack_from("<H", tex, head[6] - kit.TEX_BASE + 4)[0])
+        tex, _home, _away = kit.build_tex(self.blank_template(), sheet, sheet, ((255, 0, 0), (0, 255, 0)), ((0, 0, 255), (255, 255, 255)))
+        data, _pointers, heads = self.opened(tex)
+        found = [kit._palette(data, heads, i)[2] for i in (1, 4, 3, 5)]
         self.assertEqual(found, [pixels.to15(c) for c in ((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255))])
 
     def test_brand_goes_to_the_menu_and_to_the_scoreboard(self):

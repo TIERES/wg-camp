@@ -13,7 +13,7 @@ MENU, MENU_BASE, MENU_SIZE = 1050, 0x800CB000, 271540
 GRID, FLAG, CLUB, SHIRT = 0x259A8, 0x2BBE0, 0x2BE6A, 0x2A040
 NAV, NAV_END = 0x800D10EC, 0x800D150C
 NAMES_AT = 0x8007EB38
-KIT_VERSION = 3              # muda quando a textura gerada mudar (o cache guarda as prontas)
+KIT_VERSION = 4              # muda quando a textura gerada mudar (o cache guarda as prontas)
 
 
 def _navigation(neighbours):

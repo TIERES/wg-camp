@@ -27,7 +27,7 @@
       <li>Pinte no seu programa de imagem, sem mudar o tamanho nem a proporção, e salve em PNG.</li>
       <li>Envie o molde pintado.<input type="file" accept="image/png" data-painted aria-label="Enviar o molde pintado"></li></ol>
       <p class="te-legend" data-legend></p>
-      <p class="muted">O molde é um só para os jogadores e o goleiro. Cada um usa o molde enviado quando está no modo Avançado.</p>
+      <p class="muted">O molde é um só para os jogadores e o goleiro. Cada um usa o molde enviado quando está no modo Avançado. O número e a faixa de capitão não vêm do molde: escolha logo abaixo.</p>
       <p class="muted" data-painted-note></p>
       <button type="button" class="secondary te-small" data-painted-clear hidden>Remover molde</button>
     </div>
@@ -62,6 +62,13 @@
       <canvas data-digits width="69" height="12" role="img" aria-label="Os algarismos na fonte escolhida"></canvas>
       <p class="muted" data-only="_gk" hidden>A fonte é a mesma dos jogadores. A cor é só do goleiro.</p>
       <p class="muted" data-number-note hidden></p></fieldset>
+    <fieldset{% if not editing %} inert{% endif %}><legend>Faixa de capitão</legend>
+      <label>Modelo<select data-field="band"></select></label>
+      <div class="te-colors"><label>Faixa<input type="color" data-field="band1"></label><label data-strap-detail>Detalhe<input type="color" data-field="band2"></label></div>
+      <canvas data-strap width="24" height="5" role="img" aria-label="A faixa de capitão de perto"></canvas>
+      <p class="muted" data-only="players">Aparece no jogador de linha que for o capitão. A do goleiro é escolhida em Goleiro.</p>
+      <p class="muted" data-only="_gk" hidden>Aparece quando o capitão for o goleiro.</p>
+      <p class="muted">Quem é o capitão você escolhe em <a href="{{ url_for('team_editor.plan', season_id=season.id) }}">Cobranças e estratégia</a>.</p></fieldset>
   </div>
   <div class="te-preview"><h2 data-title>Uniforme 1</h2><canvas data-preview width="660" height="300" role="img" aria-label="Uniforme de frente, de costas e do goleiro"></canvas>
     <details><summary>Ver a camisa aberta</summary><canvas data-sheet width="128" height="256"></canvas></details></div>
@@ -85,5 +92,5 @@
 </ul>
 {% endcall %}{% endif %}
 <script src="{{ url_for('static', filename='js/team-kit-ai.js', v='20270101a') }}" defer></script>
-<script src="{{ url_for('static', filename='js/team-kit.js', v='20270109b') }}" data-map="{{ url_for('team_editor.kit_map', v=2) }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-kit.js', v='20270110a') }}" data-map="{{ url_for('team_editor.kit_map', v=3) }}" defer></script>
 {% endblock %}

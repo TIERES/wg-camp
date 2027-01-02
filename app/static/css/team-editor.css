@@ -116,6 +116,7 @@ img.te-flag { object-fit:fill; clip-path:inset(0 0 36.4% 0); height:88px; margin
 .te-ai-busy { display:flex; align-items:center; gap:.6rem } .te-ai-busy[hidden] { display:none } .te-ai-busy::before { content:""; flex:none; width:1.1rem; height:1.1rem; border:3px solid #4b5563; border-top-color:var(--accent); border-radius:50%; animation:te-spin 1s linear infinite } @keyframes te-spin { to { transform:rotate(1turn) } }
 .te-switch [data-ai-piece] { padding-left:.2rem; padding-right:.2rem; font-size:.85rem }
 .te-number label:last-child { flex:0 0 4.4rem } .te-number input { height:2.6rem; padding:.15rem; cursor:pointer } .te-fields [data-digits] { width:100%; max-width:276px; image-rendering:pixelated; background:#4b5563; border:.35rem solid #4b5563; border-radius:4px }
+.te-colors label[hidden] { display:none } .te-fields [data-strap] { width:100%; max-width:240px; height:4.4rem; image-rendering:pixelated; border-radius:4px }
 /* Só para ver (.te-view): edições encerradas, ou o time de outra pessoa. */
 .te-view :is(.te-token,.te-token.p0,.te-man) { cursor:pointer; touch-action:auto } .te-view .te-man { padding-left:.6rem } .te-view .te-kicks li, .te-view .te-pad { cursor:default } .te-view .te-kicks li:hover { border-color:#4b5563 } .te-view .te-pad:disabled { opacity:1 } .te-view .te-token:focus-visible i { outline:3px solid #fde68a }
 .te-view .te-man:focus-visible { outline:2px solid var(--accent); outline-offset:1px } .te-compare-bar button:only-child { grid-column:1 / -1 }

@@ -2,7 +2,8 @@
 
 O navegador monta a camisa aberta (PNG de 128 x 256, nos dois modos do editor) e o
 servidor só troca as partes do time - camisa, gola, mangas, calção e meião dos
-jogadores e do goleiro, e as luvas - e os algarismos (DIGITS). O resto (braçadeira, chuteira) continua o do jogo.
+jogadores e do goleiro, as luvas e as faixas de capitão - e os algarismos (DIGITS). O resto (chuteira, cotoveleira)
+continua o do jogo.
 """
 import struct
 
@@ -14,9 +15,12 @@ SIZE = (WIDTH, HEIGHT)
 TEX_LBA, TEX_STEP, TEX_MAX, TEX_BASE = 8400, 20, 40960, 0x800F0000
 TEMPLATE = 10                # time da ISO base que serve de molde
 # Partes da textura (o mapa que o navegador recebe; static/js/team-kit.js usa os mesmos números).
-KEPT, SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR, NUMBER, EMPTY, KEEPER_SHORTS, KEEPER_SLEEVE, KEEPER_SOCKS, GLOVES = range(14)
-MAP_FILE = "kit-map-2.bin"   # browser_map() guardado; o número muda junto com o mapa, e o servidor refaz sozinho
+KEPT, SHIRT, COLLAR, SHORTS, SLEEVE, SOCKS, KEEPER, KEEPER_COLLAR, NUMBER, EMPTY, KEEPER_SHORTS, KEEPER_SLEEVE, KEEPER_SOCKS, GLOVES, BAND, KEEPER_BAND = range(16)
+MAP_FILE = "kit-map-3.bin"   # browser_map() guardado; o número muda junto com o mapa, e o servidor refaz sozinho
 DIGITS = (64, 68, 124, 80)    # os algarismos de 0 a 9, de 6 x 12 pontos cada: cada uniforme tem a sua fonte
+# A faixa de capitão: a primeira das 5 linhas em cada braço de capitão (manga curta, goleiro e manga comprida).
+BANDS, BAND_ROWS, BAND_COLORS = {148: BAND, 191: KEEPER_BAND, 205: BAND}, 5, 16
+BAND_EDGES = {row for first in BANDS for row in (first, first + BAND_ROWS - 1)}      # a dobra, um pouco mais escura
 HOME, AWAY = (0, 9, 1, 4), (2, 10, 3, 5)   # imagem de cima, de baixo, paleta, paleta do goleiro
 
 
@@ -33,10 +37,6 @@ def _image(data, heads, index):
 
 def _palette(data, heads, index):
     return list(struct.unpack_from("<256H", data, heads[index][6] - TEX_BASE))
-
-
-def _captain(row):
-    return 20 <= row < 26 or 63 <= row < 68 or 77 <= row < 82
 
 
 def parts(base):
@@ -82,12 +82,16 @@ def parts(base):
             out[x, y] = KEEPER_SLEEVE if y < 57 else GLOVES, (223 - x if x < 104 and y < 56 else x, y)
     for y in range(107):
         for x in range(32, 64):
-            if _captain(y) or (84 <= y < 93 and 40 <= x < 56):
+            if 85 <= y < 93 and 40 <= x < 56:      # a cotoveleira
                 continue
-            if 56 <= y < 70:
-                out[x, y + 128] = KEEPER_SLEEVE, (x, 170 + (y - 56) % 14)
+            if 56 <= y < 71:
+                out[x, y + 128] = KEEPER_SLEEVE, (x, 170 + min(y - 56, 13))
             else:
                 out[x, y + 128] = SLEEVE, (x, y + 128)
+    for first, part in BANDS.items():
+        for y in range(first, first + BAND_ROWS):
+            for x in range(32, 64):
+                out[x, y] = part, None
     return out
 
 
@@ -141,7 +145,7 @@ def browser_map(disc):
         part, source = spots.get((x, y), (KEPT, None))
         if part == KEPT:
             part = EMPTY if index == 0 else NUMBER if index == 2 else KEPT
-        shade = min(1.0, shades.get(source, .8)) if source else 1.0
+        shade = min(1.0, shades.get(source, .8)) if source else .9 if y in BAND_EDGES else 1.0
         value = colors[index]
         out += bytes([part, int(shade * 255 + .5), (x % 64 - 6) % 32,
                       *((c << 3) | (c >> 2) for c in (value & 31, value >> 5 & 31, value >> 10 & 31))])
@@ -188,13 +192,17 @@ def build_tex(template, home, away, home_numbers, away_numbers):
             draw_digits(pixels, drawn)
             used = {i for n, i in enumerate(pixels) if (n % WIDTH, n // WIDTH) not in spots} | {0, 1, 2}
             free = [i for i in range(256) if i not in used]
-            wanted = {(x, y): to15(drawn[y * WIDTH + x]) or 0x421 for x, y in spots}
-            palette, index_of = quantize(wanted.values(), min(limit, len(free)))
             main, second = _palette(data, heads, colors), _palette(data, heads, keeper)
-            for (x, y), value in wanted.items():
-                pixels[y * WIDTH + x] = free[index_of[value]]
-            for i, value in enumerate(palette):
-                main[free[i]] = second[free[i]] = value or 0x421
+            # As faixas têm as suas próprias cores: junto com o resto, a letra C (9 pontos) sumiria na redução.
+            for band, most in ((True, BAND_COLORS), (False, limit)):
+                wanted = {(x, y): to15(drawn[y * WIDTH + x]) or 0x421 for (x, y), (part, _source) in spots.items()
+                          if (part in (BAND, KEEPER_BAND)) == band}
+                palette, index_of = quantize(wanted.values(), min(most, len(free)))
+                for (x, y), value in wanted.items():
+                    pixels[y * WIDTH + x] = free[index_of[value]]
+                for i, value in enumerate(palette):
+                    main[free[i]] = second[free[i]] = value or 0x421
+                free = free[len(palette):]
             main[2], second[2] = (to15(number) or 0x421 for number in numbers)
             half = len(pixels) // 2
             blobs[top], blobs[bottom] = lz.encode(pixels[:half]), lz.encode(pixels[half:])
