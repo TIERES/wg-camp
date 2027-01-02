@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import random
+import re
 import struct
 import tempfile
 import unittest
@@ -575,11 +576,12 @@ class SeasonTest(unittest.TestCase):
         old_index = "CREATE UNIQUE INDEX IF NOT EXISTS editor_squad_owner_idx ON editor_squad (season_id, catalog_id) WHERE starter = 0"
         self.db.executescript("CREATE TABLE copia AS SELECT * FROM editor_listings; DROP TABLE editor_listings;" + old_table + ";"
                               "INSERT INTO editor_listings SELECT * FROM copia; DROP TABLE copia; DROP INDEX editor_squad_owner_idx;" + old_index + ";"
-                              "ALTER TABLE editor_seasons DROP COLUMN shared_players;")
+                              "ALTER TABLE editor_seasons DROP COLUMN shared_players; ALTER TABLE editor_seasons DROP COLUMN squad_caps;")
         for _again in range(2):
             store.ensure_schema(self.db)
             self.assertEqual([tuple(row) for row in self.db.execute("SELECT * FROM editor_listings")], before)
         self.assertEqual(store.season(self.db, self.season)["shared_players"], 0)
+        self.assertEqual(store.squad_caps(store.season(self.db, self.season)), [[None] * 4] * 3)
         self.assertFalse(self.db.execute("PRAGMA foreign_key_check").fetchall())
         self.share()
         third = add_catalog(self.db, "Rai", price=20)
@@ -1398,6 +1400,120 @@ class SeasonTest(unittest.TestCase):
         store.update_season(self.db, self.season, "open", max_teams=2, elite_percent=0)
         self.assertEqual(trade.cutoffs(self.db, store.season(self.db, self.season)), {})
         self.fails("Alto nível", store.update_season, self.season, "open", max_teams=2, elite_percent=51)
+
+    def cap(self, value):
+        store.update_details(self.db, self.season, details("Temporada 1", squad_caps=value))
+
+    def capped(self, team):
+        return {group["rule"] + ": " + group["title"]: (group["count"], group["cap"]) for group in trade.capped(self.db, store.season(self.db, self.season), team)}
+
+    def test_elite_limit_per_position_group(self):
+        """Volantes e meias: no máximo 2 de alto nível, por qualquer caminho. Os outros grupos e os comuns não mudam."""
+        ids = {(position, i): add_catalog(self.db, f"P{position}N{i}", position=position, price=(30 if i < 6 else 5) + i % 6)
+               for position in (3, 4, 6) for i in range(20)}
+        store.update_season(self.db, self.season, elite_percent=30)
+        self.money(900, *self.players)
+        season = store.season(self.db, self.season)
+        self.assertEqual(trade.cutoffs(self.db, season), {3: 11, 4: 11, 6: 11})
+        self.assertEqual(trade.capped(self.db, season, self.one), [])                # sem limite, nada a mostrar
+        for team in (self.one, self.two):
+            draw = self.db.execute("INSERT INTO editor_draws (season_id, team_id, at) VALUES (?, ?, ?)", (self.season, team["id"], now())).lastrowid
+            self.db.executemany("INSERT INTO editor_releases VALUES (?, ?)", [(draw, ids[p, i]) for p in (3, 4, 6) for i in range(6)])
+        self.db.commit()
+        for key in ((3, 0), (3, 1), (4, 0)):
+            trade.buy(self.db, self.one, ids[key])
+        self.cap(",,2,;,,,;,,,")
+        self.assertEqual(self.capped(self.one), {"alto nível: Volantes e meias": (3, 2)})         # quem já passou fica com os que tem
+        self.fails("Volantes e meias: 2 por time. O seu já tem 3. Venda 2 antes", trade.buy, self.one, ids[4, 1])
+        trade.buy(self.db, self.one, ids[6, 0])                                      # outro grupo
+        trade.buy(self.db, self.one, ids[4, 10])                                     # comum do mesmo grupo
+        trade.quick_sell(self.db, self.one, ids[3, 0])
+        self.fails("Venda um antes", trade.buy, self.one, ids[4, 1])
+        trade.offer(self.db, self.one, ids[3, 1], "auction", 9)
+        self.fails("conta até ser vendido", trade.buy, self.one, ids[4, 1])
+        # O outro time: o leilão que está ganhando conta, e a venda fixa também é bloqueada.
+        trade.bid(self.db, self.two, trade.listings(self.db, self.season)[0]["listing_id"], 9)
+        trade.buy(self.db, self.two, ids[4, 1])
+        self.assertEqual(self.capped(self.two), {"alto nível: Volantes e meias": (2, 2)})
+        self.fails("O seu já tem 2, com os leilões que está ganhando", trade.buy, self.two, ids[4, 2])
+        trade.offer(self.db, self.one, ids[4, 0], "fixed", 9)
+        sale = next(row["listing_id"] for row in trade.listings(self.db, self.season) if row["kind"] == "fixed")
+        self.fails("Limite de alto nível", trade.take, self.two, sale, 9)
+        client, base = self.client(self.players[1]), f"/temporada/{self.season}/"
+        self.assertIn('data-tip="Limite de alto nível em Volantes e meias: 2 por time.', client.get(base + "negocios").get_data(as_text=True))
+        page = client.get(base + "mercado").get_data(as_text=True)
+        self.assertIn('<li class="full">Volantes e meias: 2 de 2</li>', page)
+        self.assertIn('data-tip="Limite de alto nível em Volantes e meias: 2 por time.', page)
+        trade.withdraw(self.db, self.one, sale)
+        trade.offer(self.db, self.one, ids[4, 0], "auction", 9)
+        sale = next(row["listing_id"] for row in trade.listings(self.db, self.season) if not row["bids"])
+        self.fails("Limite de alto nível", trade.bid, self.two, sale, 9)
+        # O sorteio não gasta vaga com quem o time não pode comprar; o organizador inclui mesmo assim.
+        self.db.execute("DELETE FROM editor_releases")
+        self.db.commit()
+        trade.draw(self.db, self.two)
+        rows = self.db.execute("SELECT DISTINCT p.position FROM editor_releases r JOIN editor_players p ON p.id = r.catalog_id").fetchall()
+        self.assertEqual([row[0] for row in rows], [6])
+        trade.give(self.db, self.two, ids[4, 3])
+        self.assertEqual(self.capped(self.two), {"alto nível: Volantes e meias": (3, 2)})
+        self.cap(",,2,1;,,,;,,,")
+        trade.give(self.db, self.two, ids[6, 2])
+        self.fails("no limite de alto nível em volantes e meias. O sorteio não foi gasto", trade.draw, self.two)
+        self.cap("")
+        trade.take(self.db, self.two, self.fixed(ids[3, 2]), 9)
+
+    def test_limit_of_speed_and_shot_19(self):
+        """Conta quem tem 19 na habilidade, de sorteio ou não e por qualquer caminho, menos goleiro; quem tem nas duas conta nas duas."""
+        def player(name, position, **skills):
+            attr = position | sum(value << byte * 8 + shift for (byte, shift), value in
+                                  ((catalog._BITS[4], skills.get("speed", 6)), (catalog._BITS[7], skills.get("shot", 6))))
+            return add_catalog(self.db, name, position=position, price=10, attr=attr.to_bytes(12, "little").hex())
+        both, fast, strong, near = player("Ambos", 6, speed=7, shot=7), player("Veloz", 7, speed=7), player("Forte", 6, shot=7), player("Quase", 6)
+        keeper, back = player("Goleiro", 0, speed=7, shot=7), player("Lateral", 2, speed=7)
+        self.money(900, *self.players)
+        self.cap(",,,;,1,,1;,,,1")
+        trade.buy(self.db, self.one, both)
+        attack = {"velocidade 19: Atacantes e pontas": (1, 1), "potência do chute 19: Atacantes e pontas": (1, 1)}
+        self.assertEqual(self.capped(self.one), {"velocidade 19: Zagueiros e laterais": (0, 1), **attack})
+        self.fails("Limite de velocidade 19 em Atacantes e pontas: 1 por time. O seu já tem 1. Venda um antes", trade.buy, self.one, fast)
+        self.fails("Limite de potência do chute 19 em Atacantes e pontas: 1 por time", trade.buy, self.one, strong)
+        for free in (near, keeper, back):
+            trade.buy(self.db, self.one, free)
+        self.assertEqual(self.capped(self.one), {"velocidade 19: Zagueiros e laterais": (1, 1), **attack})
+        # Venda fixa, leilão que está ganhando e as telas.
+        trade.buy(self.db, self.two, fast)
+        trade.offer(self.db, self.two, fast, "fixed", 9)
+        self.fails("Limite de velocidade 19", trade.take, self.one, trade.listings(self.db, self.season)[0]["listing_id"], 9)
+        trade.withdraw(self.db, self.two, trade.listings(self.db, self.season)[0]["listing_id"])
+        trade.offer(self.db, self.two, fast, "auction", 9)
+        sale = trade.listings(self.db, self.season)[0]["listing_id"]
+        self.fails("Limite de velocidade 19", trade.bid, self.one, sale, 9)
+        client, base = self.client(self.players[0]), f"/temporada/{self.season}/"
+        self.assertIn('data-tip="Limite de velocidade 19 em Atacantes e pontas: 1 por time.', client.get(base + "negocios").get_data(as_text=True))
+        page = client.get(base + "mercado").get_data(as_text=True)
+        self.assertIn('data-tip="Limite de potência do chute 19 em Atacantes e pontas: 1 por time.', page)
+        self.assertEqual(re.findall(r'<p>(Jogadores [^<]+)</p><ul class="te-status">(.*?)</ul>', page), [
+            ("Jogadores com velocidade 19", '<li class="full">Zagueiros e laterais: 1 de 1</li><li class="full">Atacantes e pontas: 1 de 1</li>'),
+            ("Jogadores com potência do chute 19", '<li class="full">Atacantes e pontas: 1 de 1</li>')])
+        trade.quick_sell(self.db, self.one, both)
+        trade.bid(self.db, self.one, sale, 9)
+        self.fails("O seu já tem 1, com os leilões que está ganhando", trade.buy, self.one, both)
+        # No sorteio só há pontas com 19 de chute, e o time já está no limite deles.
+        trade.buy(self.db, self.one, strong)
+        for number in range(8):
+            star = number < 4
+            self.db.execute("UPDATE editor_players SET price = ? WHERE id = ?", (40 if star else 10, player(f"Ponta {number}", 7, shot=7 if star else 6)))
+        self.db.commit()
+        store.update_season(self.db, self.season, elite_percent=50, draw_size=10)
+        self.fails("no limite de potência do chute 19 em atacantes e pontas. O sorteio não foi gasto", trade.draw, self.one)
+        self.cap(",,,;,1,,1;,,,2")
+        self.assertEqual(trade.draw(self.db, self.one), 4)
+
+    def fixed(self, catalog_id):
+        """O primeiro time recebe o jogador e o põe em venda fixa por W$ 9."""
+        trade.give(self.db, self.one, catalog_id)
+        trade.offer(self.db, self.one, catalog_id, "fixed", 9)
+        return next(row["listing_id"] for row in trade.listings(self.db, self.season) if row["catalog_id"] == catalog_id)
 
     def test_draw_without_players_is_not_spent(self):
         self.fails("não foi gasto", trade.draw, self.one)

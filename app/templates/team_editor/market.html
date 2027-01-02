@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import deal_button, head, kinds_tip, market_filter, player_card, team_head, team_tag, variant_note with context %}
+{% extends 'base.html' %}{% from '_carousel.html' import carousel %}{% from 'team_editor/_macros.html' import cap_title, deal_button, head, kinds_tip, market_filter, player_card, team_head, team_tag, variant_note with context %}
 {% block title %}{{ team.name }} · Mercado{% endblock %}
 {% block content %}{{ head() }}{{ team_head(season, team, info, tab) }}
 {% macro buy_form(p, back) %}{% if p.person_key in variants %}{{ variant_note(variants[p.person_key], p) }}{% else %}<form method="post" action="{{ url_for('team_editor.buy', season_id=season.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="voltar" value="{{ back }}"><input type="hidden" name="preco" value="{{ p.price }}">{{ deal_button(why(p, p.price), 'Comprar', {'name': 'jogador', 'value': p.id, 'aria-label': 'Comprar ' ~ p.name ~ ', ' ~ p.teams}) }}</form>{% endif %}{% endmacro %}
@@ -11,6 +11,8 @@
   {% call carousel(track_cls='per-3', fit=false) %}{% for p in drawn %}{% call player_card(p) %}{{ buy_form(p, request.full_path ~ '#sorteio') }}{% endcall %}{% endfor %}{% endcall %}</div>{% endif %}
 </section>
 {% endif %}
+{% if caps and editing %}<section class="te-limits" id="limites"><h2>Limites do seu time</h2>
+  {% for rule, skill in cap_rules %}{% set groups = caps|selectattr('rule', 'eq', rule)|list %}{% if groups %}<p>{{ cap_title(rule, skill) }}</p><ul class="te-status">{% for group in groups %}<li class="{{ 'ok' if group.count < group.cap else 'full' }}">{{ group.title }}: {{ group.count }} de {{ group.cap }}</li>{% endfor %}</ul>{% endif %}{% endfor %}</section>{% endif %}
 {% if editing %}<dialog class="form-dialog" id="sortear" aria-labelledby="sortear-titulo"><form method="post" action="{{ url_for('team_editor.draw', season_id=season.id) }}" class="form-dialog-body"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h2 id="sortear-titulo">Usar um sorteio?</h2><p>Você tem {{ draws_left }} nesta temporada.{% if drawn %} Os que você sorteou antes e não comprou deixam de estar disponíveis.{% endif %}</p>
   <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button>Sortear</button></div></form></dialog>{% endif %}

@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS editor_seasons (
     prize_split TEXT NOT NULL DEFAULT '60,30,10',
     scorer_prize INTEGER NOT NULL DEFAULT 0,
     shared_players INTEGER NOT NULL DEFAULT 0,      -- 1: a mesma versão de um jogador pode estar em vários times
+    squad_caps TEXT NOT NULL DEFAULT '',            -- máximo de jogadores por time (CAPS) em cada catalog.POSITION_GROUPS: "2,5,,3;,,2,2;,,," (vazio = sem limite)
     tournament_id INTEGER REFERENCES tournaments(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -204,7 +205,7 @@ PNG_MAX = 400_000
 
 
 def ensure_schema(db):
-    _before_shared_players(db)
+    _older_databases(db)
     db.executescript(DDL)
     _repair_names(db)
     from . import kit_ai
@@ -212,14 +213,15 @@ def ensure_schema(db):
     db.commit()
 
 
-def _before_shared_players(db):
-    """Os bancos de antes de shared_players só aceitavam um dono e uma venda de cada versão em toda a temporada. O
+def _older_databases(db):
+    """As colunas novas das temporadas. Os bancos de antes de shared_players só aceitavam um dono e uma venda de cada versão em toda a temporada. O
     índice novo tem o mesmo nome: voltar à versão anterior do site não tenta recriar o antigo sobre jogadores repetidos."""
     db.commit()
     with exclusive(db):
         columns = {row[1] for row in db.execute("PRAGMA table_info(editor_seasons)")}
-        if columns and "shared_players" not in columns:
-            db.execute("ALTER TABLE editor_seasons ADD COLUMN shared_players INTEGER NOT NULL DEFAULT 0")
+        for column, kind in (("shared_players", "INTEGER NOT NULL DEFAULT 0"), ("squad_caps", "TEXT NOT NULL DEFAULT ''")):
+            if columns and column not in columns:
+                db.execute(f"ALTER TABLE editor_seasons ADD COLUMN {column} {kind}")
         old = dict(tuple(row) for row in db.execute("SELECT name, sql FROM sqlite_master WHERE name IN ('editor_squad_owner_idx', 'editor_listings')"))
         if "UNIQUE" in old.get("editor_squad_owner_idx", ""):
             db.execute("DROP INDEX editor_squad_owner_idx")
@@ -292,6 +294,12 @@ def clean_name(name, abbr):
 
 def season(db, season_id):
     return db.execute("SELECT * FROM editor_seasons WHERE id = ?", (season_id,)).fetchone()
+
+
+def squad_caps(season):
+    """O máximo de jogadores por time: para cada um de CAPS, o de cada catalog.POSITION_GROUPS. None = sem limite."""
+    empty = ";".join(["," * (len(catalog.POSITION_GROUPS) - 1)] * len(CAPS))
+    return [[int(value) if value else None for value in values.split(",")] for values in (season["squad_caps"] or empty).split(";")]
 
 
 def team_of(db, season_id, player_id):
@@ -530,7 +538,9 @@ def _rules(values):
     return [values[key] for key, *_rest in RULES]
 
 
-DETAILS = ("name", "image", "starts_on", "ends_on", "access", "legs", "entry_fee", "prize_split", "scorer_prize", "shared_players")
+DETAILS = ("name", "image", "starts_on", "ends_on", "access", "legs", "entry_fee", "prize_split", "scorer_prize", "shared_players", "squad_caps")
+# O que pode ter limite por time (squad_caps): (nome, índice em catalog.SKILLS de quem tem 19 nela; None = os de alto nível).
+CAPS = (("alto nível", None), ("velocidade 19", 4), ("potência do chute 19", 7))
 
 
 def generating(row):

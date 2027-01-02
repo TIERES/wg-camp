@@ -13,6 +13,7 @@ from ..tournament import friends, store as tournaments
 from ..tournaments import PRIZE_SPLITS
 from ..wallet import format_cents, setting
 from . import cards, catalog, championship, market, notices, store, trade, voice
+from .disc import SQUAD_MAX
 from .flags import MAX_TEAMS
 from .pages import (MARKET_LIMIT, _attempt, _back, _iso_state, _season, admin_bp, bp, can_manage, card_of, change_namesake, check_base, market_groups, market_origins,
                     market_states, namesake_groups, start_generation)
@@ -128,6 +129,24 @@ def _max_fee(db):
     return setting(db, "torneios_inscricao_max") // 100
 
 
+def _caps(form):
+    """Os limites por time (limite_<store.CAPS>_<catalog.POSITION_GROUPS>), como ficam em squad_caps. Os de habilidade não valem para goleiros."""
+    rows = []
+    for number, (rule, skill) in enumerate(store.CAPS):
+        values = ["" if skill is not None and 0 in positions else form.get(f"limite_{number}_{group}", "").strip()
+                  for group, (_title, positions) in enumerate(catalog.POSITION_GROUPS)]
+        for value, (title, _positions) in zip(values, catalog.POSITION_GROUPS):
+            if value and not (value.isascii() and value.isdigit() and 1 <= int(value) <= SQUAD_MAX):
+                raise store.EditorError(f"Limite de {rule} em {title}: de 1 a {SQUAD_MAX}, ou vazio para não ter limite.")
+        rows.append([str(int(value)) if value else "" for value in values])
+    return ";".join(map(",".join, rows)) if any(map(any, rows)) else ""
+
+
+def _caps_form(season):
+    """squad_caps de volta nos campos do formulário."""
+    return {f"limite_{number}_{group}": cap or "" for number, caps in enumerate(store.squad_caps(season)) for group, cap in enumerate(caps)}
+
+
 def _details(db, form):
     """O formulário da temporada conferido (store.DETAILS), sem a imagem."""
     start, end = form.get("inicio", ""), form.get("fim", "")
@@ -145,7 +164,7 @@ def _details(db, form):
         raise store.EditorError("Escolha a divisão do prêmio.")
     return {"name": form.get("nome"), "starts_on": start, "ends_on": end, "access": form["acesso"], "legs": 2 if form.get("volta") else 1,
             "entry_fee": fee, "prize_split": split, "scorer_prize": int(bool(form.get("artilheiros"))),
-            "shared_players": int(bool(form.get("repetidos")))}
+            "shared_players": int(bool(form.get("repetidos"))), "squad_caps": _caps(form)}
 
 
 def _image():
@@ -196,7 +215,8 @@ def new(permit):
             return redirect(url_for("team_editor.manage", season_id=done[0]))
     old = db.execute("SELECT s.*, (SELECT COUNT(*) FROM editor_teams t WHERE t.season_id = s.id) AS teams FROM editor_seasons s "
                      "WHERE s.organizer_id = ? ORDER BY s.id DESC LIMIT 1", (me,)).fetchone()
-    return render_template("team_editor/new.html", form=request.form, old=old, invited=set(request.form.getlist("invite_ids", type=int)),
+    form = request.form or {"volta": 1, **({"repetidos": old["shared_players"], **_caps_form(old)} if old else {})}
+    return render_template("team_editor/new.html", form=form, old=old, invited=set(request.form.getlist("invite_ids", type=int)),
                            **_form_context(db, me))
 
 
@@ -213,7 +233,7 @@ def manage(season):
     slug = db.execute("SELECT slug FROM tournaments WHERE id = ?", (season["tournament_id"],)).fetchone()
     form = {"nome": season["name"], "inicio": season["starts_on"], "fim": season["ends_on"], "acesso": season["access"],
             "volta": season["legs"] == 2, "inscricao": season["entry_fee"], "premio": season["prize_split"], "artilheiros": season["scorer_prize"],
-            "repetidos": season["shared_players"]}
+            "repetidos": season["shared_players"], **_caps_form(season)}
     return render_template("team_editor/manage.html", season=season, teams=teams, ready=ready, out=out, state=state, state_text=text,
                            invited=invited, slug=slug and slug[0], form=form, max_teams=MAX_TEAMS, locked=store.locked(season), **_form_context(db, season["organizer_id"]))
 

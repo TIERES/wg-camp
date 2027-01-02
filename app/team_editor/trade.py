@@ -3,9 +3,9 @@ import random
 from datetime import datetime, timedelta, timezone
 
 from ..db import now
-from . import contracts
+from . import catalog, contracts
 from .disc import MIN_KEEPERS, SQUAD_MAX
-from .store import MARKET, EditorError, drop_listings, editable, exclusive, move, squad, summary
+from .store import CAPS, MARKET, EditorError, drop_listings, editable, exclusive, move, squad, squad_caps, summary
 
 AUCTION_DAYS = 3          # duração do leilão, contada do primeiro lance; os lances seguintes não mudam o prazo
 MAX_VALUE = 9999
@@ -26,14 +26,19 @@ def variants(db, team):
     return {row["person_key"]: row for row in rows}
 
 
-def blocked(team, info, player, value):
-    """Por que o time não pode comprar este jogador por value, ou None. É também a dica do botão desativado."""
+def blocked(team, info, player, value, caps):
+    """Por que o time não pode comprar este jogador por value, ou None. É também a dica do botão desativado. caps: capped()."""
     if team["fee_due"]:
         return "Pague a inscrição da temporada antes de comprar."
+    selling = " Quem está à venda conta até ser vendido." if info["selling"] else ""
     if info["count"] + info["leading"] >= SQUAD_MAX:
-        selling = " Quem está à venda conta até ser vendido." if info["selling"] else ""
         return (f"Seu elenco já tem {SQUAD_MAX} jogadores. Venda ou dispense um antes de comprar outro.{selling}" if not info["leading"] else
                 f"Seu elenco e os leilões que você está ganhando já somam {SQUAD_MAX} jogadores.{selling}")
+    group = _full(caps, player)
+    if group:
+        over = group["count"] - group["cap"] + 1
+        return (f"Limite de {group['rule']} em {group['title']}: {group['cap']} por time. O seu já tem {group['count']}"
+                f"{', com os leilões que está ganhando' if group['leading'] else ''}. Venda {'um' if over == 1 else over} antes de comprar outro.{selling}")
     if value > info["left"]:
         return f"Saldo insuficiente: {player['name']} custa {value} e restam {info['left']}."
     return _only_keepers(info, player)
@@ -52,7 +57,7 @@ def no_place(info, player):
     return _only_keepers(info, player)
 
 
-def _room(db, team, player, value):
+def _room(db, season, team, player, value):
     """Pode entrar no elenco e cabe no saldo? Os leilões que o time está ganhando já contam."""
     other = variants(db, team).get(player["person_key"])
     if other and other["id"] == player["id"]:
@@ -60,7 +65,7 @@ def _room(db, team, player, value):
     if other:
         raise EditorError(f"Uma variante de {player['name']} já existe no seu elenco: {label(other)}." if not other["leading"] else
                           f"Você está ganhando o leilão de uma variante de {player['name']}: {label(other)}.")
-    why = blocked(team, summary(db, team, squad(db, team["id"])), player, value)
+    why = blocked(team, summary(db, team, squad(db, team["id"])), player, value, capped(db, season, team))
     if why:
         raise EditorError(why)
 
@@ -102,6 +107,38 @@ def is_elite(player, limits):
     return player["price"] >= limits.get(player["position"], MAX_VALUE)
 
 
+def capped(db, season, team):
+    """Os limites da temporada por time (store.CAPS, em cada grupo de posições): quantos o time já tem, com os leilões
+    que está ganhando (leading). Quem entrou antes do limite conta e fica. No elenco inicial ninguém conta."""
+    caps = squad_caps(season)
+    if not any(map(any, caps)):
+        return []
+    limits, groups = cutoffs(db, season), []
+    mine = db.execute("SELECT p.position, p.price, p.attr, 0 AS leading FROM editor_squad s JOIN editor_players p ON p.id = s.catalog_id "
+                      "WHERE s.team_id = ? AND s.starter = 0 UNION ALL SELECT p.position, p.price, p.attr, 1 FROM editor_listings l "
+                      "JOIN editor_players p ON p.id = l.catalog_id WHERE l.top_id = ?", (team["id"], team["id"])).fetchall()
+    for (rule, skill), values in zip(CAPS, caps):
+        for (title, positions), cap in zip(catalog.POSITION_GROUPS, values):
+            if cap and (skill is not None or limits):
+                group = {"rule": rule, "skill": skill, "title": title, "positions": positions, "limits": limits, "cap": cap}
+                inside = [row["leading"] for row in mine if _counts(group, row)]
+                groups.append(dict(group, count=len(inside), leading=sum(inside)))
+    return groups
+
+
+def _counts(group, player):
+    """O jogador entra na conta deste limite de capped()?"""
+    if player["position"] not in group["positions"]:
+        return False
+    return is_elite(player, group["limits"]) if group["skill"] is None else \
+        catalog.skills(bytes.fromhex(player["attr"]))[group["skill"]] == catalog.SKILL_TOP
+
+
+def _full(caps, player):
+    """O limite de capped() em que não cabe mais este jogador, ou None."""
+    return next((group for group in caps if group["count"] >= group["cap"] and _counts(group, player)), None)
+
+
 def released(db, team):
     """Os de alto nível que este time sorteou e pode comprar."""
     return {row[0] for row in db.execute("SELECT r.catalog_id FROM editor_releases r JOIN editor_draws d ON d.id = r.draw_id WHERE d.team_id = ?",
@@ -123,11 +160,14 @@ def draw(db, team):
                               "Você já usou o sorteio desta temporada.")
         limits, spots = cutoffs(db, season), {}
         rows = db.execute(
-            f"SELECT p.id, p.person_key, p.position, p.price FROM editor_players p WHERE p.gone = 0 AND {MARKET} AND "
+            f"SELECT p.id, p.person_key, p.position, p.price, p.attr FROM editor_players p WHERE p.gone = 0 AND {MARKET} AND "
             "NOT EXISTS (SELECT 1 FROM editor_squad s WHERE s.season_id = ? AND s.catalog_id = p.id AND (s.team_id = ? OR NOT ?))",
             (season["organizer_id"], season["id"], team["id"], season["shared_players"])).fetchall()
         mine, before = variants(db, team), released(db, team)      # quem sorteia não gasta vaga com quem ele não poderia comprar
+        caps = capped(db, season, team)
         rows = [row for row in rows if is_elite(row, limits) and row["person_key"] not in mine and row["id"] not in before]
+        stopped = [_full(caps, row) for row in rows]
+        rows = [row for row, group in zip(rows, stopped) if not group]
         _random.shuffle(rows)
         for row in rows:
             spots.setdefault(row["position"], []).append(row)
@@ -144,7 +184,9 @@ def draw(db, team):
                     order.append(position)
                     break
         if not chosen:
-            raise EditorError("Não há jogador de alto nível para sortear agora. O sorteio não foi gasto.")
+            full = "; ".join(f"{group['rule']} em {group['title'].lower()}" for group in caps if group in stopped)
+            raise EditorError("Não há jogador de alto nível para sortear agora" + (f": seu time já está no limite de {full}" if full else "")
+                              + ". O sorteio não foi gasto.")
         db.execute("DELETE FROM editor_releases WHERE draw_id IN (SELECT id FROM editor_draws WHERE team_id = ?)", (team["id"],))
         number = db.execute("INSERT INTO editor_draws (season_id, team_id, at) VALUES (?, ?, ?)", (season["id"], team["id"], now())).lastrowid
         db.executemany("INSERT INTO editor_releases (draw_id, catalog_id) VALUES (?, ?)",
@@ -181,7 +223,7 @@ def buy(db, team, catalog_id, seen=None):
             raise EditorError(f"O preço de {player['name']} mudou para W$ {player['price']}. Confira e tente de novo.")
         if is_elite(player, cutoffs(db, season)) and player["id"] not in released(db, team):
             raise EditorError(f"{player['name']} é de alto nível: só quem o sorteia pode comprar.")
-        _room(db, team, player, player["price"])
+        _room(db, season, team, player, player["price"])
         _enter(db, season, team, player, player["price"])
         _pay(db, team, player, player["price"])
         _deal(db, season["id"], player["id"], None, team["id"], player["price"], "market", now())
@@ -191,7 +233,8 @@ def buy(db, team, catalog_id, seen=None):
 # --- Quem administra a temporada mexe no elenco de um time --------------------
 
 def give(db, team, catalog_id):
-    """Inclui no time um jogador que ele possa ter (_without_owner), de graça, mesmo que só saia por sorteio."""
+    """Inclui no time um jogador que ele possa ter (_without_owner), de graça, mesmo que só saia por sorteio
+    ou passe de um limite (capped)."""
     with exclusive(db):
         season = editable(db, team["season_id"])
         player = _without_owner(db, season, team, catalog_id, "no time")
@@ -315,7 +358,7 @@ def take(db, team, listing_id, value):
             raise EditorError("Esse jogador já é seu.")
         if value != row["value"]:
             raise EditorError("O preço mudou. Confira o valor e tente de novo.")
-        _room(db, team, row, row["value"])
+        _room(db, season, team, row, row["value"])
         _pay(db, team, row, row["value"])
         _transfer(db, row, team["id"], row["value"], now())
         return row
@@ -335,7 +378,7 @@ def bid(db, team, listing_id, value):
         least = row["top_bid"] + 1 if row["bids"] else row["value"]
         if value is None or value < least:
             raise EditorError(f"O lance precisa ser de pelo menos {least}.")
-        _room(db, team, row, value)
+        _room(db, season, team, row, value)
         if row["top_id"]:
             _back(db, row)
         # O lance sai da carteira já: o dinheiro é o mesmo dos campeonatos e poderia ser gasto antes da entrega.
