@@ -36,7 +36,7 @@
   <div class="te-sell-cols"><div class="te-sell-card" data-sell-card></div><div class="te-sell-how">
   <fieldset class="te-kind"><legend>Como vender</legend>
     <div><label><input type="radio" name="tipo" value="fixa" checked> <strong>Venda fixa</strong></label>{{ tip('O primeiro time que pagar o seu preço leva.') }}</div>
-    <div><label><input type="radio" name="tipo" value="leilao"> <strong>Leilão</strong></label>{{ tip('Cada lance vale ' ~ bid_hours ~ ' horas. Se ninguém cobrir, o último leva. Depois do primeiro lance, não dá para cancelar.') }}</div>
+    <div><label><input type="radio" name="tipo" value="leilao"> <strong>Leilão</strong></label>{{ tip('Dura ' ~ auction_days ~ ' dias, contados do primeiro lance. Lances novos não mudam o prazo, e o maior leva. Depois do primeiro lance, não dá para cancelar.') }}</div>
     <div><label><input type="radio" name="tipo" value="rapida"> <strong>Venda rápida</strong></label>{{ tip('Volta ao mercado agora, sem como desfazer.') }}</div>
   </fieldset>
   <label><span data-sell-label>Preço (W$)</span><input type="number" name="valor" min="1" max="9999" step="1" required inputmode="numeric"><small class="te-prices"><span>Preço de tabela: <b data-sell-price></b></span> <span>Preço que pagou: <b data-sell-paid></b></span></small></label>
@@ -44,7 +44,7 @@
   <div class="card-actions dialog-actions"><button type="button" class="secondary" data-dialog-close>Voltar</button><button data-sell-go>Pôr à venda</button></div>
 </form></dialog>
 {% call form_dialog('vender-rapida', url_for('team_editor.sell', season_id=season.id), 'Vender agora?', 'Vender') %}<input type="hidden" name="tipo" value="rapida"><input type="hidden" name="jogador"><p><strong data-quick-name></strong> volta ao mercado e você recebe <strong data-quick-value></strong>. Não dá para desfazer.</p>{% endcall %}{% endif %}
-<script src="{{ url_for('static', filename='js/team-deals.js', v='20270106g') }}" defer></script>
+<script src="{{ url_for('static', filename='js/team-deals.js', v='20270110a') }}" defer></script>
 <script src="{{ url_for('static', filename='js/team-squad.js', v='20270101b') }}" defer></script>
 {% elif visitor %}<p>Este time ainda não tem jogadores.</p>{% else %}<p>Seu elenco está vazio.</p><a class="button" href="{{ url_for('team_editor.market', season_id=season.id) }}">Ir ao mercado</a>{% endif %}
 {% endblock %}

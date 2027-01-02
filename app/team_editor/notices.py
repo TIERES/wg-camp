@@ -4,7 +4,7 @@ from ..timeutil import format_local
 from ..tournament.notify import _deliver
 from ..wallet import format_cents
 from . import contracts
-from .trade import BID_HOURS, label
+from .trade import label
 
 
 def renewals(db, season):
@@ -29,8 +29,8 @@ def first_bid(db, sale, team, value):
     to = _owner(db, sale["seller_id"])
     _deliver([(to["email"], f"Seu leilão de {sale['name']} recebeu o primeiro lance", (
         f"Olá, {to['username']}!\n\nO {team['name']} deu W$ {value} por {label(sale)}. Com o primeiro lance, o leilão não pode mais ser "
-        f"cancelado.\n\nSe ninguém der um lance maior, ele termina em {format_local(sale['new_end'])}. Cada lance novo recomeça as "
-        f"{BID_HOURS} horas. Avisaremos quando o jogador for vendido.\n\nAcompanhe em:\n"
+        f"cancelado.\n\nEle termina em {format_local(sale['new_end'])}, e lances novos não mudam esse prazo: o maior "
+        f"lance leva. Avisaremos quando o jogador for vendido.\n\nAcompanhe em:\n"
         f"{external_url('team_editor.deals', season_id=sale['season_id'])}\n"))])
 
 
@@ -63,7 +63,7 @@ def outbid(db, sale, team, value):
     link = external_url("team_editor.deals", season_id=sale["season_id"])
     _deliver([(to["email"], f"Seu lance por {sale['name']} foi coberto", (
         f"Olá, {to['username']}!\n\nO {team['name']} deu W$ {value} por {label(sale)} e cobriu o seu lance de W$ {sale['top_bid']}. "
-        f"O valor voltou para o seu saldo.\n\nSe ninguém der um lance maior, o leilão termina em {format_local(sale['new_end'])}. "
+        f"O valor voltou para o seu saldo.\n\nO leilão termina em {format_local(sale['new_end'])}, e lances novos não mudam esse prazo. "
         f"Para dar outro lance:\n{link}\n"))])
 
 

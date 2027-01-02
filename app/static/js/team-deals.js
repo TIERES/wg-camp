@@ -48,8 +48,8 @@
   var times = document.querySelectorAll('[data-ends]');
   function tick() {
     times.forEach(function (time) {
-      var left = Math.ceil((new Date(time.dateTime) - Date.now()) / 60000), hours = Math.floor(left / 60);
-      time.textContent = left <= 0 ? 'encerrado' : 'em ' + (hours ? hours + ' h ' : '') + (left % 60) + ' min';
+      var left = Math.ceil((new Date(time.dateTime) - Date.now()) / 60000), hours = Math.floor(left / 60), days = Math.floor(hours / 24);
+      time.textContent = left <= 0 ? 'encerrado' : 'em ' + (days ? days + ' d ' + hours % 24 + ' h' : (hours ? hours + ' h ' : '') + left % 60 + ' min');
     });
   }
   if (times.length) { tick(); setInterval(tick, 20000); }
