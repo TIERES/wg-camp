@@ -5,7 +5,7 @@
 (function () {
   var W = 128, H = 256, ZOOM = 4;
   var KEPT = 0, SHIRT = 1, COLLAR = 2, SHORTS = 3, SLEEVE = 4, SOCKS = 5, KEEPER = 6, KEEPER_COLLAR = 7, NUMBER = 8, EMPTY = 9,
-    KEEPER_SHORTS = 10, KEEPER_SLEEVE = 11, KEEPER_SOCKS = 12, GLOVES = 13;
+    KEEPER_SHORTS = 10, KEEPER_SLEEVE = 11, KEEPER_SOCKS = 12, GLOVES = 13, BAND = 14, KEEPER_BAND = 15;
   var GUIDE = [[SHIRT, 'Camisa', '#ef4444'], [COLLAR, 'Gola', '#f59e0b'], [SLEEVE, 'Mangas', '#3b82f6'], [SHORTS, 'Calção', '#22c55e'],
     [SOCKS, 'Meião', '#a855f7'], [KEEPER, 'Camisa do goleiro', '#14b8a6'], [KEEPER_COLLAR, 'Gola do goleiro', '#0f766e'], [KEEPER_SLEEVE, 'Mangas do goleiro', '#67e8f9'],
     [KEEPER_SHORTS, 'Calção do goleiro', '#bef264'], [KEEPER_SOCKS, 'Meião do goleiro', '#f9a8d4'], [GLOVES, 'Luvas', '#fdba74'], [KEPT, 'Não muda', '#4b5563']];
@@ -35,6 +35,18 @@
     universitaria: ['Universitária', '7bfcf3cf3cf3cf3fde 31cf0c30c30c30cfff 7bfcc318c630c33fff fffcc638f0c3cf3fde 18e796db6dbffc63cf fffc30fbf0c3cf3fde 7bfcf3c3eff3cf3fde fffcc318630c618618 7bfcf3cde7b3cf3fde 7bfcf3cff7c30f3fde'],
     fina: ['Fina', '7a186186186186185e 10c50410410410411f 7a184104210842083f 7a104104e04104185e 08618a2924a2fc2082 fe0820fa104104185e 7a182083e86186185e fc1042084104208208 7a186185e86186185e 7a18618617c104185e']
   };
+  // Faixa de capitão: 5 linhas (v) em volta do braço, nas três mangas de capitão da folha. u: 0 = começo da letra C. Verdadeiro = cor do detalhe.
+  var BAND_ROWS = { 148: 50, 191: 42, 205: 50 };      // a primeira linha: a coluna em que a letra começa
+  function letter(u, v) { return v === 2 ? u === 0 : (v === 1 || v === 3) && u >= 0 && u < 4; }
+  function hem(u, v) { return v === 0 || v === 4; }
+  var BANDS = {
+    letra: ['Com a letra C', letter],
+    lisa: ['Lisa', function () { return false; }],
+    bordas: ['Com bordas', hem],
+    bordas_letra: ['Com bordas e a letra C', function (u, v) { return hem(u, v) || letter(u, v); }],
+    listra: ['Listra no meio', function (u, v) { return v === 2; }],
+    listras: ['Listras em pé', function (u) { return Math.floor((u + 32) / 4) % 2 === 0; }]
+  };
   // As linhas do punho: manga curta, antebraço e capitão. As outras faixas são o braço da manga comprida, sem punho (como nos times do jogo).
   var CUFFS = [78, 79, 140, 141, 154, 155, 233, 234], KEEPER_CUFFS = [55, 56];
   function inked(font, x, y) {
@@ -58,8 +70,8 @@
     return g.getImageData(0, 0, w, h);
   }
 
-  // Boneco: cada peça é um pedaço da camisa aberta, ampliado sem borrar.
-  function mannequin(g, sheet, x, y, k, back, keeper) {
+  // Boneco: cada peça é um pedaço da camisa aberta, ampliado sem borrar. captain: com a faixa no braço esquerdo dele.
+  function mannequin(g, sheet, x, y, k, back, keeper, captain) {
     function piece(sx, sy, w, h, dx, dy, dw, dh) { g.drawImage(sheet, sx, sy, w, h, x + dx * k, y + dy * k, (dw || w) * k, (dh || h) * k); }
     function mirror(sx, sy, w, h, dx, dy, dw, dh) {
       g.save(); g.translate(x + (dx + dw) * k, y + dy * k); g.scale(-1, 1); g.drawImage(sheet, sx, sy, w, h, 0, 0, dw * k, dh * k); g.restore();
@@ -68,11 +80,12 @@
     var left = keeper ? 64 : 0, sock = keeper ? [100, 30] : [4, 48];
     // Mangas: a fatia de tecido inclinada para fora. A do goleiro vai até a luva.
     [-1, 1].forEach(function (side) {
+      var band = captain && side === (back ? -1 : 1);
       g.save();
       g.translate(x + (side < 0 ? 9 : 35) * k, y + 1 * k);
       g.rotate(side * (keeper ? -.3 : -.5));
-      if (keeper) [[70, 48, 15, 0, 11], [100, 48, 9, 11, 7], [100, 57, 11, 18, 6]].forEach(function (p) { g.drawImage(sheet, p[0], p[1], 12, p[2], (side < 0 ? -8 : 0) * k, p[3] * k, 8 * k, p[4] * k); });
-      else g.drawImage(sheet, side < 0 ? 8 : 40, 66, 12, 14, (side < 0 ? -8 : 0) * k, 0, 8 * k, 13 * k);
+      if (keeper) [band ? [38, 184, 15, 0, 11] : [70, 48, 15, 0, 11], [100, 48, 9, 11, 7], [100, 57, 11, 18, 6]].forEach(function (p) { g.drawImage(sheet, p[0], p[1], 12, p[2], (side < 0 ? -8 : 0) * k, p[3] * k, 8 * k, p[4] * k); });
+      else g.drawImage(sheet, band ? 46 : side < 0 ? 8 : 40, band ? 142 : 66, 12, 14, (side < 0 ? -8 : 0) * k, 0, 8 * k, 13 * k);
       g.restore();
     });
     if (keeper && back) { piece(80, 30, 16, 18, 8, 29, 14, 15); mirror(80, 30, 16, 18, 22, 29, 14, 15); }          // calção: o do goleiro é uma perna, espelhada
@@ -99,7 +112,7 @@
     (keeper ? [['Goleiro de frente', false, true], ['Goleiro de costas', true, true], ['Jogador', false, false]]
       : [['Frente', false, false], ['Costas', true, false], ['Goleiro', false, true]]).forEach(function (view, n) {
       var x = Math.round(step * n + step / 2 - 22 * k), back = view[1], goalie = view[2], from = digits(sheet, goalie && keeper);
-      mannequin(g, sheet, x, 40, k, back, goalie);
+      mannequin(g, sheet, x, 40, k, back, goalie, true);
       (goalie ? [1] : [1, 0]).forEach(function (digit, i) {
         if (back) g.drawImage(from, digit * DIGITS.w, 0, DIGITS.w, DIGITS.h, x + 15 * k + (goalie ? 15 : i * 30), 40 + 8 * k, 26, 52);
         else if (!goalie) g.drawImage(from, digit * DIGITS.w, 0, DIGITS.w, DIGITS.h, x + 26 * k + i * 11, 40 + 35 * k, 9, 18);
@@ -114,7 +127,7 @@
   });
   // Cards da temporada: só a camisa titular de frente.
   document.querySelectorAll('canvas[data-kit]').forEach(function (canvas) {
-    image(canvas.dataset.kit).then(function (img) { if (img) mannequin(canvas.getContext('2d'), img, 10, 0, 1, false, false); });
+    image(canvas.dataset.kit).then(function (img) { if (img) mannequin(canvas.getContext('2d'), img, 10, 0, 1, false, false, false); });
   });
 
   var form = document.querySelector('[data-kit-editor]');
@@ -126,14 +139,14 @@
   if (first === second) second = first === '#ffffff' ? '#111827' : '#ffffff';
   function start(a, b) {
     return { mode: 'simple', pattern: 'lisa', shirt: a, shirt2: b, sleeve: a, collar: b, shorts: b, socks: a,
-      number: b, font: 'padrao', place: 'chest', image: '', painted: '', ai: null };
+      number: b, font: 'padrao', band: 'letra', band1: '#fff700', band2: '#393939', place: 'chest', image: '', painted: '', ai: null };
   }
   // O uniforme e, dentro dele, o do goleiro (gk), com as mesmas escolhas. A fonte do número e o molde pintado são um só para os dois.
   // kit.keeper: a única cor que o goleiro tinha nos uniformes salvos antes.
   function whole(base, old) {
     var kit = Object.assign(base, old), color = kit.keeper || '#f59e0b', dark = '#202020';
     kit.gk = Object.assign({ mode: kit.mode === 'advanced' && kit.painted ? 'advanced' : 'simple', pattern: 'lisa', shirt: color, shirt2: '#111827', sleeve: color, collar: dark, shorts: dark, socks: dark,
-      gloves: '#e5e7eb', number: '#ffffff', place: 'chest', image: '', ai: null }, kit.gk);
+      gloves: '#e5e7eb', number: '#ffffff', band: 'letra', band1: '#fff700', band2: '#393939', place: 'chest', image: '', ai: null }, kit.gk);
     delete kit.keeper;
     return kit;
   }
@@ -182,6 +195,12 @@
     });
   }
 
+  // A cor de um ponto da faixa de capitão.
+  function strap(kit, x, y) {
+    var top = Object.keys(BAND_ROWS).filter(function (row) { return y >= row && y < +row + 5; })[0];
+    return rgb((BANDS[kit.band] || BANDS.letra)[1](x - BAND_ROWS[top], y - top) ? kit.band2 : kit.band1);
+  }
+
   // Camisa aberta a partir das escolhas.
   function compose(kit) {
     var old = form.dataset[kit === design.home ? 'savedHome' : 'savedAway'];
@@ -193,6 +212,7 @@
         if (p === EMPTY) continue;
         if (p === KEPT) color = [map[i * 6 + 3], map[i * 6 + 4], map[i * 6 + 5]];
         else if (p === NUMBER) color = number;
+        else if (p === BAND || p === KEEPER_BAND) color = strap(p === BAND ? kit : kit.gk, x, y).map(function (c) { return c * map[i * 6 + 1] / 255; });
         else {
           var keeper = KEEPER_AS[p], from = layers[keeper ? 1 : 0], over = from.over, shorts = y >= 30 && y < 48, short = -1, cuff;
           if (shorts && p === SHORTS && x >= 6 && x < 38) short = x - 6;
@@ -216,6 +236,9 @@
     for (var d = 0; d < 10; d++) strip.drawImage(from, d * DIGITS.w, 0, DIGITS.w, DIGITS.h, d * 7, 0, DIGITS.w, DIGITS.h);
     note.hidden = rgb(kit.number).reduce(function (sum, c, i) { return sum + Math.abs(c - behind[i]); }, 0) > 90;
     note.textContent = who ? 'Esta cor quase some na camisa do goleiro.' : 'Esta cor quase some no calção, que usa o mesmo número.';
+    var close = form.querySelector('[data-strap]').getContext('2d');      // a faixa de perto, com a letra no meio
+    close.drawImage(sheet, who ? 32 : 40, who ? 191 : 148, 24, 5, 0, 0, 24, 5);
+    form.querySelector('[data-strap-detail]').hidden = kit.band === 'lisa';
     var open = form.querySelector('[data-sheet]').getContext('2d');
     open.clearRect(0, 0, W, H); open.drawImage(sheet, 0, 0);
   }
@@ -293,13 +316,14 @@
     GUIDE.forEach(function (row) { color[row[0]] = rgb(row[2]); });
     for (var i = 0; i < W * H; i++) {
       var p = part(i); if (p === EMPTY) continue;
-      var c = color[p === NUMBER ? KEPT : p]; out.data.set([c[0], c[1], c[2], 255], i * 4);
+      var c = color[p === NUMBER || p === BAND || p === KEEPER_BAND ? KEPT : p]; out.data.set([c[0], c[1], c[2], 255], i * 4);
     }
     var canvas = canvasOf(W, H); canvas.getContext('2d').putImageData(out, 0, 0);
     return canvas;
   }
 
   Object.keys(FONTS).forEach(function (key) { form.querySelector('[data-field=font]').add(new Option(FONTS[key][0], key)); });
+  Object.keys(BANDS).forEach(function (key) { form.querySelector('[data-field=band]').add(new Option(BANDS[key][0], key)); });
   Object.keys(PATTERNS).forEach(function (key) { form.querySelector('[data-field=pattern]').add(new Option(PATTERNS[key][0], key)); });
   form.querySelector('[data-legend]').innerHTML = GUIDE.map(function (row) { return '<span><i style="background:' + row[2] + '"></i>' + row[1] + '</span>'; }).join('');
   form.querySelectorAll('[data-side]').forEach(function (b) { b.addEventListener('click', function () { side = b.dataset.side; show(); }); });
